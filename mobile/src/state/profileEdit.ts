@@ -29,3 +29,38 @@ export function selectedCardThemeId(
   }
   return fallback;
 }
+
+export type MainSportChoice = { format_id: string };
+
+/**
+ * Esporte principal inicial do seletor: o `main_format_id` do servidor quando
+ * ele ainda está nas modalidades do jogador; senão, nenhum marcado.
+ */
+export function initialMainFormatId(
+  current: string | null | undefined,
+  choices: readonly MainSportChoice[],
+): string | null {
+  if (current && choices.some((choice) => choice.format_id === current)) {
+    return current;
+  }
+  return null;
+}
+
+/**
+ * Formato a enviar em `PUT /me/profile/main-format`: só quando a seleção é uma
+ * modalidade válida e difere da escolha efetiva inicial; senão, `null` (não
+ * chama o endpoint).
+ */
+export function mainFormatToSubmit(
+  current: string | null | undefined,
+  selected: string | null | undefined,
+  choices: readonly MainSportChoice[],
+): string | null {
+  if (!selected || !choices.some((choice) => choice.format_id === selected)) {
+    return null;
+  }
+  if (selected === initialMainFormatId(current, choices)) {
+    return null;
+  }
+  return selected;
+}
