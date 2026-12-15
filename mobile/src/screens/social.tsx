@@ -99,6 +99,13 @@ import {
 } from '../state/notificationsOverlay';
 import { friendSearchPrefill } from '../state/profileState';
 import {
+  chatsSnapshotForToken,
+  friendsInitialLoading,
+  socialHeroGeometry,
+  type FriendsChatsSnapshot,
+  type FriendsChatsStatus,
+} from '../state/socialLayout';
+import {
   composePlayerQuery,
   friendActionFor,
   friendErrorCopy,
@@ -270,11 +277,19 @@ const FRIENDS_TABS = ['Conversas', 'Amigos', 'Solicitações'] as const;
 
 let friendsTabCache: string = FRIENDS_TABS[0];
 
+/** Últimas conversas confirmadas por conta: remontar a aba não pisca esqueleto. */
+let friendsChatsCache: FriendsChatsSnapshot<FriendChatSummary> = {
+  token: null,
+  chats: [],
+  status: 'loading',
+};
+
 function Friends() {
   const nav = useNav();
   const { palette } = useTheme();
   const {
     session,
+    hydrated,
     friends,
     friendRequestsIncoming,
     friendRequestsOutgoing,
@@ -285,8 +300,7 @@ function Friends() {
   } = useApp();
   const token = session?.accessToken ?? null;
   const { width: screenWidth } = useWindowDimensions();
-  const heroHeight = 310;
-  const [heroWidth, setHeroWidth] = useState(screenWidth + 40);
+  const hero = socialHeroGeometry(screenWidth);
   const socialArt = useEditorialArt('socialAlt');
   const [tab, setTabState] = useState(() =>
     (FRIENDS_TABS as readonly string[]).includes(friendsTabCache)
@@ -297,11 +311,15 @@ function Friends() {
     friendsTabCache = next;
     setTabState(next);
   }, []);
-  const [loading, setLoading] = useState(true);
+  // A carga social já roda no boot (`hydrated`). Só antes dela o esqueleto
+  // bloqueia a aba; depois a tela abre com os dados do contexto e atualiza por
+  // baixo, sem trocar abas/lista por esqueleto a cada montagem.
+  const [loading, setLoading] = useState(() => friendsInitialLoading(hydrated));
   const [busy, setBusy] = useState<{ id: string; action: string } | null>(null);
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
-  const [friendChats, setFriendChats] = useState<FriendChatSummary[]>([]);
-  const [chatsStatus, setChatsStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const initialChats = chatsSnapshotForToken(friendsChatsCache, token);
+  const [friendChats, setFriendChats] = useState<FriendChatSummary[]>(initialChats.chats);
+  const [chatsStatus, setChatsStatus] = useState<FriendsChatsStatus>(initialChats.status);
   const mutationLock = useRef(false);
   const pendingIds = useRef<Set<string>>(new Set());
   const [overlay, setOverlay] = useState(EMPTY_SOCIAL_OVERLAY);
@@ -347,11 +365,17 @@ function Friends() {
     try {
       const response = await api.friendChats.list(token);
       if (mounted.current) {
+        friendsChatsCache = { token, chats: response.chats, status: 'ready' };
         setFriendChats(response.chats);
         setChatsStatus('ready');
       }
     } catch {
       if (mounted.current) {
+        friendsChatsCache = {
+          token,
+          chats: friendsChatsCache.token === token ? friendsChatsCache.chats : [],
+          status: 'error',
+        };
         setChatsStatus('error');
       }
     }
@@ -609,10 +633,6 @@ function Friends() {
       </Btn>
     </ListRow>
   );
-  const heroScale = Math.max(heroWidth / 512, heroHeight / 382);
-  const artWidth = 512 * heroScale;
-  const artHeight = 382 * heroScale;
-
   const headerActions = (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
       <TutorialAnchor id="social-add">
@@ -641,25 +661,17 @@ function Friends() {
   return (
     <Page brandHeader rightNode={headerActions}>
       <View style={{ marginTop: -4 }}>
-        <View
-          onLayout={(event) => {
-            const next = Math.round(event.nativeEvent.layout.width);
-            if (next > 0 && next !== heroWidth) {
-              setHeroWidth(next);
-            }
-          }}
-          style={{ marginHorizontal: -20, height: heroHeight, overflow: 'hidden' }}
-        >
+        <View style={{ marginHorizontal: -20, height: hero.height, overflow: 'hidden' }}>
           <Image
             source={socialArt}
             resizeMode="cover"
             accessibilityIgnoresInvertColors
             style={{
               position: 'absolute',
-              left: heroWidth / 2 - 0.505 * artWidth,
-              top: (heroHeight - artHeight) / 2,
-              width: artWidth,
-              height: artHeight,
+              left: hero.left,
+              top: hero.top,
+              width: hero.artWidth,
+              height: hero.artHeight,
             }}
           />
         </View>
@@ -694,6 +706,7 @@ function Friends() {
           icon="wifi-off"
           title="Não foi possível carregar seus amigos"
           text="Verifique a conexão e tente novamente. Seus convites continuam salvos."
+          travel={0}
           actions={
             <Btn tone="primary" onPress={retry}>
               Tentar novamente
@@ -733,6 +746,7 @@ function Friends() {
                   icon="wifi-off"
                   title="Não foi possível carregar as conversas"
                   text="Verifique a conexão e tente novamente."
+                  travel={0}
                   actions={
                     <Btn tone="primary" onPress={() => void loadChats()}>
                       Tentar novamente
@@ -740,7 +754,7 @@ function Friends() {
                   }
                 />
               ) : conversations.length === 0 ? (
-                <EmptyState title="Nenhuma conversa ainda." />
+                <EmptyState title="Nenhuma conversa ainda." travel={0} />
               ) : (
                 <View style={{ gap: 8 }}>
                   {chatsStatus === 'error' ? (
@@ -844,6 +858,7 @@ function Friends() {
                 <EmptyState
                   title="Nenhum amigo ainda"
                   text="Adicione amigos para convidar para lobbies."
+                  travel={0}
                 />
               )
             ) : (

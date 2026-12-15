@@ -45,6 +45,7 @@ import { BottomSheetFrame as SheetFrame, useSheetClose } from './BottomSheetFram
 import { PlayerAvatar } from './PlayerAvatar';
 import { Icon, type IconName } from './icons';
 import {
+  distance,
   duration,
   dwell,
   easing,
@@ -1589,11 +1590,14 @@ export function StateScreen({
   title,
   text,
   actions,
+  travel = distance.enter,
 }: {
   icon: IconName;
   title: string;
   text: string;
   actions?: ReactNode;
+  /** Deslocamento vertical da entrada; `0` mantém só o fade (layout estável). */
+  travel?: number;
 }) {
   const { palette } = useTheme();
   const reduceMotion = useReducedMotion();
@@ -1615,7 +1619,7 @@ export function StateScreen({
   }, [iconScale, reduceMotion]);
 
   return (
-    <Appear>
+    <Appear travel={travel}>
       <View
         style={{
           alignItems: 'center',
@@ -1656,14 +1660,17 @@ export function EmptyState({
   title,
   text,
   actions,
+  travel = distance.enter,
 }: {
   title: string;
   text?: string;
   actions?: ReactNode;
+  /** Deslocamento vertical da entrada; `0` mantém só o fade (layout estável). */
+  travel?: number;
 }) {
   const { palette } = useTheme();
   return (
-    <Appear>
+    <Appear travel={travel}>
       <View style={{ alignItems: 'center', paddingVertical: 26, paddingHorizontal: 10, gap: 8 }}>
         <View
           style={{
