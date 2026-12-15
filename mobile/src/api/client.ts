@@ -128,6 +128,14 @@ export class ApiError extends Error {
   }
 }
 
+/** `PUT /me/theme` de um card válido ainda não conquistado (HTTP 400). */
+export function isThemeLockedError(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.status === 400 && error.code === 'theme_locked';
+}
+
+/** Resposta de `PUT /me/theme`: o servidor devolve o card confirmado. */
+export type ThemeUpdateResult = { theme_id: string | null };
+
 /** Diagnóstico legível para erros inesperados: status, código e corpo. */
 export function describeApiError(error: unknown): string {
   if (error instanceof ApiError) {
@@ -708,9 +716,13 @@ export const api = {
         token,
       });
     },
-    /** Card do perfil público; `null` volta ao card padrão. */
-    updateTheme(token: string, themeId: string | null) {
-      return call<{ theme_id: string | null }>('/me/theme', {
+    /**
+     * Card do perfil: padrão/`null` ou card conquistado. Card válido sem posse
+     * responde HTTP 400 `theme_locked` (ver `isThemeLockedError`); o estado
+     * exibido só muda com a resposta confirmada do servidor.
+     */
+    updateTheme(token: string, themeId: string | null): Promise<ThemeUpdateResult> {
+      return call<ThemeUpdateResult>('/me/theme', {
         method: 'PUT',
         body: { theme_id: themeId },
         token,

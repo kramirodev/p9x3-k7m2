@@ -1,6 +1,7 @@
 import { Image, Pressable, View, useWindowDimensions } from 'react-native';
 
 import type { VisualCatalog, VisualIdentity } from '../api/types';
+import { useTheme } from '../state/context';
 import { eloForDivision, eloFromProgress } from '../state/elo';
 import { canEditProfileCard } from '../state/profileEdit';
 import { Card } from './kit';
@@ -24,7 +25,7 @@ import {
 import { Text } from './text';
 import { displayFamily, space } from './theme';
 import { ThemeArt, useThemeArtPrefetch } from './themeArtView';
-import { DEFAULT_CARD_THEME_ID, themeById } from './themes';
+import { cardThemeById, DEFAULT_CARD_THEME_ID, resolveCardThemeId } from './themes';
 import { ELO_ART, eloKeyForTier, INSIGNIA_ART } from './tierArt';
 
 export type ProfileCardData = {
@@ -112,6 +113,7 @@ export function ProfileCard({
   imageMode = false,
   width,
   height,
+  themeId,
   avatarLabel = 'Abrir perfil',
   onPress,
   onPressLabel,
@@ -123,7 +125,10 @@ export function ProfileCard({
   imageMode?: boolean;
   width?: number;
   height?: number;
-  /** Legado: só existe o card padrão; qualquer valor é ignorado. */
+  /**
+   * Card do dono do cartão (próprio, observado ou compartilhável); ausente cai
+   * no card confirmado de quem está vendo; nulo/legado cai no card padrão.
+   */
   themeId?: string | null;
   avatarLabel?: string;
   /** Toque no card inteiro; só a variante `own` aceita edição. */
@@ -134,12 +139,15 @@ export function ProfileCard({
   /** Toque em "Ver todas"; só a aba do próprio perfil passa a ação. */
   onPressBadges?: () => void;
 }) {
+  const { cardThemeId } = useTheme();
   const editable = canEditProfileCard(variant);
-  // Só existe o card padrão: `themeId` antigo (próprio, observado ou
-  // compartilhável) nunca troca a arte, as cores ou o rodapé.
-  const theme = themeById(DEFAULT_CARD_THEME_ID);
-  // Aquece a arte do card padrão antes da captura do compartilhável; a chamada
-  // é deduplicada e não bloqueia.
+  // `themeId` vem do dono do cartão (perfil observado ou compartilhável):
+  // `null`/ausente cai no padrão, nunca no card de quem está olhando.
+  const requestedCard =
+    themeId === undefined ? cardThemeId : resolveCardThemeId(themeId ?? DEFAULT_CARD_THEME_ID);
+  const theme = cardThemeById(requestedCard);
+  // Aquece a arte do card conhecido antes da captura do compartilhável; a
+  // chamada é deduplicada e não bloqueia.
   useThemeArtPrefetch(theme.art);
   const palette = theme.palette;
   const dark = theme.dark;
@@ -196,7 +204,7 @@ export function ProfileCard({
   const badgeSummary = profileCardBadgeSummary(data.badgeCount, badges.length);
   const chrome = profileCardChrome(variant, { badgeSummary, presence, walletLine });
   const seasonBadge = profileCardSeasonBadge(data.seasonLabel);
-  const themeLabel = profileCardThemeLabel(DEFAULT_CARD_THEME_ID);
+  const themeLabel = profileCardThemeLabel(requestedCard);
   const positionLabel = profileCardPositionLabel({
     position: data.position,
     inPlacement: data.inPlacement,

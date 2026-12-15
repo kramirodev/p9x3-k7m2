@@ -1,7 +1,17 @@
 import { dark, light, type Palette } from './theme.ts';
 
 export type ThemeArtKey =
-  'noite-quadra' | 'golden-hour' | 'dia-de-jogo' | 'ceu-vermelho' | 'ceu-claro';
+  | 'noite-quadra'
+  | 'golden-hour'
+  | 'dia-de-jogo'
+  | 'ceu-vermelho'
+  | 'ceu-claro'
+  | 'basquete'
+  | 'praia-sunset'
+  | 'futebol'
+  | 'ceu-branco'
+  | 'volei'
+  | 'ceu-preto';
 
 export type ThemeId =
   | 'claro'
@@ -12,18 +22,53 @@ export type ThemeId =
   | 'ceu-vermelho'
   | 'ceu-claro';
 
-/** Card padrão e único card de perfil disponível no app. */
+/** Card padrão, sempre disponível, independente da posse de cards da temporada. */
 export const DEFAULT_CARD_THEME_ID = 'noite-quadra' as const;
 
-/** Preferência do card do perfil: só existe o card padrão. */
-export type CardThemeId = typeof DEFAULT_CARD_THEME_ID;
+/**
+ * Cards reais da temporada (Q-88), na ordem canônica do backend e do seletor.
+ * `owned_theme_ids` do servidor nunca inclui o card padrão e é normalizado
+ * por esta ordem.
+ */
+export const SEASON_CARD_THEME_IDS = [
+  'basquete',
+  'praia-sunset',
+  'futebol',
+  'ceu-branco',
+  'volei',
+  'ceu-preto',
+] as const;
+
+export type SeasonCardThemeId = (typeof SEASON_CARD_THEME_IDS)[number];
+
+/** Todos os cards de perfil válidos: padrão primeiro, depois os da temporada. */
+export const CARD_THEME_IDS = [DEFAULT_CARD_THEME_ID, ...SEASON_CARD_THEME_IDS] as const;
+
+export type CardThemeId = (typeof CARD_THEME_IDS)[number];
+
+export type CardThemeTrack = 'free' | 'pass';
+
+export type CardTheme = {
+  id: CardThemeId;
+  /** Nome curto em pt-BR usado no seletor, no card e na trilha. */
+  name: string;
+  art: ThemeArtKey;
+  dark: boolean;
+  palette: Palette;
+  /** Nível da temporada que entrega o card; `null` no card padrão. */
+  level: number | null;
+  /** Trilha que entrega o card; `null` no card padrão. */
+  track: CardThemeTrack | null;
+  /** Código do SeasonItem no backend (`category='card'`); `null` no padrão. */
+  itemCode: string | null;
+};
 
 /**
- * Resolve qualquer `theme_id` (nulo, cache antigo, arte removida, tema do app
- * ou valor desconhecido) para o único card disponível.
+ * Resolve qualquer `theme_id` para um card canônico: nulo, cache antigo, arte
+ * removida, tema do app ou valor desconhecido caem no card padrão.
  */
-export function resolveCardThemeId(_id: string | null | undefined): CardThemeId {
-  return DEFAULT_CARD_THEME_ID;
+export function resolveCardThemeId(id: string | null | undefined): CardThemeId {
+  return isCardThemeId(id) ? id : DEFAULT_CARD_THEME_ID;
 }
 
 export type Theme = {
@@ -240,6 +285,152 @@ const ceuClaro: Palette = {
   progressTrack: '#DCD3C6',
 };
 
+const basquetePalette: Palette = {
+  ...noiteQuadra,
+  bg: '#0A0B10',
+  surface: '#12141C',
+  surface2: '#191C26',
+  lime: '#FF9A4D',
+  limeDeep: '#FFB77A',
+  brand: '#FF9A4D',
+  brandStrong: '#FFC69A',
+  brandInk: '#1B0D02',
+  focus: '#FFB77A',
+  heat4: '#FF9A4D',
+};
+
+const praiaSunsetPalette: Palette = {
+  ...goldenHour,
+  bg: '#160B18',
+  surface: '#211122',
+  surface2: '#2C1830',
+  ink: '#FFF4EC',
+  muted: '#F2D1C2',
+  subtle: '#D9B3A6',
+  lime: '#FF9D6C',
+  limeDeep: '#FFC09B',
+  brand: '#FF9D6C',
+  brandStrong: '#FFC09B',
+  brandInk: '#240F04',
+  focus: '#FFC09B',
+  line: '#3D2440',
+  lineSubtle: '#4C3152',
+  lineStrong: '#F2C4A8',
+  onInk: '#FFF4EC',
+  softOnInk: '#F2D1C2',
+  lineOnInk: '#5C3D4E',
+  heat4: '#FF9D6C',
+};
+
+const futebolPalette: Palette = {
+  ...noiteQuadra,
+  bg: '#06110C',
+  surface: '#0B1A13',
+  surface2: '#10241A',
+  ink: '#F0FBF4',
+  lime: '#7BE3A3',
+  limeDeep: '#A8F3C5',
+  brand: '#7BE3A3',
+  brandStrong: '#B8FFD4',
+  brandInk: '#03170C',
+  focus: '#A8F3C5',
+  heat4: '#7BE3A3',
+};
+
+const voleiPalette: Palette = {
+  ...noiteQuadra,
+  bg: '#07101F',
+  surface: '#0D182B',
+  surface2: '#13203A',
+  ink: '#F4F7FF',
+  lime: '#FFD24A',
+  limeDeep: '#FFE28C',
+  brand: '#FFD24A',
+  brandStrong: '#FFE9A8',
+  brandInk: '#1B1400',
+  focus: '#FFE28C',
+  heat4: '#FFD24A',
+};
+
+/**
+ * Cards de perfil: o card padrão (sempre disponível) e os seis cards reais
+ * entregues pela trilha da temporada. A paleta acompanha a arte e garante o
+ * contraste do texto/overlay existente do `ProfileCard`; `ceu-branco` é o
+ * único card claro.
+ */
+export const CARD_THEMES: readonly CardTheme[] = [
+  {
+    id: DEFAULT_CARD_THEME_ID,
+    name: 'Noite na quadra',
+    art: 'noite-quadra',
+    dark: true,
+    palette: noiteQuadra,
+    level: null,
+    track: null,
+    itemCode: null,
+  },
+  {
+    id: 'basquete',
+    name: 'Basquete',
+    art: 'basquete',
+    dark: true,
+    palette: basquetePalette,
+    level: 2,
+    track: 'free',
+    itemCode: 'card_basquete',
+  },
+  {
+    id: 'praia-sunset',
+    name: 'Praia sunset',
+    art: 'praia-sunset',
+    dark: true,
+    palette: praiaSunsetPalette,
+    level: 3,
+    track: 'pass',
+    itemCode: 'card_praia_sunset',
+  },
+  {
+    id: 'futebol',
+    name: 'Futebol',
+    art: 'futebol',
+    dark: true,
+    palette: futebolPalette,
+    level: 5,
+    track: 'free',
+    itemCode: 'card_futebol',
+  },
+  {
+    id: 'ceu-branco',
+    name: 'Céu branco',
+    art: 'ceu-branco',
+    dark: false,
+    palette: ceuClaro,
+    level: 7,
+    track: 'pass',
+    itemCode: 'card_ceu_branco',
+  },
+  {
+    id: 'volei',
+    name: 'Vôlei',
+    art: 'volei',
+    dark: true,
+    palette: voleiPalette,
+    level: 8,
+    track: 'free',
+    itemCode: 'card_volei',
+  },
+  {
+    id: 'ceu-preto',
+    name: 'Céu preto',
+    art: 'ceu-preto',
+    dark: true,
+    palette: ceuVermelho,
+    level: 10,
+    track: 'pass',
+    itemCode: 'card_ceu_preto',
+  },
+];
+
 /**
  * Catálogo único de temas. A ordem é a do seletor: as duas bases primeiro e
  * depois as artes. `claro` fica em primeiro para ser o fallback de id inválido.
@@ -288,9 +479,18 @@ export function isThemeId(value: unknown): value is ThemeId {
   return typeof value === 'string' && themes.some((theme) => theme.id === value);
 }
 
-/** Só o card padrão é um card de perfil válido; artes removidas não são. */
+/** Aceita apenas os cards canônicos: padrão + seis cards da temporada. */
 export function isCardThemeId(value: unknown): value is CardThemeId {
-  return value === DEFAULT_CARD_THEME_ID;
+  return typeof value === 'string' && (CARD_THEME_IDS as readonly string[]).includes(value);
+}
+
+/**
+ * Definição canônica do card (nome, arte, paleta, nível/origem). Id legado,
+ * desconhecido ou nulo cai no card padrão.
+ */
+export function cardThemeById(id: string | null | undefined): CardTheme {
+  const resolved = resolveCardThemeId(id);
+  return CARD_THEMES.find((card) => card.id === resolved) ?? CARD_THEMES[0];
 }
 
 /**
@@ -298,8 +498,131 @@ export function isCardThemeId(value: unknown): value is CardThemeId {
  * padrão, então o rodapé nunca anuncia um tema que deixou de existir.
  */
 export function cardThemeName(id: string | null | undefined): string {
-  return themeById(resolveCardThemeId(id)).name;
+  return cardThemeById(id).name;
 }
+
+/** Card da temporada correspondente ao `item_code` (ex.: `card_basquete`). */
+export function cardThemeForItemCode(itemCode: string | null | undefined): CardTheme | null {
+  if (!itemCode) {
+    return null;
+  }
+  return CARD_THEMES.find((card) => card.itemCode === itemCode) ?? null;
+}
+
+/**
+ * `owned_theme_ids` do servidor → cards conhecidos, sem duplicatas, na ordem
+ * canônica e sem o card padrão (que é sempre disponível). Qualquer id legado
+ * ou desconhecido é descartado; nunca há posse vinda de cache local.
+ */
+export function normalizeOwnedThemeIds(
+  ids: readonly unknown[] | null | undefined,
+): SeasonCardThemeId[] {
+  if (!Array.isArray(ids)) {
+    return [];
+  }
+  const owned = new Set(ids.filter((id): id is string => typeof id === 'string'));
+  return SEASON_CARD_THEME_IDS.filter((id) => owned.has(id));
+}
+
+/** Opções selecionáveis no seletor: o padrão primeiro, depois os cards possuídos. */
+export function selectableCardThemeIds(
+  ownedIds: readonly unknown[] | null | undefined,
+): CardThemeId[] {
+  return [DEFAULT_CARD_THEME_ID, ...normalizeOwnedThemeIds(ownedIds)];
+}
+
+/** O padrão é sempre selecionável; um card da temporada exige posse do servidor. */
+export function isCardThemeSelectable(
+  id: CardThemeId,
+  ownedIds: readonly unknown[] | null | undefined,
+): boolean {
+  return id === DEFAULT_CARD_THEME_ID || normalizeOwnedThemeIds(ownedIds).includes(id);
+}
+
+/** Card bloqueado no seletor: ainda não conquistado segundo o servidor. */
+export function isCardThemeLocked(
+  id: CardThemeId,
+  ownedIds: readonly unknown[] | null | undefined,
+): boolean {
+  return !isCardThemeSelectable(id, ownedIds);
+}
+
+/**
+ * Card efetivamente aplicado a partir do perfil do servidor. O `theme_id`
+ * confirmado é a fonte do que está aplicado (um card canônico é aceito mesmo
+ * que a lista de posse venha inconsistente); `owned_theme_ids` só habilita
+ * opções no seletor. Nulo/legado/desconhecido cai no card padrão.
+ */
+export function resolveAppliedCardTheme(input: {
+  themeId?: string | null;
+  ownedThemeIds?: readonly unknown[] | null;
+}): CardThemeId {
+  return resolveCardThemeId(input.themeId);
+}
+
+/** Texto curto do estado bloqueado no seletor (sem inventar preço). */
+export function cardThemeUnlockHint(card: CardTheme): string {
+  if (card.level == null) {
+    return 'Conquiste na temporada';
+  }
+  return `Conquiste na temporada · Nível ${card.level}`;
+}
+
+export type CardThemeErrorKind = 'theme_locked' | 'invalid_theme' | 'offline' | 'unknown';
+
+export type CardThemeErrorState = {
+  kind: CardThemeErrorKind;
+  locked: boolean;
+  /** Mensagem amigável em pt-BR, sem código cru. */
+  message: string;
+  /** Vale a pena reler o perfil para corrigir a posse exibida. */
+  refreshProfile: boolean;
+};
+
+/**
+ * Traduz o erro de `PUT /me/theme` para o estado de UI. `theme_locked` vira
+ * bloqueio amigável e pede releitura da posse no servidor; nunca expõe o
+ * código cru.
+ */
+export function cardThemeErrorState(
+  error: { code?: string | null; status?: number | null } | string | null | undefined,
+): CardThemeErrorState {
+  const code = typeof error === 'string' ? error : (error?.code ?? null);
+  if (code === 'theme_locked') {
+    return {
+      kind: 'theme_locked',
+      locked: true,
+      message: 'Você ainda não conquistou este card. Ele é recompensa da temporada.',
+      refreshProfile: true,
+    };
+  }
+  if (code === 'invalid_theme') {
+    return {
+      kind: 'invalid_theme',
+      locked: false,
+      message: 'Esse card não está disponível. O card atual foi mantido.',
+      refreshProfile: true,
+    };
+  }
+  if (code === 'network_unavailable' || code === 'request_timeout') {
+    return {
+      kind: 'offline',
+      locked: false,
+      message: 'Sem conexão com o servidor. O card atual foi mantido.',
+      refreshProfile: false,
+    };
+  }
+  return {
+    kind: 'unknown',
+    locked: false,
+    message: 'Não foi possível trocar o card agora. O card atual foi mantido.',
+    refreshProfile: true,
+  };
+}
+
+/** Resultado da ação de troca de card exposta pelo estado global. */
+export type CardThemeSelectionResult =
+  { ok: true; cardThemeId: CardThemeId } | { ok: false; code: CardThemeErrorKind; message: string };
 
 /** Fallback tolerante: id desconhecido cai no tema claro. */
 export function themeById(id: string): Theme {

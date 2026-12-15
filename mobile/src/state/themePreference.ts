@@ -32,7 +32,11 @@ export async function saveThemeId(themeId: ThemeId): Promise<void> {
   }
 }
 
-/** Cache antigo: só o card padrão é aceito; qualquer outro id cai no padrão. */
+/**
+ * Cache antigo do card local (não é usado para card nem posse desde a Q-88: a
+ * fonte é o perfil do servidor). Mantido apenas para limpeza/legado: devolve o
+ * padrão e nunca habilita card da temporada.
+ */
 export async function loadCardThemeId(): Promise<CardThemeId | null> {
   try {
     const raw = await SecureStore.getItemAsync(CARD_THEME_KEY);
