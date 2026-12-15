@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import time
 from typing import Any
 
@@ -38,6 +38,7 @@ from app.modules.profile.models import (
     UserSportProfile,
     Venue,
 )
+from app.modules.season.models import PlayerItem, SeasonItem
 
 
 class ProfileError(Exception):
@@ -46,6 +47,10 @@ class ProfileError(Exception):
 
 class InvalidProfile(ProfileError):
     """Dados de perfil inválidos."""
+
+
+class ThemeLocked(ProfileError):
+    """Card de perfil válido, mas ainda não conquistado pelo jogador."""
 
 
 class InvalidSportFormat(ProfileError):
@@ -70,17 +75,48 @@ class DiscoveryError(ProfileError):
 
 # Tema cosmético do cartão: chave fechada, sem texto livre nem URL.
 THEME_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
-# Só existe o card padrão; ``None`` representa "sem escolha" (o app renderiza o padrão).
+# ``None`` representa "sem escolha" (o app renderiza o card padrão).
 DEFAULT_PROFILE_THEME_ID = "noite-quadra"
-SUPPORTED_PROFILE_THEME_IDS = frozenset({DEFAULT_PROFILE_THEME_ID})
+# Cards reais de perfil da trilha nova: theme_id -> código do SeasonItem.
+# A ordem do dicionário é a ordem canônica de exibição no seletor do mobile.
+CARD_THEME_ITEM_CODES: dict[str, str] = {
+    "basquete": "card_basquete",
+    "praia-sunset": "card_praia_sunset",
+    "futebol": "card_futebol",
+    "ceu-branco": "card_ceu_branco",
+    "volei": "card_volei",
+    "ceu-preto": "card_ceu_preto",
+}
+CARD_THEME_IDS: tuple[str, ...] = tuple(CARD_THEME_ITEM_CODES)
+SUPPORTED_PROFILE_THEME_IDS = frozenset({DEFAULT_PROFILE_THEME_ID, *CARD_THEME_IDS})
 
 
 def normalize_profile_theme_id(theme_id: str | None) -> str | None:
-    """Normaliza leitura/escrita: qualquer tema removido cai em ``None`` (padrão)."""
+    """Normaliza leitura/escrita: tema desconhecido ou removido cai em ``None``."""
 
     if theme_id is not None and theme_id in SUPPORTED_PROFILE_THEME_IDS:
         return theme_id
     return None
+
+
+def owned_card_theme_ids(session: Session, user_id: uuid.UUID) -> list[str]:
+    """``theme_id`` dos cards conquistados, na ordem canônica; sem o padrão."""
+
+    rows = session.execute(
+        select(SeasonItem.code)
+        .join(PlayerItem, PlayerItem.item_code == SeasonItem.code)
+        .where(
+            PlayerItem.user_id == user_id,
+            SeasonItem.category == "card",
+            SeasonItem.code.in_(tuple(CARD_THEME_ITEM_CODES.values())),
+        )
+    ).scalars()
+    owned_codes = set(rows)
+    return [
+        theme_id
+        for theme_id, item_code in CARD_THEME_ITEM_CODES.items()
+        if item_code in owned_codes
+    ]
 
 
 class Geography(UserDefinedType[Any]):
@@ -103,6 +139,7 @@ class ProfileSnapshot:
     sports: list[UserSportProfile]
     availability: list[Availability]
     region: UserRegion | None
+    owned_theme_ids: list[str] = field(default_factory=list)
 
 
 def resolve_main_format_id(session: Session, user_id: uuid.UUID) -> uuid.UUID | None:
@@ -241,6 +278,7 @@ class ProfileService:
             sports=sports,
             availability=availability,
             region=region,
+            owned_theme_ids=owned_card_theme_ids(self._session, user_id),
         )
 
     def update_basic_profile(
@@ -260,13 +298,23 @@ class ProfileService:
         return self.get_profile(user_id)
 
     def set_theme(self, user_id: uuid.UUID, theme_id: str | None) -> ProfileSnapshot:
-        """Define o card do perfil: só o padrão ou ``None``; outros ids são rejeitados."""
+        """Define o card do perfil.
+
+        ``None`` e o card padrão ``noite-quadra`` são sempre aceitos. Os seis
+        cards novos exigem posse do ``PlayerItem``/``SeasonItem`` de categoria
+        ``card`` correspondente; sem posse, ``ThemeLocked``. Placeholders
+        antigos e ids desconhecidos continuam ``InvalidProfile``.
+        """
 
         normalized = _clean_optional(theme_id)
         if normalized is not None and not THEME_ID_PATTERN.fullmatch(normalized):
             raise InvalidProfile("tema inválido")
         if normalized is not None and normalized not in SUPPORTED_PROFILE_THEME_IDS:
             raise InvalidProfile("tema removido")
+        if normalized in CARD_THEME_ITEM_CODES and normalized not in owned_card_theme_ids(
+            self._session, user_id
+        ):
+            raise ThemeLocked("card não conquistado")
         profile = self._session.get(UserProfile, user_id)
         if profile is None:
             profile = UserProfile(user_id=user_id)
