@@ -1,18 +1,23 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
   WELCOME_GUTTER,
   WELCOME_LOGO_TOP_GAP,
   WELCOME_SCRIM_OPAQUE_OFFSET,
+  WELCOME_WORDMARK,
+  WELCOME_WORDMARK_BASE,
+  WELCOME_WORDMARK_PERIOD,
   welcomeLayout,
   welcomeScrimOpacityAt,
 } from './loginLayout.ts';
 
 const INK = '#F5F5F7';
+const MUTED = '#D4D4D8';
 const SCRIM = '#111111';
-// Pior caso de fundo da arte (letras grandes claras) atrás do título.
-const BRIGHT_ART = [235, 235, 235];
+// Letras grandes claras da arte (p90 medido ~210) atrás do título/CTA.
+const BRIGHT_ART = [210, 210, 210];
 
 function luminance([r, g, b]) {
   const channel = (value) => {
@@ -26,13 +31,13 @@ function hexToRgb(hex) {
   return [1, 3, 5].map((index) => parseInt(hex.slice(index, index + 2), 16));
 }
 
-/** Contraste do título sobre uma letra clara da arte escurecida pelo scrim. */
-function titleContrastAt(layout, y) {
+/** Contraste do texto sobre uma letra clara da arte escurecida pelo scrim. */
+function contrastOverBrightArt(layout, y, color = INK) {
   const alpha = welcomeScrimOpacityAt(layout, y);
   const scrim = hexToRgb(SCRIM);
   const blended = BRIGHT_ART.map((value, index) => value * (1 - alpha) + scrim[index] * alpha);
-  const lighter = Math.max(luminance(blended), luminance(hexToRgb(INK)));
-  const darker = Math.min(luminance(blended), luminance(hexToRgb(INK)));
+  const lighter = Math.max(luminance(blended), luminance(hexToRgb(color)));
+  const darker = Math.min(luminance(blended), luminance(hexToRgb(color)));
   return (lighter + 0.05) / (darker + 0.05);
 }
 
@@ -47,6 +52,7 @@ const DEVICES = [
     height: 640,
     insets: { top: 32, bottom: 48, left: 0, right: 0 },
   },
+  { name: '360x740 S8 (gesto)', width: 360, height: 740, insets: GESTURE },
   { name: '360x756 moto g7 play (gesto)', width: 360, height: 756, insets: GESTURE },
   {
     name: '360x756 moto g7 play (3 botões)',
@@ -69,40 +75,63 @@ for (const device of DEVICES) {
       const layout = welcomeLayout({ ...device, secondaryButton });
       const { logo, art, scrim, content, height, usableHeight } = layout;
 
-      assert.ok(widthPositive(layout), 'largura/altura válidas');
+      assert.ok(layout.width > 0 && layout.height > 0 && layout.contentWidth > 0);
       assert.ok(usableHeight > 0);
 
-      // Wordmark no canto superior esquerdo útil: inset + gutter, alinhado ao CTA.
+      // Shell já aplica paddingTop: insets.top — o inset entra uma única vez.
+      assert.equal(layout.windowHeight, device.height);
+      assert.equal(height, device.height - device.insets.top);
+      assert.equal(logo.top, WELCOME_LOGO_TOP_GAP, 'topo local, sem somar status bar de novo');
+      assert.equal(logo.screenTop, device.insets.top + WELCOME_LOGO_TOP_GAP);
+      assert.ok(logo.top - device.insets.top < WELCOME_LOGO_TOP_GAP, 'sem inset duplicado');
       assert.equal(logo.left, device.insets.left + WELCOME_GUTTER);
-      assert.equal(logo.top, device.insets.top + WELCOME_LOGO_TOP_GAP);
-      assert.ok(logo.top >= device.insets.top, 'wordmark abaixo da status bar');
-      assert.ok(logo.top - device.insets.top <= 10, 'wordmark colado no topo útil');
       assert.equal(logo.left, content.paddingLeft, 'gutter único: logo e textos alinhados');
       assert.ok(content.paddingRight >= WELCOME_GUTTER);
 
-      // Arte sobe de verdade e continua cobrindo a largura sem sobra lateral.
+      // Arte um pouco mais alta que o original (4%), sem cortar as letras JOGA.
       assert.ok(art.shiftUp > height * 0.04, 'shift maior que os 4% antigos');
-      assert.ok(art.shiftFraction >= 0.08 && art.shiftFraction <= 0.19);
+      assert.ok(art.shiftFraction >= 0.06 && art.shiftFraction <= 0.1);
       assert.ok(art.left <= 0.001 && art.left + art.width >= layout.width - 0.001);
       assert.ok(art.height >= height - 0.001);
       assert.ok(art.top < 0, 'arte deslocada para cima');
-      assert.ok(art.top + art.height < height, 'base da arte escondida pelo scrim/fundo');
-      assert.ok(-art.top / art.height <= 0.22, 'recorte do topo da arte moderado');
+      assert.ok(art.topCropFraction > 0 && art.topCropFraction <= 0.14, 'topo da arte preservado');
+      assert.ok(artBottomOf(layout) < height, 'base da arte escondida pelo scrim/fundo');
 
-      // Scrim: começa abaixo do wordmark, cobre todo o bloco e fica opaco antes
-      // da borda inferior da arte (sem costura).
-      assert.ok(scrim.top > logo.bottom, 'scrim não escurece o wordmark');
-      assert.ok(scrim.height > 0);
+      // Scrim só na parte inferior: topo/meio da arte sem véu.
+      assert.ok(scrim.top >= height * 0.16, 'scrim não sobe para o topo/meio');
+      assert.ok(scrim.top > logo.bottom + 40, 'wordmark e topo da arte ficam fora do scrim');
+      assert.ok(scrim.top <= content.top, 'gradiente começa antes do bloco de CTA');
+      assert.ok(content.top - scrim.top >= 40, 'subida suave antes do título');
       assert.equal(scrim.top + scrim.height, height);
-      assert.ok(scrim.top <= content.top, 'scrim cobre o topo do bloco');
-      assert.equal(
-        welcomeScrimOpacityAt(layout, scrim.top + scrim.height * WELCOME_SCRIM_OPAQUE_OFFSET),
-        1,
-      );
-      assert.equal(welcomeScrimOpacityAt(layout, art.top + art.height), 1);
+      assert.equal(scrim.opaqueY, scrim.top + scrim.height * WELCOME_SCRIM_OPAQUE_OFFSET);
+      assert.equal(welcomeScrimOpacityAt(layout, 0), 0);
+      assert.equal(welcomeScrimOpacityAt(layout, scrim.top), 0);
+      assert.equal(welcomeScrimOpacityAt(layout, scrim.top - 1), 0);
+      assert.equal(welcomeScrimOpacityAt(layout, scrim.top + scrim.height * 0.04) < 0.1, true);
+      // Primeiro quarto da arte (topo das letras JOGA e cabeça) sem véu.
+      const clearArtY = art.top + art.height * 0.25;
+      assert.ok(clearArtY > 0 && clearArtY < scrim.top, 'topo da arte acima do scrim');
+      assert.equal(welcomeScrimOpacityAt(layout, clearArtY), 0);
+      // Letras grandes começam (~15% da arte) já dentro da área limpa.
+      assert.ok(art.top + art.height * 0.15 < scrim.top);
+      // Logo acima do CTA: fade ainda é fraco na metade do caminho.
+      const halfLead = scrim.top + (content.top - scrim.top) / 2;
+      assert.ok(welcomeScrimOpacityAt(layout, halfLead) <= 0.45);
+
+      // Contraste no bloco: forte já no topo do título e máximo no rodapé.
+      assert.ok(welcomeScrimOpacityAt(layout, content.top) >= 0.65);
+      assert.ok(welcomeScrimOpacityAt(layout, content.top + content.title.lineHeight / 2) >= 0.72);
       assert.equal(welcomeScrimOpacityAt(layout, content.bottom), 1);
-      assert.ok(welcomeScrimOpacityAt(layout, content.top) >= 0.8);
-      assert.ok(titleContrastAt(layout, content.top + content.title.lineHeight / 2) >= 7);
+      assert.ok(scrim.opaqueY <= artBottomOf(layout), 'scrim opaco antes da borda da arte');
+      assert.equal(welcomeScrimOpacityAt(layout, artBottomOf(layout)), 1);
+      assert.ok(contrastOverBrightArt(layout, content.top) >= 6.5);
+      assert.ok(contrastOverBrightArt(layout, content.top + content.title.lineHeight / 2) >= 8);
+      const subtitleY =
+        content.top +
+        content.title.lineHeight * 2 +
+        content.titleGap +
+        content.subtitle.lineHeight / 2;
+      assert.ok(contrastOverBrightArt(layout, subtitleY, MUTED) >= 4.5);
 
       // CTA/botões dentro da área útil, sem estouro nem colisão com o logo.
       assert.ok(content.top >= content.paddingTop, 'bloco abaixo do wordmark');
@@ -118,8 +147,8 @@ for (const device of DEVICES) {
   }
 }
 
-function widthPositive(layout) {
-  return layout.width > 0 && layout.height > 0 && layout.contentWidth > 0;
+function artBottomOf(layout) {
+  return layout.art.top + layout.art.height;
 }
 
 test('logo no topo esquerdo respeita inset lateral e mantém o gutter do conteúdo', () => {
@@ -131,8 +160,32 @@ test('logo no topo esquerdo respeita inset lateral e mantém o gutter do conteú
   assert.equal(layout.logo.left, 16 + WELCOME_GUTTER);
   assert.equal(layout.content.paddingLeft, 16 + WELCOME_GUTTER);
   assert.equal(layout.content.paddingRight, 8 + WELCOME_GUTTER);
-  assert.equal(layout.logo.top, 24 + 8);
+  assert.equal(layout.logo.top, WELCOME_LOGO_TOP_GAP);
+  assert.equal(layout.logo.screenTop, 24 + WELCOME_LOGO_TOP_GAP);
   assert.ok(layout.contentWidth <= 360 - 16 - 8 - WELCOME_GUTTER * 2);
+});
+
+test('inset superior do Shell não é somado duas vezes (S8 e moto g7 play)', () => {
+  const s8 = welcomeLayout({
+    width: 360,
+    height: 740,
+    insets: { top: 24, bottom: 24, left: 0, right: 0 },
+  });
+  assert.equal(s8.logo.top, 8);
+  assert.equal(s8.logo.screenTop, 32, 'S8: 24 da status bar + 8 de folga');
+  assert.equal(s8.logo.left, 20);
+  assert.equal(s8.height, 716);
+  assert.ok(s8.scrim.top / s8.height >= 0.22 && s8.scrim.top / s8.height <= 0.26);
+  assert.ok(s8.content.title.fontSize >= 47);
+  assert.ok(s8.content.top >= s8.content.paddingTop);
+  assert.ok(s8.content.bottom <= 716 - 24);
+
+  const moto = welcomeLayout({ width: 360, height: 756, insets: GESTURE });
+  assert.equal(moto.logo.top, 8);
+  assert.equal(moto.logo.screenTop, 32);
+  assert.equal(moto.logo.left, 20);
+  assert.equal(moto.height, 732);
+  assert.ok(moto.content.title.fontSize === 48);
 });
 
 test('inset inferior ausente usa fallback de 24 dp', () => {
@@ -144,20 +197,22 @@ test('inset inferior ausente usa fallback de 24 dp', () => {
     insets: { top: 24, bottom: 24, left: 0, right: 0 },
   });
   assert.equal(comInset.content.paddingBottom, 24 + 16);
-  assert.equal(comInset.content.bottom, 756 - 40);
+  assert.equal(comInset.content.bottom, 732 - 40);
 });
 
-test('arte sobe proporcionalmente mais em telas pequenas', () => {
+test('arte sobe um pouco mais em telas pequenas, mas sem cortar as letras', () => {
   const small = welcomeLayout({ width: 360, height: 640, insets: GESTURE });
+  const s8 = welcomeLayout({ width: 360, height: 740, insets: GESTURE });
   const moto = welcomeLayout({ width: 360, height: 756, insets: GESTURE });
   const large = welcomeLayout({ width: 360, height: 800, insets: GESTURE });
-  assert.ok(small.art.shiftFraction > moto.art.shiftFraction);
+  assert.ok(small.art.shiftFraction > s8.art.shiftFraction);
+  assert.ok(s8.art.shiftFraction > moto.art.shiftFraction);
   assert.ok(moto.art.shiftFraction > large.art.shiftFraction);
   assert.ok(small.art.shiftUp > moto.art.shiftUp);
-  assert.ok(moto.art.shiftUp > large.art.shiftUp);
-  assert.equal(small.art.shiftUp, Math.round(small.art.height * 0.19));
-  assert.ok(large.art.shiftFraction >= 0.08 && large.art.shiftFraction <= 0.09);
-  assert.ok(moto.art.shiftFraction >= 0.12 && moto.art.shiftFraction <= 0.14);
+  assert.equal(small.art.shiftFraction, 0.1);
+  assert.ok(large.art.shiftFraction >= 0.06 && large.art.shiftFraction <= 0.07);
+  assert.ok(small.art.topCropFraction <= 0.14);
+  assert.ok(moto.art.topCropFraction <= 0.09);
 });
 
 test('tipografia compacta em 360x640 e original a partir do moto g7 play / 800+', () => {
@@ -196,7 +251,32 @@ test('moto g7 play com barra de 3 botões ainda cabe e mantém contraste', () =>
   });
   assert.ok(layout.content.title.fontSize >= 46);
   assert.ok(layout.content.top >= layout.content.paddingTop);
-  assert.ok(layout.content.bottom <= 756 - 48);
-  assert.ok(welcomeScrimOpacityAt(layout, layout.content.top) >= 0.85);
-  assert.ok(titleContrastAt(layout, layout.content.top + layout.content.title.lineHeight / 2) >= 9);
+  assert.ok(layout.content.bottom <= layout.height - 48);
+  assert.ok(welcomeScrimOpacityAt(layout, layout.content.top) >= 0.65);
+  assert.ok(
+    contrastOverBrightArt(layout, layout.content.top + layout.content.title.lineHeight / 2) >= 8,
+  );
+});
+
+test('wordmark é JOGA. com ponto final vermelho como texto na mesma linha', () => {
+  assert.equal(WELCOME_WORDMARK, 'JOGA.');
+  assert.equal(WELCOME_WORDMARK_BASE, 'JOGA');
+  assert.equal(WELCOME_WORDMARK_PERIOD, '.');
+
+  const source = readFileSync(new URL('../screens/entrance.tsx', import.meta.url), 'utf8');
+  const welcomeSource = source.slice(
+    source.indexOf('function Welcome()'),
+    source.indexOf('function OnboardingOne()'),
+  );
+  assert.match(
+    welcomeSource,
+    /\{WELCOME_WORDMARK_BASE\}[\s\S]{0,160}\{WELCOME_WORDMARK_PERIOD\}/,
+    'ponto renderizado junto do texto JOGA',
+  );
+  assert.match(
+    welcomeSource,
+    /<Text style=\{\{ color: palette\.lime \}\}>\{WELCOME_WORDMARK_PERIOD\}<\/Text>/,
+    'ponto vermelho no mesmo Text (linha de base do período)',
+  );
+  assert.ok(!welcomeSource.includes('logo.dotSize'), 'sem bolinha flutuante separada');
 });
