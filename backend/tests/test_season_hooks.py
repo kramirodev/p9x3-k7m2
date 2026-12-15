@@ -23,6 +23,7 @@ from app.modules.season.service import (
     NEW_VENUE_XP,
     get_progress,
     seed_current_season,
+    week_start,
 )
 from app.modules.venues.models import VenueAvailability, VenueSpace
 from tests.helpers_results import make_format, make_token, make_user
@@ -127,7 +128,9 @@ def test_completion_awards_xp_and_missions(client: TestClient, db_session: Sessi
 
     progress = get_progress(db_session, context["player_id"], season)
     assert progress is not None
-    assert progress.xp_total == MATCH_XP + 40 + NEW_VENUE_XP + 40
+    # 1ª partida: XP de partida + exploração (quadra nova) + quadra nova.
+    # play_two fica em 1/2 e ainda não credita.
+    assert progress.xp_total == MATCH_XP + 40 + NEW_VENUE_XP
 
     missions = {
         row.mission_code: row
@@ -138,8 +141,9 @@ def test_completion_awards_xp_and_missions(client: TestClient, db_session: Sessi
             )
         ).all()
     }
-    assert missions["play_one"].completed_at is not None
-    assert missions["new_venue"].completed_at is not None
+    assert missions["play_two"].progress == 1
+    assert missions["play_two"].completed_at is None
+    assert missions["explore"].completed_at is not None
 
 
 def test_completion_is_idempotent_for_xp(client: TestClient, db_session: Session) -> None:
@@ -154,7 +158,17 @@ def test_completion_is_idempotent_for_xp(client: TestClient, db_session: Session
 
     progress = get_progress(db_session, context["player_id"], season)
     assert progress is not None
-    assert progress.xp_total == MATCH_XP + 40 + NEW_VENUE_XP + 40
+    assert progress.xp_total == MATCH_XP + 40 + NEW_VENUE_XP
+    play_two = db_session.get(
+        MissionProgress,
+        (
+            context["player_id"],
+            season.id,
+            week_start(booking.completed_at),
+            "play_two",
+        ),
+    )
+    assert play_two is not None and play_two.progress == 1
 
 
 def test_missions_endpoint_lists_three(client: TestClient, db_session: Session) -> None:
@@ -175,9 +189,15 @@ def test_missions_endpoint_lists_three(client: TestClient, db_session: Session) 
     )
     assert response.status_code == 200, response.text
     body = response.json()
-    assert {item["code"] for item in body["missions"]} == {
-        "play_one",
-        "new_venue",
+    missions = body["missions"]
+    assert [item["code"] for item in missions] == [
+        "play_two",
         "on_time_checkin",
-    }
-    assert all(item["progress"] == 0 for item in body["missions"])
+        "explore",
+    ]
+    assert [(item["target"], item["xp_reward"]) for item in missions] == [
+        (2, 40),
+        (1, 40),
+        (1, 40),
+    ]
+    assert all(item["progress"] == 0 and item["completed"] is False for item in missions)
