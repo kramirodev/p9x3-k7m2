@@ -15,10 +15,10 @@
  * - o wordmark é "JOGA." (ponto vermelho como período, na linha de base);
  * - a arte sobe um pouco em relação ao original (6% a 10%) sem cortar as
  *   letras grandes JOGA (o topo da arte é majoritariamente faixa escura);
- * - o scrim começa na linha do ombro (alpha 0), faz uma rampa em S de 60–90 px
- *   que desfaz a borda inferior das letras gigantes e chega a preto sólido
- *   (alpha 1) exatamente no topo do bloco de CTA, permanecendo opaco até a
- *   base; acima do início do scrim a arte permanece sem véu;
+ * - o scrim começa no fim das letras/ombros (alpha 0), faz uma rampa em S de
+ *   28–48 px e chega a preto sólido (alpha 1) exatamente no topo do bloco de
+ *   CTA, permanecendo opaco até a base; acima do início do scrim a arte
+ *   permanece sem véu;
  * - a tipografia/espaçamentos encolhem um pouco apenas em alturas úteis
  *   pequenas; em telas maiores permanecem os valores originais.
  */
@@ -44,13 +44,14 @@ export const WELCOME_WORDMARK = `${WELCOME_WORDMARK_BASE}${WELCOME_WORDMARK_PERI
 const FALLBACK_BOTTOM_INSET = 24;
 
 /**
- * Zona de fade do scrim: vai da linha do ombro (alpha 0) até o topo do bloco
- * de CTA (alpha 1). O comprimento acompanha a altura útil (~11,5%, limitado a
- * 60–90 px): ~80 px no S8, ~81 px no moto g7 play, ~68 px em 360x640.
+ * Zona de fade do scrim: vai do fim das letras/ombros (alpha 0) até o topo do
+ * bloco de CTA (alpha 1). O comprimento acompanha a altura útil (~5,5%,
+ * limitado a 28–48 px): ~39 px no S8, ~40 px no moto g7 play, ~35 px em
+ * 360x640, ~44 px em 360x800 e ~48 px em 412x915.
  */
-export const WELCOME_SCRIM_FADE_FRACTION = 0.115;
-export const WELCOME_SCRIM_FADE_MIN = 60;
-export const WELCOME_SCRIM_FADE_MAX = 90;
+export const WELCOME_SCRIM_FADE_FRACTION = 0.055;
+export const WELCOME_SCRIM_FADE_MIN = 28;
+export const WELCOME_SCRIM_FADE_MAX = 48;
 
 export type WelcomeScrimStop = {
   offset: number;
@@ -59,12 +60,11 @@ export type WelcomeScrimStop = {
 
 /**
  * Forma normalizada da rampa (t = 0 no topo do scrim → t = 1 no topo do CTA):
- * curva em S suave, sem degrau. O alpha sobe devagar no início (esconde a
- * borda inferior das letras gigantes), acelera no miolo e fecha em 1.0 exato
- * no topo do título; daí até a base fica preto sólido (alpha 1.0).
- * Em cada layout os offsets são multiplicados por `fadeOffset` (lead dividido
- * pela altura do scrim), então o fade ocupa sempre exatamente os ~60–90 px
- * entre o início do scrim e `content.top`.
+ * curva em S suave, sem degrau. O alpha sobe devagar no início, acelera no
+ * miolo e fecha em 1.0 exato no topo do título; daí até a base fica preto
+ * sólido (alpha 1.0). Em cada layout os offsets são multiplicados por
+ * `fadeOffset` (lead dividido pela altura do scrim), então o fade ocupa sempre
+ * exatamente os 28–48 px entre o início do scrim e `content.top`.
  */
 export const WELCOME_SCRIM_FADE_SHAPE: readonly WelcomeScrimStop[] = [
   { offset: 0, opacity: 0 },

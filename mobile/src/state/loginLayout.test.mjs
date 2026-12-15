@@ -93,8 +93,8 @@ for (const device of DEVICES) {
       assert.ok(art.topCropFraction > 0 && art.topCropFraction <= 0.14, 'topo da arte preservado');
       assert.ok(artBottomOf(layout) < height, 'base da arte escondida pelo scrim/fundo');
 
-      // Zona de fade: começa acima do CTA (linha verde/ombro), dura 60–90 px
-      // e termina em preto sólido exatamente no topo do título (linha amarela).
+      // Zona de fade: começa perto do fim das letras/ombros, dura 28–48 px e
+      // termina em preto sólido exatamente no topo do título.
       assert.ok(scrim.lead >= WELCOME_SCRIM_FADE_MIN && scrim.lead <= WELCOME_SCRIM_FADE_MAX);
       assert.ok(Math.abs(scrim.top - (content.top - scrim.lead)) < 1e-6);
       assert.ok(scrim.top > logo.bottom + 40, 'wordmark e topo da arte ficam fora do scrim');
@@ -125,7 +125,7 @@ for (const device of DEVICES) {
       for (let step = 1; step <= pixelSteps; step += 1) {
         const alpha = alphaInFade(step / pixelSteps);
         assert.ok(alpha >= previousAlpha - 1e-9, 'rampa monotônica');
-        assert.ok(alpha - previousAlpha <= 0.035, `salto por px: ${alpha - previousAlpha}`);
+        assert.ok(alpha - previousAlpha <= 0.048, `salto por px: ${alpha - previousAlpha}`);
         previousAlpha = alpha;
       }
 
@@ -206,8 +206,8 @@ test('curva do scrim é uma rampa em S suave, sem degrau abrupto', () => {
       assert.ok(deltaOpacity <= 0.2, 'nenhum salto > 0.2 em menos de 10% de offset');
     }
   }
-  // Em cada tela padrão a rampa ocupa exatamente os 60–90 px do lead, sem
-  // passar de ~0.03 de alpha por px.
+  // Em cada tela padrão a rampa ocupa exatamente os 28–48 px do lead, sem
+  // passar de ~0.045 de alpha por px.
   for (const [width, height, insets] of [
     [360, 640, GESTURE],
     [360, 740, GESTURE],
@@ -217,12 +217,12 @@ test('curva do scrim é uma rampa em S suave, sem degrau abrupto', () => {
   ]) {
     const layout = welcomeLayout({ width, height, insets, secondaryButton: false });
     const { scrim } = layout;
-    assert.ok(scrim.lead >= 60 && scrim.lead <= 90);
+    assert.ok(scrim.lead >= WELCOME_SCRIM_FADE_MIN && scrim.lead <= WELCOME_SCRIM_FADE_MAX);
     let previous = 0;
     for (let px = 1; px <= Math.ceil(scrim.lead); px += 1) {
       const alpha = welcomeScrimOpacityAt(layout, scrim.top + px);
       assert.ok(alpha >= previous - 1e-9, 'monotônica px a px');
-      assert.ok(alpha - previous <= 0.03, 'sem salto brusco por px');
+      assert.ok(alpha - previous <= 0.045, 'sem salto brusco por px');
       previous = alpha;
     }
     assert.equal(welcomeScrimOpacityAt(layout, scrim.opaqueY), 1);
@@ -284,8 +284,8 @@ test('inset superior do Shell não é somado duas vezes (S8 e moto g7 play)', ()
   assert.equal(s8.height, 716);
   const s8Local = s8.scrim.top / s8.height;
   const s8Physical = (24 + s8.scrim.top) / 740;
-  assert.ok(s8Local >= 0.39 && s8Local <= 0.46);
-  assert.ok(s8Physical >= 0.4 && s8Physical <= 0.48);
+  assert.ok(s8Local >= 0.45 && s8Local <= 0.51);
+  assert.ok(s8Physical >= 0.46 && s8Physical <= 0.53);
   assert.ok(s8.content.title.fontSize >= 47);
   assert.ok(s8.content.top >= s8.content.paddingTop);
   assert.ok(s8.content.bottom <= 716 - 24);
@@ -363,13 +363,15 @@ test('moto g7 play com barra de 3 botões ainda cabe e fecha o fade no título',
   assert.ok(layout.content.title.fontSize >= 46);
   assert.ok(layout.content.top >= layout.content.paddingTop);
   assert.ok(layout.content.bottom <= layout.height - 48);
-  assert.ok(layout.scrim.lead >= 60 && layout.scrim.lead <= 90);
+  assert.ok(
+    layout.scrim.lead >= WELCOME_SCRIM_FADE_MIN && layout.scrim.lead <= WELCOME_SCRIM_FADE_MAX,
+  );
   assert.equal(welcomeScrimOpacityAt(layout, layout.content.top), 1);
 });
 
-test('fade cobre a borda das letras e termina em preto sólido no topo do título', () => {
+test('fade desce até o fim das letras/ombro e termina em preto sólido no topo do título', () => {
   // Na arte auth.webp a borda inferior das letras grandes/ombro fica a ~55%
-  // da altura da imagem; a linha verde do print fica logo acima dela.
+  // da altura da imagem.
   const LETTER_BOTTOM_ART_FRACTION = 0.55;
   const cases = [
     ['S8 gesto', 360, 740, { top: 24, bottom: 0, left: 0, right: 0 }],
@@ -384,30 +386,34 @@ test('fade cobre a borda das letras e termina em preto sólido no topo do títul
     const { scrim, content, art } = layout;
     const localFraction = scrim.top / layout.height;
     const physicalFraction = (insets.top + scrim.top) / height;
-    // Topo do scrim perto da linha verde (~40–47% local / ~42–47% físico).
+    // Topo do scrim descido até o fim das letras/ombro (~45–51% local).
     assert.ok(
-      localFraction >= 0.38 && localFraction <= 0.47,
+      localFraction >= 0.45 && localFraction <= 0.51,
       `${name}: scrimTop local em ${(localFraction * 100).toFixed(1)}%`,
     );
     assert.ok(
-      physicalFraction >= 0.4 && physicalFraction <= 0.48,
+      physicalFraction >= 0.46 && physicalFraction <= 0.53,
       `${name}: scrimTop físico em ${(physicalFraction * 100).toFixed(1)}%`,
     );
-    assert.ok(scrim.lead >= 60 && scrim.lead <= 90, `${name}: rampa de ${scrim.lead} px`);
+    assert.ok(
+      scrim.lead >= WELCOME_SCRIM_FADE_MIN && scrim.lead <= WELCOME_SCRIM_FADE_MAX,
+      `${name}: rampa de ${scrim.lead} px`,
+    );
+    // O scrim não começa antes de ~50% da arte (ficou abaixo do ombro).
+    assert.ok(
+      scrim.top >= art.top + art.height * 0.5,
+      `${name}: scrim começa em ${(((scrim.top - art.top) / art.height) * 100).toFixed(1)}% da arte`,
+    );
     // Alpha 0 do topo até o início do fade (letras, cabeça, ombros e logo).
     for (const y of [0, layout.logo.bottom, art.top + art.height * 0.4, scrim.top]) {
       assert.equal(welcomeScrimOpacityAt(layout, y), 0, `${name}: arte limpa em y=${y}`);
     }
     const letterBottomY = art.top + art.height * LETTER_BOTTOM_ART_FRACTION;
-    assert.ok(scrim.top < letterBottomY, `${name}: fade começa acima da borda das letras`);
-    assert.ok(
-      letterBottomY - scrim.top <= height * 0.08,
-      `${name}: início do fade próximo da linha verde/ombro`,
-    );
+    // Com o fade mais baixo, a borda principal das letras fica no/logo acima
+    // do início do scrim (alpha 0 ou só um leve véu), nunca sob véu forte.
     const alphaAtLetters = welcomeScrimOpacityAt(layout, letterBottomY);
-    // A borda inferior das letras fica dentro da rampa (sem corte seco).
     assert.ok(
-      alphaAtLetters >= 0.25 && alphaAtLetters <= 0.72,
+      alphaAtLetters <= 0.3,
       `${name}: alpha na borda das letras ${alphaAtLetters.toFixed(2)}`,
     );
     assert.ok(letterBottomY < content.top, `${name}: letras terminam antes do título`);
@@ -433,7 +439,9 @@ test('em tela alta (412x915) as letras terminam antes do scrim e o fade fecha no
   assert.ok(letterBottomY < layout.scrim.top, 'arte intocada até o início do scrim');
   assert.equal(welcomeScrimOpacityAt(layout, letterBottomY), 0);
   assert.equal(welcomeScrimOpacityAt(layout, layout.content.top), 1);
-  assert.ok(layout.scrim.lead >= 60 && layout.scrim.lead <= 90);
+  assert.ok(
+    layout.scrim.lead >= WELCOME_SCRIM_FADE_MIN && layout.scrim.lead <= WELCOME_SCRIM_FADE_MAX,
+  );
 });
 
 test('wordmark é JOGA. com ponto final vermelho como texto na mesma linha', () => {
