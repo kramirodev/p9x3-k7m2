@@ -32,6 +32,7 @@ import {
   publicProfileStatus,
   publicProfileStatusLabel,
 } from '../state/profileState';
+import { initialMainFormatId, mainFormatToSubmit } from '../state/profileEdit';
 import { consumePendingQueueIntent } from '../state/queueIntent';
 import { friendErrorCopy } from '../state/socialState';
 import {
@@ -103,6 +104,7 @@ import {
   dateOnly,
   divisionLabel,
   formatSeasonCountdown,
+  levelLabel,
   localDateToKey,
   number,
   roundUpTimeSlot,
@@ -136,6 +138,8 @@ function toastError(nav: { toast: (message: string) => void }, error: unknown) {
       already_queued: 'Você já está em uma fila.',
       ranked_restricted: 'Ranqueada indisponível no momento.',
       invalid_format: 'Formato indisponível.',
+      format_not_found: 'Formato indisponível.',
+      main_format_not_in_profile: 'Escolha um esporte que esteja nas suas modalidades.',
       forbidden: 'Ação não permitida.',
       ticket_purchase_disabled: TICKET_PURCHASE_DISABLED_TEXT,
     };
@@ -162,6 +166,8 @@ function errorDetail(error: unknown): string {
     const map: Record<string, string> = {
       network_unavailable: 'Sem conexão. Tente novamente.',
       request_timeout: 'A conexão demorou demais. Tente novamente.',
+      format_not_found: 'Formato indisponível. Atualize suas modalidades e tente de novo.',
+      main_format_not_in_profile: 'Escolha um esporte que esteja nas suas modalidades.',
       invalid_visual_item: 'Item de identidade inválido.',
       visual_item_locked: 'Este item ainda não está liberado.',
       ticket_purchase_disabled: TICKET_PURCHASE_DISABLED_TEXT,
@@ -2896,16 +2902,29 @@ function ProfileEdit() {
     useApp();
   const [name, setName] = useState(profile?.display_name ?? '');
   const [bio, setBio] = useState(profile?.bio ?? '');
+  const [mainFormatId, setMainFormatId] = useState<string | null>(() =>
+    initialMainFormatId(profile?.main_format_id, profile?.sports ?? []),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [avatarOpen, setAvatarOpen] = useState(false);
   const equippedBadges = badges.filter((badge) => badge.equipped_slot !== null).length;
+  const sports = profile?.sports ?? [];
+  const selectedSport = sports.find((sport) => sport.format_id === mainFormatId) ?? null;
   const save = async () => {
     setBusy(true);
     setError(null);
     try {
       if (session) {
+        const mainFormat = mainFormatToSubmit(
+          profile?.main_format_id,
+          mainFormatId,
+          profile?.sports ?? [],
+        );
         await api.profile.update(session.accessToken, name, bio);
+        if (mainFormat) {
+          await api.profile.setMainFormat(session.accessToken, mainFormat);
+        }
         await loadProfile();
       }
       nav.back();
@@ -2971,6 +2990,66 @@ function ProfileEdit() {
           <Txt variant="tiny" style={{ marginTop: 8 }}>
             A escolha do card é salva na hora.
           </Txt>
+        </Card>
+        <Card>
+          <Txt variant="h3">Esporte principal</Txt>
+          <Txt variant="tiny" style={{ marginTop: 4 }}>
+            Aparece no seu card e no seu rating padrão.
+          </Txt>
+          {sports.length === 0 ? (
+            <>
+              <Txt variant="tiny" style={{ marginTop: 8 }}>
+                Você ainda não cadastrou modalidades. Adicione uma para escolher o esporte
+                principal.
+              </Txt>
+              <View style={{ marginTop: 10 }}>
+                <Btn tone="ghost" icon="bolt" onPress={() => nav.go('sports')}>
+                  Adicionar modalidades
+                </Btn>
+              </View>
+            </>
+          ) : (
+            <>
+              <View style={{ marginTop: 8 }}>
+                {sports.map((sport, index) => {
+                  const active = mainFormatId === sport.format_id;
+                  return (
+                    <Pressable
+                      key={sport.format_id}
+                      onPress={() => setMainFormatId(sport.format_id)}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: active, checked: active }}
+                      accessibilityLabel={`${sport.sport_name} · ${sport.format_name} · ${levelLabel(sport.level)}`}
+                      style={({ pressed }) => ({
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 12,
+                        paddingVertical: 12,
+                        borderTopWidth: index === 0 ? 0 : 1,
+                        borderTopColor: palette.line,
+                        opacity: pressed ? 0.82 : 1,
+                      })}
+                    >
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+                          {sport.sport_name}
+                        </Text>
+                        <Text style={{ fontSize: 13, color: palette.muted }}>
+                          {sport.format_name} · {levelLabel(sport.level)}
+                        </Text>
+                      </View>
+                      {active ? <Badge tone="lime">PRINCIPAL</Badge> : null}
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <Txt variant="tiny" style={{ marginTop: 8 }}>
+                {selectedSport
+                  ? `Selecionado: ${selectedSport.sport_name} · ${selectedSport.format_name}`
+                  : 'Nenhum esporte principal selecionado ainda.'}
+              </Txt>
+            </>
+          )}
         </Card>
         <Field label="Nome de exibição">
           <Input value={name} onChangeText={setName} maxLength={60} placeholder="Seu nome" />
