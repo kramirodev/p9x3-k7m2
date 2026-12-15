@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
-from sqlalchemy import event
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
 from app.infrastructure.database.dependency import get_session
@@ -18,7 +18,14 @@ from app.modules.matches.models import Match, MatchParticipant
 from app.modules.matchmaking.models import Lobby
 from app.modules.profile.models import UserProfile, UserSportProfile
 from app.modules.ratings.models import RatingAccount, SeasonPlacement
-from app.modules.season.models import Badge, PlayerBadge, SeasonProgress, WinStreak
+from app.modules.season.models import (
+    Badge,
+    PlayerBadge,
+    PlayerItem,
+    SeasonItem,
+    SeasonProgress,
+    WinStreak,
+)
 from app.modules.season.service import active_season, quarter_bounds, week_start
 from app.modules.venues.models import VenueSpace
 from app.modules.visual.models import UserVisualIdentity
@@ -569,3 +576,195 @@ def test_public_card_uses_a_bounded_number_of_queries(
     assert response.status_code == 200, response.text
     selects = [item for item in statements if item.lstrip().upper().startswith("SELECT")]
     assert len(selects) <= 16, "\n---\n".join(selects)
+
+
+CARD_THEME_ITEMS = (
+    ("basquete", "card_basquete", "Card Basquete", "cards/basquete"),
+    ("praia-sunset", "card_praia_sunset", "Card Praia Sunset", "cards/praia-sunset"),
+    ("futebol", "card_futebol", "Card Futebol", "cards/futebol"),
+    ("ceu-branco", "card_ceu_branco", "Card Céu Branco", "cards/ceu-branco"),
+    ("volei", "card_volei", "Card Vôlei", "cards/volei"),
+    ("ceu-preto", "card_ceu_preto", "Card Céu Preto", "cards/ceu-preto"),
+)
+
+
+def grant_cards(session: Session, user_id: uuid.UUID, *theme_ids: str) -> None:
+    by_theme = {theme: (code, name, art) for theme, code, name, art in CARD_THEME_ITEMS}
+    for theme_id in theme_ids:
+        code, name, artwork_ref = by_theme[theme_id]
+        if session.scalar(select(SeasonItem).where(SeasonItem.code == code)) is None:
+            session.add(
+                SeasonItem(
+                    code=code,
+                    name=name,
+                    category="card",
+                    artwork_ref=artwork_ref,
+                )
+            )
+        if (
+            session.scalar(
+                select(PlayerItem).where(
+                    PlayerItem.user_id == user_id,
+                    PlayerItem.item_code == code,
+                )
+            )
+            is None
+        ):
+            session.add(PlayerItem(user_id=user_id, item_code=code))
+    session.flush()
+
+
+def test_profile_exposes_owned_theme_ids_in_canonical_order(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    api = api_client(client, db_session)
+    owner = add_player(db_session, "DONO CARDS")
+    token = make_token(db_session, owner)
+
+    initial = api.get("/api/v1/me/profile", headers=bearer(token))
+    assert initial.status_code == 200, initial.text
+    assert initial.json()["owned_theme_ids"] == []
+
+    # Itens que não são cards não entram na lista (q4_headband já é semeado).
+    db_session.add(PlayerItem(user_id=owner, item_code="q4_headband"))
+    db_session.flush()
+
+    # Ordem de concessão diferente da canônica; a resposta é canônica.
+    grant_cards(db_session, owner, "ceu-preto", "basquete", "futebol")
+    db_session.commit()
+
+    profile = api.get("/api/v1/me/profile", headers=bearer(token))
+    assert profile.status_code == 200, profile.text
+    assert profile.json()["owned_theme_ids"] == ["basquete", "futebol", "ceu-preto"]
+    assert profile.json()["theme_id"] is None
+
+    bootstrap = api.get("/api/v1/me/bootstrap", headers=bearer(token))
+    assert bootstrap.status_code == 200, bootstrap.text
+    assert bootstrap.json()["profile"]["data"]["owned_theme_ids"] == [
+        "basquete",
+        "futebol",
+        "ceu-preto",
+    ]
+
+
+def test_card_theme_requires_ownership_and_is_served_publicly(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    api = api_client(client, db_session)
+    owner = add_player(db_session, "DONO CARD NOVO")
+    owner_token = make_token(db_session, owner)
+    viewer_token = make_token(db_session, add_player(db_session, "VISITANTE CARD NOVO"))
+
+    locked = api.put(
+        "/api/v1/me/theme",
+        headers=bearer(owner_token),
+        json={"theme_id": "basquete"},
+    )
+    assert locked.status_code == 400, locked.text
+    assert locked.json() == {"detail": {"code": "theme_locked"}}
+    stored = db_session.get(UserProfile, owner)
+    assert stored is not None and stored.theme_id is None
+
+    # Card padrão e null continuam sempre aceitos, sem posse.
+    default = api.put(
+        "/api/v1/me/theme",
+        headers=bearer(owner_token),
+        json={"theme_id": "noite-quadra"},
+    )
+    assert default.status_code == 200, default.text
+    assert default.json() == {"theme_id": "noite-quadra"}
+    cleared = api.put("/api/v1/me/theme", headers=bearer(owner_token), json={"theme_id": None})
+    assert cleared.status_code == 200, cleared.text
+
+    grant_cards(db_session, owner, "basquete")
+    db_session.commit()
+
+    chosen = api.put(
+        "/api/v1/me/theme",
+        headers=bearer(owner_token),
+        json={"theme_id": "basquete"},
+    )
+    assert chosen.status_code == 200, chosen.text
+    assert chosen.json() == {"theme_id": "basquete"}
+
+    profile = api.get("/api/v1/me/profile", headers=bearer(owner_token))
+    assert profile.status_code == 200, profile.text
+    assert profile.json()["theme_id"] == "basquete"
+    assert profile.json()["owned_theme_ids"] == ["basquete"]
+
+    public = api.get(f"/api/v1/users/{owner}", headers=bearer(viewer_token))
+    assert public.status_code == 200, public.text
+    assert public.json()["card"]["theme_id"] == "basquete"
+
+    bootstrap = api.get("/api/v1/me/bootstrap", headers=bearer(owner_token))
+    assert bootstrap.status_code == 200, bootstrap.text
+    assert bootstrap.json()["profile"]["data"]["theme_id"] == "basquete"
+    exported = api.get("/api/v1/me/privacy/export", headers=bearer(owner_token))
+    assert exported.status_code == 200, exported.text
+    assert exported.json()["profile"]["theme_id"] == "basquete"
+
+    # Outro card sem posse é recusado e não apaga o card atual.
+    other = api.put(
+        "/api/v1/me/theme",
+        headers=bearer(owner_token),
+        json={"theme_id": "ceu-branco"},
+    )
+    assert other.status_code == 400, other.text
+    assert other.json() == {"detail": {"code": "theme_locked"}}
+    assert (
+        api.get("/api/v1/me/profile", headers=bearer(owner_token)).json()["theme_id"] == "basquete"
+    )
+
+
+def test_all_six_cards_can_be_equipped_in_canonical_order(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    api = api_client(client, db_session)
+    owner = add_player(db_session, "DONO SEIS CARDS")
+    token = make_token(db_session, owner)
+    viewer_token = make_token(db_session, add_player(db_session, "VISITANTE SEIS CARDS"))
+    all_themes = [theme for theme, _code, _name, _art in CARD_THEME_ITEMS]
+
+    grant_cards(db_session, owner, *reversed(all_themes))
+    db_session.commit()
+
+    for theme_id in all_themes:
+        updated = api.put(
+            "/api/v1/me/theme",
+            headers=bearer(token),
+            json={"theme_id": theme_id},
+        )
+        assert updated.status_code == 200, (theme_id, updated.text)
+        assert updated.json() == {"theme_id": theme_id}
+        public = api.get(f"/api/v1/users/{owner}", headers=bearer(viewer_token))
+        assert public.json()["card"]["theme_id"] == theme_id
+
+    profile = api.get("/api/v1/me/profile", headers=bearer(token))
+    assert profile.json()["owned_theme_ids"] == all_themes
+    assert "noite-quadra" not in profile.json()["owned_theme_ids"]
+
+
+def test_valid_card_stored_in_database_is_read_even_without_item(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    api = api_client(client, db_session)
+    owner = add_player(db_session, "DONO CARD DB")
+    token = make_token(db_session, owner)
+    viewer_token = make_token(db_session, add_player(db_session, "VISITANTE CARD DB"))
+    profile = db_session.get(UserProfile, owner)
+    assert profile is not None
+    profile.theme_id = "praia-sunset"
+    db_session.flush()
+
+    own = api.get("/api/v1/me/profile", headers=bearer(token))
+    assert own.status_code == 200, own.text
+    assert own.json()["theme_id"] == "praia-sunset"
+    assert own.json()["owned_theme_ids"] == []
+    public = api.get(f"/api/v1/users/{owner}", headers=bearer(viewer_token))
+    assert public.json()["card"]["theme_id"] == "praia-sunset"
+    exported = api.get("/api/v1/me/privacy/export", headers=bearer(token))
+    assert exported.json()["profile"]["theme_id"] == "praia-sunset"

@@ -29,9 +29,9 @@ from app.modules.season.service import (
     equip_badge,
     get_progress,
     level_for,
+    level_thresholds,
     list_badges,
     missions_for,
-    progress_rules,
     rules_for,
     streak_for,
     tier_for,
@@ -167,8 +167,9 @@ def build_progress(
     progress = get_progress(session, user_id, season)
     xp_total = progress.xp_total if progress else 0
     rules = rules_for(session, season)
-    xp_per_level, max_level = progress_rules(rules)
-    level = level_for(xp_total, xp_per_level=xp_per_level, max_level=max_level)
+    thresholds = level_thresholds(rules)
+    max_level = len(thresholds)
+    level = level_for(xp_total, thresholds=thresholds)
     record = streak_for(session, user_id)
 
     return ProgressView(
@@ -177,9 +178,7 @@ def build_progress(
         level=level,
         tier=tier_for(level, rules=rules),
         next_level_xp=(
-            None
-            if level >= max_level
-            else xp_for_level(level + 1, xp_per_level=xp_per_level, max_level=max_level)
+            None if level >= max_level else xp_for_level(level + 1, thresholds=thresholds)
         ),
         streak=StreakView(
             current=effective_streak(record, now),
@@ -244,11 +243,11 @@ def read_track(
             )
         )
 
-    xp_per_level, max_level = progress_rules(rules_for(session, season))
+    thresholds = level_thresholds(rules_for(session, season))
     return TrackView(
         season=_season_view(season),
         xp_total=xp_total,
-        level=level_for(xp_total, xp_per_level=xp_per_level, max_level=max_level),
+        level=level_for(xp_total, thresholds=thresholds),
         has_pass=has_active_pass(session, current.user_id, utcnow()),
         levels=levels,
     )
