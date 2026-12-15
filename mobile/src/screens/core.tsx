@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   AccessibilityInfo,
-  Animated,
   AppState,
   BackHandler,
   FlatList,
@@ -42,6 +41,7 @@ import {
 } from '../state/lobbies';
 import { activeLobbyIdForInvite, lobbyInviteErrorCopy } from '../state/lobbyInvites';
 import { matchOriginLabel } from '../state/matchOrigin';
+import { missionCeremonyAnnouncement, missionTitle } from '../state/progression';
 import {
   levelPercent,
   levelProgressLabel,
@@ -112,7 +112,8 @@ import {
   timeOnly,
 } from '../ui/datetime';
 import { Text } from '../ui/text';
-import { duration, easing, useReducedMotion } from '../ui/motion';
+import { MissionFillBar, useMissionCompletion } from '../ui/MissionCompletion';
+import { displayFamily } from '../ui/theme';
 import { tierLabel } from '../ui/TierEmblem';
 import { CardShareSheet, StoryShareCard } from '../ui/CardShareSheet';
 import { ProfileCard, type ProfileCardData } from '../ui/ProfileCard';
@@ -180,68 +181,6 @@ function errorDetail(error: unknown): string {
     return `Falha inesperada (${describeApiError(error)}).`;
   }
   return 'Não foi possível concluir a ação.';
-}
-
-/**
- * Sinal inline de missão concluída: um pulso curto no texto de XP, sem mover a
- * linha e sem modal. Com redução de movimento o texto novo aparece direto.
- */
-function MissionXp({
-  xp,
-  completed,
-  celebrated,
-}: {
-  xp: number;
-  completed: boolean;
-  celebrated: boolean;
-}) {
-  const { palette } = useTheme();
-  const reduceMotion = useReducedMotion();
-  const [pulse] = useState(() => new Animated.Value(1));
-
-  useEffect(() => {
-    if (!celebrated || reduceMotion) {
-      pulse.stopAnimation();
-      pulse.setValue(1);
-      return;
-    }
-    pulse.setValue(0.94);
-    const animation = Animated.sequence([
-      Animated.timing(pulse, {
-        toValue: 1.08,
-        duration: duration.fast,
-        easing: easing.enter,
-        useNativeDriver: true,
-      }),
-      Animated.timing(pulse, {
-        toValue: 1,
-        duration: duration.base,
-        easing: easing.enter,
-        useNativeDriver: true,
-      }),
-    ]);
-    animation.start();
-    return () => animation.stop();
-  }, [celebrated, pulse, reduceMotion]);
-
-  return (
-    <Animated.Text
-      numberOfLines={1}
-      adjustsFontSizeToFit
-      minimumFontScale={0.85}
-      accessibilityLiveRegion={celebrated ? 'polite' : 'none'}
-      style={{
-        fontSize: 12,
-        lineHeight: 16,
-        color: completed ? palette.limeDeep : palette.muted,
-        fontWeight: completed ? '800' : '400',
-        fontVariant: ['tabular-nums'],
-        transform: [{ scale: pulse }],
-      }}
-    >
-      {`${completed ? 'Concluída · ' : ''}+${xp} XP`}
-    </Animated.Text>
-  );
 }
 
 function Home() {
@@ -333,14 +272,30 @@ function Home() {
     ? Math.max(0, Math.ceil((new Date(progress.season.ends_at).getTime() - now) / 86_400_000))
     : 0;
   const mission = missions[0];
-  const missionLabel =
-    mission?.code === 'play_one'
-      ? 'Jogar 1 partida'
-      : mission?.code === 'new_venue'
-        ? 'Jogar em uma quadra nova'
-        : mission?.code === 'on_time_checkin'
-          ? 'Check-in até o horário de início'
-          : 'Missão da semana';
+  // A área de missão da Home só consome a fila quando a Home é o topo; assim
+  // a Home montada sob Missões/Temporada não anima nem confirma o evento.
+  const homeFocused = nav.id === 'home';
+  const pendingEvent = homeFocused && missionDone ? missionDone : null;
+  const pendingMission = pendingEvent
+    ? missions.find((item) => item.code === pendingEvent.code)
+    : undefined;
+  const displayedMission = pendingMission ?? mission;
+  const activeMissionEvent =
+    pendingEvent && pendingMission && pendingMission.completed ? pendingEvent : null;
+  const missionRatio = displayedMission
+    ? Math.min(1, Math.max(0, displayedMission.progress / Math.max(1, displayedMission.target)))
+    : 0;
+  const {
+    fill: missionFill,
+    displayedXp: missionXp,
+    active: missionActive,
+  } = useMissionCompletion({
+    eventId: activeMissionEvent?.id ?? null,
+    code: displayedMission?.code ?? '',
+    xp: activeMissionEvent?.xp ?? displayedMission?.xp_reward ?? 0,
+    ratio: displayedMission?.completed ? 1 : missionRatio,
+    onDone: ackMissionDone,
+  });
   const queueEntry = queue[0];
   const formatLabelFor = (formatId?: string) => {
     if (!formatId) {
@@ -423,15 +378,6 @@ function Home() {
       <NotificationBell />
     </View>
   );
-  const missionCelebrated = !!mission && missionDone?.code === mission.code && mission.completed;
-  useEffect(() => {
-    if (!missionCelebrated) {
-      return;
-    }
-    const timer = setTimeout(() => ackMissionDone(), 1_600);
-    return () => clearTimeout(timer);
-  }, [ackMissionDone, missionCelebrated, missionDone?.id]);
-
   if (session && !hydrated) {
     return (
       <Page brandHeader rightNode={bellNode}>
@@ -688,55 +634,98 @@ function Home() {
         <Pressable
           onPress={() => nav.go('missions')}
           accessibilityRole="button"
+          accessibilityLiveRegion={missionActive ? 'polite' : 'none'}
+          accessibilityLabel={
+            displayedMission
+              ? missionActive
+                ? missionCeremonyAnnouncement(displayedMission.code, displayedMission.xp_reward)
+                : `Missão semanal: ${missionTitle(displayedMission.code)}. ${
+                    displayedMission.completed ? 'Concluída. ' : ''
+                  }${Math.min(displayedMission.progress, displayedMission.target)} de ${
+                    displayedMission.target
+                  }. +${displayedMission.xp_reward} XP.`
+              : 'Missão semanal. Nenhuma missão ativa.'
+          }
           style={({ pressed }) => ({
             paddingVertical: 14,
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 16,
+            gap: 10,
             opacity: pressed ? 0.8 : 1,
           })}
         >
-          <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-            <Text
-              style={{
-                fontSize: 11,
-                lineHeight: 15,
-                fontWeight: '800',
-                letterSpacing: 0.4,
-                textTransform: 'uppercase',
-                color: palette.limeDeep,
-              }}
-            >
-              Missão semanal
-            </Text>
-            <Text
-              numberOfLines={1}
-              style={{ fontSize: 15, lineHeight: 21, fontWeight: '700', color: palette.ink }}
-            >
-              {mission ? missionLabel : 'Nenhuma missão ativa'}
-            </Text>
-          </View>
-          {mission ? (
-            <View style={{ alignItems: 'flex-end' }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 16,
+            }}
+          >
+            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
               <Text
                 style={{
-                  fontSize: 13,
-                  lineHeight: 17,
+                  fontSize: 11,
+                  lineHeight: 15,
                   fontWeight: '800',
-                  color: palette.ink,
-                  fontVariant: ['tabular-nums'],
+                  letterSpacing: 0.4,
+                  textTransform: 'uppercase',
+                  color: palette.limeDeep,
                 }}
               >
-                {`${Math.min(mission.progress, mission.target)} / ${mission.target}`}
+                Missão semanal
               </Text>
-              <MissionXp
-                xp={mission.xp_reward}
-                completed={mission.completed}
-                celebrated={missionCelebrated}
-              />
+              <Text
+                numberOfLines={2}
+                style={{ fontSize: 15, lineHeight: 21, fontWeight: '700', color: palette.ink }}
+              >
+                {displayedMission ? missionTitle(displayedMission.code) : 'Nenhuma missão ativa'}
+              </Text>
             </View>
-          ) : null}
+            {displayedMission ? (
+              <View style={{ alignItems: 'flex-end' }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  {displayedMission.completed ? (
+                    <Icon name="check" size={13} color={palette.limeDeep} />
+                  ) : null}
+                  <Text
+                    style={{
+                      fontSize: 13,
+                      lineHeight: 17,
+                      fontWeight: '800',
+                      color: palette.ink,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    {`${Math.min(displayedMission.progress, displayedMission.target)} / ${displayedMission.target}`}
+                  </Text>
+                </View>
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.8}
+                  style={
+                    missionActive
+                      ? {
+                          fontSize: 24,
+                          lineHeight: 26,
+                          fontFamily: displayFamily,
+                          color: palette.limeDeep,
+                          fontVariant: ['tabular-nums'],
+                        }
+                      : {
+                          fontSize: 12,
+                          lineHeight: 16,
+                          color: displayedMission.completed ? palette.limeDeep : palette.muted,
+                          fontWeight: displayedMission.completed ? '800' : '400',
+                          fontVariant: ['tabular-nums'],
+                        }
+                  }
+                >
+                  {`+${missionActive ? missionXp : displayedMission.xp_reward} XP`}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+          {displayedMission ? <MissionFillBar value={missionFill} height={6} /> : null}
         </Pressable>
         <Pressable
           onPress={() => nav.go('season')}
