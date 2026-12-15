@@ -2077,7 +2077,7 @@ function Retrospective() {
           ['20h', 'horário favorito'],
           ['5x5', 'formato favorito'],
         ].map(([value, label]) => (
-          <Card key={label} style={{ width: '47%' }} padding={12}>
+          <Card key={label} style={{ width: '47%', flexGrow: 1 }} padding={12}>
             <Txt variant="num" align="center" style={{ fontSize: 26 }}>
               {value}
             </Txt>

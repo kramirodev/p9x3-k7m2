@@ -5611,8 +5611,7 @@ function Ranking() {
                   const rowStyle = (pressed: boolean) =>
                     ({
                       paddingVertical: 12,
-                      paddingHorizontal: mine ? 12 : 0,
-                      marginHorizontal: mine ? -12 : 0,
+                      paddingLeft: mine ? 4 : 0,
                       borderTopWidth: 1,
                       borderTopColor: palette.line,
                       borderLeftWidth: mine ? 4 : 0,
@@ -5767,8 +5766,7 @@ function Ranking() {
                 key={`${item.position}-${item.clan_id}`}
                 style={{
                   paddingVertical: 12,
-                  paddingHorizontal: mine ? 12 : 0,
-                  marginHorizontal: mine ? -12 : 0,
+                  paddingLeft: mine ? 4 : 0,
                   borderTopWidth: 1,
                   borderTopColor: palette.line,
                   borderLeftWidth: mine ? 4 : 0,

@@ -2,7 +2,7 @@ import { View } from 'react-native';
 
 import { useTheme } from '../state/context';
 import { cents } from './datetime';
-import { Card, Notice, Row, Txt } from './kit';
+import { Card, InlineNotice, Row, Txt } from './kit';
 import {
   BAND_LABELS,
   BAND_ORDER,
@@ -64,13 +64,13 @@ export function PriceBreakdown({
         </Txt>
       ) : null}
       {courtesy ? (
-        <Notice tone="blue" icon="info">
+        <InlineNotice tone="blue" icon="info" style={{ marginTop: 8 }}>
           {fundingSource === 'pass'
             ? 'Cota do passe: a franquia mensal cobre a vaga. O JOGA não cobra a taxa do jogador.'
             : fundingSource === 'free_level'
               ? 'Ingresso grátis de nível: a temporada cobre a vaga. O JOGA não cobra a taxa do jogador.'
               : 'Cortesia: o JOGA não cobra a taxa do jogador.'}
-        </Notice>
+        </InlineNotice>
       ) : null}
     </Card>
   );

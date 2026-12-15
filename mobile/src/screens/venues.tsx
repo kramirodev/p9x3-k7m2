@@ -2893,7 +2893,6 @@ function MatchDetail() {
               flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'space-between',
-              paddingHorizontal: 8,
             }}
           >
             {[

@@ -1624,7 +1624,6 @@ export function StateScreen({
         style={{
           alignItems: 'center',
           paddingTop: 28,
-          paddingHorizontal: 8,
           paddingBottom: 8,
           gap: 12,
         }}
@@ -1671,7 +1670,7 @@ export function EmptyState({
   const { palette } = useTheme();
   return (
     <Appear travel={travel}>
-      <View style={{ alignItems: 'center', paddingVertical: 26, paddingHorizontal: 10, gap: 8 }}>
+      <View style={{ alignItems: 'center', paddingVertical: 26, gap: 8 }}>
         <View
           style={{
             width: 56,

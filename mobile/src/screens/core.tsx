@@ -1033,7 +1033,7 @@ function LobbyT1() {
       <Kicker>Confirmação de presença</Kicker>
       <TimerCard
         label="Prazo de confirmação"
-        value={match ? countdown(match.confirmation_deadline) : '--'}
+        value={match ? countdown(match.confirmation_deadline) : '—'}
         note={match ? `até ${timeOnly(match.confirmation_deadline)}` : 'aguardando partida'}
         tone="on"
       />
