@@ -5,6 +5,7 @@ import test from 'node:test';
 import {
   WELCOME_GUTTER,
   WELCOME_LOGO_TOP_GAP,
+  WELCOME_SCRIM_LEAD,
   WELCOME_SCRIM_OPAQUE_OFFSET,
   WELCOME_WORDMARK,
   WELCOME_WORDMARK_BASE,
@@ -97,41 +98,49 @@ for (const device of DEVICES) {
       assert.ok(art.topCropFraction > 0 && art.topCropFraction <= 0.14, 'topo da arte preservado');
       assert.ok(artBottomOf(layout) < height, 'base da arte escondida pelo scrim/fundo');
 
-      // Scrim só na parte inferior: topo/meio da arte sem véu.
-      assert.ok(scrim.top >= height * 0.16, 'scrim não sobe para o topo/meio');
+      // Scrim só na base: começa ~20 px acima do CTA, logo abaixo do ombro.
+      assert.ok(scrim.top >= height * 0.3, 'scrim não sobe para o topo/meio');
       assert.ok(scrim.top > logo.bottom + 40, 'wordmark e topo da arte ficam fora do scrim');
       assert.ok(scrim.top <= content.top, 'gradiente começa antes do bloco de CTA');
-      assert.ok(content.top - scrim.top >= 40, 'subida suave antes do título');
+      assert.equal(content.top - scrim.top, WELCOME_SCRIM_LEAD);
+      assert.ok(WELCOME_SCRIM_LEAD <= 24, 'lead curto: gradiente quase na altura do CTA');
       assert.equal(scrim.top + scrim.height, height);
       assert.equal(scrim.opaqueY, scrim.top + scrim.height * WELCOME_SCRIM_OPAQUE_OFFSET);
       assert.equal(welcomeScrimOpacityAt(layout, 0), 0);
       assert.equal(welcomeScrimOpacityAt(layout, scrim.top), 0);
       assert.equal(welcomeScrimOpacityAt(layout, scrim.top - 1), 0);
-      assert.equal(welcomeScrimOpacityAt(layout, scrim.top + scrim.height * 0.04) < 0.1, true);
-      // Primeiro quarto da arte (topo das letras JOGA e cabeça) sem véu.
+      // Topo/meio da arte (letras JOGA, cabeça e ombros) sem véu nenhum.
+      for (const fraction of [0.15, 0.25, 0.35]) {
+        const y = art.top + art.height * fraction;
+        assert.ok(y > 0 && y < scrim.top, `arte em ${fraction} acima do scrim`);
+        assert.equal(welcomeScrimOpacityAt(layout, y), 0);
+      }
       const clearArtY = art.top + art.height * 0.25;
       assert.ok(clearArtY > 0 && clearArtY < scrim.top, 'topo da arte acima do scrim');
-      assert.equal(welcomeScrimOpacityAt(layout, clearArtY), 0);
-      // Letras grandes começam (~15% da arte) já dentro da área limpa.
-      assert.ok(art.top + art.height * 0.15 < scrim.top);
-      // Logo acima do CTA: fade ainda é fraco na metade do caminho.
+      // Logo acima do CTA (metade do lead): fade ainda é fraco.
       const halfLead = scrim.top + (content.top - scrim.top) / 2;
-      assert.ok(welcomeScrimOpacityAt(layout, halfLead) <= 0.45);
+      assert.ok(welcomeScrimOpacityAt(layout, halfLead) <= 0.4);
 
-      // Contraste no bloco: forte já no topo do título e máximo no rodapé.
-      assert.ok(welcomeScrimOpacityAt(layout, content.top) >= 0.65);
-      assert.ok(welcomeScrimOpacityAt(layout, content.top + content.title.lineHeight / 2) >= 0.72);
+      // Rampa curta: forte já no topo do título e máximo no rodapé.
+      assert.ok(welcomeScrimOpacityAt(layout, content.top) >= 0.63);
+      assert.ok(welcomeScrimOpacityAt(layout, content.top + content.title.lineHeight / 2) >= 0.83);
       assert.equal(welcomeScrimOpacityAt(layout, content.bottom), 1);
       assert.ok(scrim.opaqueY <= artBottomOf(layout), 'scrim opaco antes da borda da arte');
       assert.equal(welcomeScrimOpacityAt(layout, artBottomOf(layout)), 1);
       assert.ok(contrastOverBrightArt(layout, content.top) >= 6.5);
-      assert.ok(contrastOverBrightArt(layout, content.top + content.title.lineHeight / 2) >= 8);
+      assert.ok(contrastOverBrightArt(layout, content.top + content.title.lineHeight / 2) >= 10);
       const subtitleY =
-        content.top +
-        content.title.lineHeight * 2 +
-        content.titleGap +
-        content.subtitle.lineHeight / 2;
+        content.top + content.title.lineHeight + content.titleGap + content.subtitle.lineHeight / 2;
       assert.ok(contrastOverBrightArt(layout, subtitleY, MUTED) >= 4.5);
+      // Botões/rodapé já estão sobre o scrim totalmente opaco (mesmo no
+      // cenário mais curto: título e subtítulo em 1 linha cada).
+      const earliestButtonY =
+        content.top +
+        content.title.lineHeight +
+        content.titleGap +
+        content.subtitle.lineHeight +
+        content.gap;
+      assert.equal(welcomeScrimOpacityAt(layout, earliestButtonY), 1);
 
       // CTA/botões dentro da área útil, sem estouro nem colisão com o logo.
       assert.ok(content.top >= content.paddingTop, 'bloco abaixo do wordmark');
@@ -170,17 +179,18 @@ test('inset superior do Shell não é somado duas vezes (S8 e moto g7 play)', ()
     width: 360,
     height: 740,
     insets: { top: 24, bottom: 24, left: 0, right: 0 },
+    secondaryButton: false,
   });
   assert.equal(s8.logo.top, 8);
   assert.equal(s8.logo.screenTop, 32, 'S8: 24 da status bar + 8 de folga');
   assert.equal(s8.logo.left, 20);
   assert.equal(s8.height, 716);
-  assert.ok(s8.scrim.top / s8.height >= 0.22 && s8.scrim.top / s8.height <= 0.26);
+  assert.ok(s8.scrim.top / s8.height >= 0.46 && s8.scrim.top / s8.height <= 0.53);
   assert.ok(s8.content.title.fontSize >= 47);
   assert.ok(s8.content.top >= s8.content.paddingTop);
   assert.ok(s8.content.bottom <= 716 - 24);
 
-  const moto = welcomeLayout({ width: 360, height: 756, insets: GESTURE });
+  const moto = welcomeLayout({ width: 360, height: 756, insets: GESTURE, secondaryButton: false });
   assert.equal(moto.logo.top, 8);
   assert.equal(moto.logo.screenTop, 32);
   assert.equal(moto.logo.left, 20);
@@ -248,14 +258,60 @@ test('moto g7 play com barra de 3 botões ainda cabe e mantém contraste', () =>
     width: 360,
     height: 756,
     insets: { top: 28, bottom: 48, left: 0, right: 0 },
+    secondaryButton: false,
   });
   assert.ok(layout.content.title.fontSize >= 46);
   assert.ok(layout.content.top >= layout.content.paddingTop);
   assert.ok(layout.content.bottom <= layout.height - 48);
-  assert.ok(welcomeScrimOpacityAt(layout, layout.content.top) >= 0.65);
+  assert.ok(layout.scrim.top / layout.height >= 0.46);
+  assert.ok(welcomeScrimOpacityAt(layout, layout.content.top) >= 0.7);
   assert.ok(
-    contrastOverBrightArt(layout, layout.content.top + layout.content.title.lineHeight / 2) >= 8,
+    contrastOverBrightArt(layout, layout.content.top + layout.content.title.lineHeight / 2) >= 10,
   );
+});
+
+test('scrim só começa abaixo do ombro da arte e deixa letras/cabeça/ombros intocados', () => {
+  // Na arte auth.webp a linha do ombro fica a ~55% da altura da imagem.
+  const SHOULDER_ART_FRACTION = 0.55;
+  const cases = [
+    ['S8 gesto', 360, 740, { top: 24, bottom: 0, left: 0, right: 0 }],
+    ['S8 3 botões', 360, 740, { top: 24, bottom: 48, left: 0, right: 0 }],
+    ['moto g7 play gesto', 360, 756, { top: 24, bottom: 0, left: 0, right: 0 }],
+    ['moto g7 play 3 botões', 360, 756, { top: 28, bottom: 48, left: 0, right: 0 }],
+    ['360x640 gesto', 360, 640, { top: 24, bottom: 0, left: 0, right: 0 }],
+    ['360x800', 360, 800, { top: 24, bottom: 24, left: 0, right: 0 }],
+  ];
+  for (const [name, width, height, insets] of cases) {
+    const layout = welcomeLayout({ width, height, insets, secondaryButton: false });
+    const shoulderY = layout.art.top + layout.art.height * SHOULDER_ART_FRACTION;
+    assert.ok(layout.scrim.top / layout.height >= 0.46, `${name}: scrim abaixo de 46% da tela`);
+    assert.ok(layout.scrim.top >= shoulderY, `${name}: scrim começa abaixo da linha do ombro`);
+    assert.ok(
+      layout.scrim.top - shoulderY <= layout.height * 0.06,
+      `${name}: início do scrim próximo do ombro`,
+    );
+    // Do topo até o início do scrim (letras, cabeça, ombros e tronco superior)
+    // o alpha é exatamente zero.
+    for (const y of [
+      0,
+      layout.logo.bottom,
+      layout.art.top + layout.art.height * 0.4,
+      shoulderY,
+      layout.scrim.top,
+    ]) {
+      assert.equal(welcomeScrimOpacityAt(layout, y), 0, `${name}: arte limpa em y=${y}`);
+    }
+    assert.ok(layout.content.top - layout.scrim.top === WELCOME_SCRIM_LEAD);
+    assert.ok(welcomeScrimOpacityAt(layout, layout.content.top) >= 0.7, `${name}: alpha no título`);
+    assert.ok(
+      welcomeScrimOpacityAt(layout, layout.content.top + layout.content.title.lineHeight / 2) >=
+        0.85,
+    );
+    assert.ok(contrastOverBrightArt(layout, layout.content.top) >= 6.5);
+    assert.ok(
+      contrastOverBrightArt(layout, layout.content.top + layout.content.title.lineHeight / 2) >= 10,
+    );
+  }
 });
 
 test('wordmark é JOGA. com ponto final vermelho como texto na mesma linha', () => {

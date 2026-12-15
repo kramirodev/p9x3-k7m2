@@ -42,10 +42,12 @@ export const WELCOME_WORDMARK = `${WELCOME_WORDMARK_BASE}${WELCOME_WORDMARK_PERI
 /** Respiro mínimo quando o inset inferior não é informado (fallback legado). */
 const FALLBACK_BOTTOM_INSET = 24;
 
-/** Distância (em fração da altura útil) entre o início do scrim e o topo do CTA. */
-const SCRIM_LEAD_FRACTION = 0.12;
-const SCRIM_LEAD_MIN = 48;
-const SCRIM_LEAD_MAX = 96;
+/**
+ * Distância entre o início do scrim e o topo do bloco de CTA. Bem curta: o
+ * gradiente começa logo abaixo da linha do ombro da arte, quase colado ao
+ * topo do título (~47–54% da altura local na configuração de produção).
+ */
+export const WELCOME_SCRIM_LEAD = 20;
 
 export type WelcomeScrimStop = {
   offset: number;
@@ -54,22 +56,23 @@ export type WelcomeScrimStop = {
 
 /**
  * Stops do gradiente do scrim (offset 0 = topo do scrim, 1 = base da tela).
- * O topo do bloco de CTA cai entre ~0.13 e ~0.18 do scrim, onde o alpha já
- * passa de 0.65; acima disso a subida é suave (0 -> 0.10 -> 0.66) para não
- * criar véu sobre a arte. Opaco a partir de 0.5, antes da base da imagem.
+ * Como o scrim começa ~20 px acima do título, o topo do CTA cai entre ~0.046
+ * e ~0.062 do scrim: a rampa é curta e o alpha já passa de 0.64 ali, chega a
+ * ~0.7 no topo do título, ~0.85 no meio do título e 1.0 antes dos botões.
+ * Acima do scrim o alpha é zero (arte intocada: letras, cabeça e ombros).
  */
 export const WELCOME_SCRIM_STOPS: readonly WelcomeScrimStop[] = [
   { offset: 0, opacity: 0 },
-  { offset: 0.05, opacity: 0.1 },
-  { offset: 0.125, opacity: 0.66 },
-  { offset: 0.215, opacity: 0.84 },
-  { offset: 0.35, opacity: 0.94 },
-  { offset: 0.5, opacity: 1 },
+  { offset: 0.02, opacity: 0.18 },
+  { offset: 0.048, opacity: 0.7 },
+  { offset: 0.09, opacity: 0.84 },
+  { offset: 0.17, opacity: 0.93 },
+  { offset: 0.24, opacity: 1 },
   { offset: 1, opacity: 1 },
 ];
 
-/** Onde, no gradiente, o scrim já está totalmente opaco (stop 0.5). */
-export const WELCOME_SCRIM_OPAQUE_OFFSET = 0.5;
+/** Onde, no gradiente, o scrim já está totalmente opaco (stop 0.24). */
+export const WELCOME_SCRIM_OPAQUE_OFFSET = 0.24;
 
 export type WelcomeInsets = {
   top: number;
@@ -278,13 +281,23 @@ export function welcomeLayout({
   };
   const linksGap = 4;
 
-  // Estimativa conservadora (pior caso de quebra em 360 dp): título em 2
-  // linhas, subtítulo em 2, termos em 3 e os dois links visíveis.
-  const titleHeight = title.lineHeight * 2;
-  const subtitleHeight = subtitle.lineHeight * 2;
+  // Estimativa de quebra por largura disponível (em 360 dp o título Anton
+  // "CRIE SUA CONTA" cabe em 1 linha; em larguras menores quebra em 2).
+  const titleWidthEstimate = title.fontSize * 6.48 + title.letterSpacing * 13;
+  const titleLines = titleWidthEstimate <= contentWidth - 8 ? 1 : 2;
+  const subtitleLines = Math.max(
+    1,
+    Math.ceil((subtitle.fontSize * 0.5 * 46) / Math.max(1, contentWidth)),
+  );
+  const termsLines = Math.max(
+    1,
+    Math.ceil((terms.fontSize * 0.5 * 75) / Math.max(1, contentWidth)),
+  );
+  const titleHeight = title.lineHeight * titleLines;
+  const subtitleHeight = subtitle.lineHeight * subtitleLines;
   const buttonsHeight =
     buttons.primaryHeight + (secondaryButton ? buttons.gap + buttons.secondaryHeight : 0);
-  const termsHeight = terms.lineHeight * 3;
+  const termsHeight = terms.lineHeight * termsLines;
   const linksHeight =
     loginLink.paddingVertical * 2 +
     loginLink.lineHeight +
@@ -306,11 +319,10 @@ export function welcomeLayout({
   const paddingBottom = insetBottom + round(lerp(14, 16, compact));
   const contentTop = safeHeight - paddingBottom - heightEstimate;
 
-  // Scrim só na parte de baixo: começa um pouco acima do bloco de CTA, com
-  // alpha 0, e fica forte já no topo do título; o topo/meio da arte fica limpo.
-  const lead = clamp(round(usableHeight * SCRIM_LEAD_FRACTION), SCRIM_LEAD_MIN, SCRIM_LEAD_MAX);
+  // Scrim só na base: começa logo abaixo do ombro da arte, ~20 px acima do
+  // topo do CTA, com alpha 0; acima disso a arte fica intocada (sem véu).
   const scrimTop = Math.min(
-    Math.max(contentTop - lead, logo.bottom + 8),
+    Math.max(contentTop - WELCOME_SCRIM_LEAD, logo.bottom + 8),
     Math.max(0, safeHeight - 1),
   );
   const scrimHeight = Math.max(0, safeHeight - scrimTop);
