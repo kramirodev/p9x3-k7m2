@@ -15,9 +15,10 @@
  * - o wordmark é "JOGA." (ponto vermelho como período, na linha de base);
  * - a arte sobe um pouco em relação ao original (6% a 10%) sem cortar as
  *   letras grandes JOGA (o topo da arte é majoritariamente faixa escura);
- * - o scrim fica só na parte inferior, começando transparente pouco acima do
- *   bloco de CTA e ficando forte apenas sobre o título/rodapé; o topo e o meio
- *   da arte permanecem sem véu;
+ * - o scrim começa na linha do ombro (alpha 0), faz uma rampa em S de 60–90 px
+ *   que desfaz a borda inferior das letras gigantes e chega a preto sólido
+ *   (alpha 1) exatamente no topo do bloco de CTA, permanecendo opaco até a
+ *   base; acima do início do scrim a arte permanece sem véu;
  * - a tipografia/espaçamentos encolhem um pouco apenas em alturas úteis
  *   pequenas; em telas maiores permanecem os valores originais.
  */
@@ -43,11 +44,13 @@ export const WELCOME_WORDMARK = `${WELCOME_WORDMARK_BASE}${WELCOME_WORDMARK_PERI
 const FALLBACK_BOTTOM_INSET = 24;
 
 /**
- * Distância entre o início do scrim e o topo do bloco de CTA. Bem curta: o
- * gradiente começa logo abaixo da linha do ombro da arte, quase colado ao
- * topo do título (~47–54% da altura local na configuração de produção).
+ * Zona de fade do scrim: vai da linha do ombro (alpha 0) até o topo do bloco
+ * de CTA (alpha 1). O comprimento acompanha a altura útil (~11,5%, limitado a
+ * 60–90 px): ~80 px no S8, ~81 px no moto g7 play, ~68 px em 360x640.
  */
-export const WELCOME_SCRIM_LEAD = 20;
+export const WELCOME_SCRIM_FADE_FRACTION = 0.115;
+export const WELCOME_SCRIM_FADE_MIN = 60;
+export const WELCOME_SCRIM_FADE_MAX = 90;
 
 export type WelcomeScrimStop = {
   offset: number;
@@ -55,28 +58,35 @@ export type WelcomeScrimStop = {
 };
 
 /**
- * Stops do gradiente do scrim (offset 0 = topo do scrim, 1 = base da tela).
- * O início fica no mesmo lugar aprovado (logo abaixo do ombro, ~20 px acima
- * do CTA), mas a rampa é distribuída suavemente pela altura restante: nenhum
- * trecho sobe mais que ~0.14 de alpha por 10% de offset (sem degrau/joelho).
- * O topo do título cai em ~5% do scrim (alpha ~0.06–0.07, sobre a camisa
- * escura da arte); o subtítulo fica em ~0.30–0.35; termos ~0.66–0.73; links
- * ~0.83–0.92; e o scrim fica 100% opaco a partir de 0.82, antes da borda
- * inferior da arte (sem costura). Acima do scrim o alpha é zero (arte
- * intocada: letras, cabeça e ombros).
+ * Forma normalizada da rampa (t = 0 no topo do scrim → t = 1 no topo do CTA):
+ * curva em S suave, sem degrau. O alpha sobe devagar no início (esconde a
+ * borda inferior das letras gigantes), acelera no miolo e fecha em 1.0 exato
+ * no topo do título; daí até a base fica preto sólido (alpha 1.0).
+ * Em cada layout os offsets são multiplicados por `fadeOffset` (lead dividido
+ * pela altura do scrim), então o fade ocupa sempre exatamente os ~60–90 px
+ * entre o início do scrim e `content.top`.
  */
-export const WELCOME_SCRIM_STOPS: readonly WelcomeScrimStop[] = [
+export const WELCOME_SCRIM_FADE_SHAPE: readonly WelcomeScrimStop[] = [
   { offset: 0, opacity: 0 },
-  { offset: 0.1, opacity: 0.12 },
-  { offset: 0.25, opacity: 0.33 },
-  { offset: 0.5, opacity: 0.62 },
-  { offset: 0.68, opacity: 0.84 },
-  { offset: 0.82, opacity: 1 },
+  { offset: 0.15, opacity: 0.08 },
+  { offset: 0.375, opacity: 0.3 },
+  { offset: 0.6, opacity: 0.6 },
+  { offset: 0.775, opacity: 0.85 },
+  { offset: 0.9, opacity: 0.97 },
   { offset: 1, opacity: 1 },
 ];
 
-/** Onde, no gradiente, o scrim já está totalmente opaco (stop 0.82). */
-export const WELCOME_SCRIM_OPAQUE_OFFSET = 0.82;
+/** Escala a curva em S para a zona de fade real e completa o resto com preto. */
+function buildScrimStops(fadeOffset: number): WelcomeScrimStop[] {
+  const stops = WELCOME_SCRIM_FADE_SHAPE.map((stop) => ({
+    offset: stop.offset * fadeOffset,
+    opacity: stop.opacity,
+  }));
+  if (fadeOffset < 1) {
+    stops.push({ offset: 1, opacity: 1 });
+  }
+  return stops;
+}
 
 export type WelcomeInsets = {
   top: number;
@@ -131,9 +141,13 @@ export type WelcomeLayout = {
   scrim: {
     top: number;
     height: number;
+    /** Comprimento da zona de fade em px (scrim.top → content.top). */
+    lead: number;
+    /** Fração da altura do scrim ocupada pelo fade (lead / height). */
+    fadeOffset: number;
     stops: readonly WelcomeScrimStop[];
     opaqueOffset: number;
-    /** Y local em que o scrim já está 100% opaco. */
+    /** Y local em que o scrim já está 100% opaco (= content.top). */
     opaqueY: number;
   };
   content: {
@@ -323,19 +337,29 @@ export function welcomeLayout({
   const paddingBottom = insetBottom + round(lerp(14, 16, compact));
   const contentTop = safeHeight - paddingBottom - heightEstimate;
 
-  // Scrim só na base: começa logo abaixo do ombro da arte, ~20 px acima do
-  // topo do CTA, com alpha 0; acima disso a arte fica intocada (sem véu).
+  // Scrim só na base: começa na linha do ombro (alpha 0), desfaz a borda das
+  // letras gigantes dentro da zona de fade e chega a preto sólido (alpha 1)
+  // exatamente no topo do CTA; daí para baixo permanece opaco.
+  const lead = clamp(
+    round(usableHeight * WELCOME_SCRIM_FADE_FRACTION),
+    WELCOME_SCRIM_FADE_MIN,
+    WELCOME_SCRIM_FADE_MAX,
+  );
   const scrimTop = Math.min(
-    Math.max(contentTop - WELCOME_SCRIM_LEAD, logo.bottom + 8),
+    Math.max(contentTop - lead, logo.bottom + 8),
     Math.max(0, safeHeight - 1),
   );
   const scrimHeight = Math.max(0, safeHeight - scrimTop);
+  const fadeHeight = Math.max(0, contentTop - scrimTop);
+  const fadeOffset = scrimHeight > 0 ? clamp(fadeHeight / scrimHeight, 0.01, 1) : 1;
   const scrim = {
     top: scrimTop,
     height: scrimHeight,
-    stops: WELCOME_SCRIM_STOPS,
-    opaqueOffset: WELCOME_SCRIM_OPAQUE_OFFSET,
-    opaqueY: scrimTop + scrimHeight * WELCOME_SCRIM_OPAQUE_OFFSET,
+    lead: fadeHeight,
+    fadeOffset,
+    stops: buildScrimStops(fadeOffset),
+    opaqueOffset: fadeOffset,
+    opaqueY: scrimTop + scrimHeight * fadeOffset,
   };
 
   return {
