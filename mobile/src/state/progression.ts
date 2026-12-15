@@ -28,6 +28,35 @@ export function levelUpSignal(previous: number | null, next: number): LevelUpSig
 
 export type MissionSignal = { code: string; xp: number };
 
+/**
+ * Títulos das missões semanais atuais (contrato `MissionView.code`).
+ * Código desconhecido — inclusive cache antigo de `play_one`/`new_venue` —
+ * cai num rótulo seguro, nunca no código cru nem em texto seco.
+ */
+const MISSION_TITLES: Record<string, string> = {
+  play_two: 'Jogue 2 partidas na semana',
+  on_time_checkin: 'Faça check-in no horário em 1 partida',
+  explore: 'Conheça uma quadra nova ou jogue 1 partida casual em outro esporte',
+};
+
+const MISSION_DESCRIPTIONS: Record<string, string> = {
+  explore: 'Escolha uma das duas',
+};
+
+export function missionTitle(code: string): string {
+  return MISSION_TITLES[code] ?? 'Missão da semana';
+}
+
+/** Linha de apoio curta de uma missão, ou `null` quando o título basta. */
+export function missionDescription(code: string): string | null {
+  return MISSION_DESCRIPTIONS[code] ?? null;
+}
+
+/** Texto acessível da cerimônia/anúncio de missão concluída. */
+export function missionCeremonyAnnouncement(code: string, xp: number): string {
+  return `Missão concluída: ${missionTitle(code)}. +${xp} XP.`;
+}
+
 /** Semeia a memória no primeiro contato com a lista da sessão, sem celebrar. */
 export function seedMissionCodes(missions: Pick<Mission, 'code' | 'completed'>[]): Set<string> {
   return new Set(missions.filter((mission) => mission.completed).map((mission) => mission.code));
@@ -54,6 +83,20 @@ export function missionSignals(
     }
   }
   return { seen: next, events };
+}
+
+/**
+ * Mantém na fila só eventos ainda confirmados como concluídos pela leitura
+ * atual. Reset semanal (ou correção do servidor) descarta evento pendente
+ * para não animar uma missão que voltou a ficar em aberto.
+ */
+export function pruneMissionEvents<T extends { code: string }>(
+  events: T[],
+  missions: Pick<Mission, 'code' | 'completed'>[],
+): T[] {
+  return events.filter((event) =>
+    missions.some((mission) => mission.code === event.code && mission.completed),
+  );
 }
 
 export type RewardClaimPayload = {

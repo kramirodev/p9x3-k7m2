@@ -909,11 +909,18 @@ def list_badges(session: Session, user_id: uuid.UUID) -> list[tuple[PlayerBadge,
 
 # -- missões e gancho de partida (14D.9) ---------------------------------
 
-# Missões semanais: alvo e XP. As três premiam comportamento que o produto quer.
+# Missões semanais: alvo e XP, na ordem exibida pela API/Home.
+# - ``play_two``: 2 partidas concluídas na semana (40 XP);
+# - ``on_time_checkin``: check-in no horário em 1 partida (40 XP);
+# - ``explore``: 1 ação de exploração — quadra nova OU 1 partida casual em
+#   esporte diferente do principal (40 XP; qualquer uma das duas conclui).
+# Códigos legados (``play_one``/``new_venue``) não estão mais na definição:
+# linhas antigas em ``mission_progress`` são ignoradas e o reset semanal já
+# cria linhas novas por ``week_start``. O XP já creditado permanece no ledger.
 MISSION_DEFINITIONS: dict[str, tuple[int, int]] = {
-    "play_one": (1, 40),
-    "new_venue": (1, 40),
+    "play_two": (2, 40),
     "on_time_checkin": (1, 40),
+    "explore": (1, 40),
 }
 
 MATCH_XP = 100
@@ -937,7 +944,16 @@ def record_mission(
     target, xp_reward = definition
     moment = now or utcnow()
 
-    row = session.get(MissionProgress, (user_id, season.id, week, code))
+    row = session.scalar(
+        select(MissionProgress)
+        .where(
+            MissionProgress.user_id == user_id,
+            MissionProgress.season_id == season.id,
+            MissionProgress.week_start == week,
+            MissionProgress.mission_code == code,
+        )
+        .with_for_update()
+    )
     if row is None:
         row = MissionProgress(
             user_id=user_id,
@@ -946,11 +962,28 @@ def record_mission(
             mission_code=code,
             progress=0,
         )
-        session.add(row)
+        try:
+            with session.begin_nested():
+                session.add(row)
+                session.flush()
+        except IntegrityError:
+            # Outra transação criou a linha no mesmo instante: relê com lock.
+            row = session.scalar(
+                select(MissionProgress)
+                .where(
+                    MissionProgress.user_id == user_id,
+                    MissionProgress.season_id == season.id,
+                    MissionProgress.week_start == week,
+                    MissionProgress.mission_code == code,
+                )
+                .with_for_update()
+            )
+            if row is None:
+                raise
     if row.completed_at is not None:
         return row
 
-    row.progress += 1
+    row.progress = min(row.progress + 1, target)
     if row.progress >= target:
         row.completed_at = moment
         award_xp(
