@@ -214,8 +214,12 @@ export function AppHeader() {
       <aside className="app-sidebar">
         <div className="app-sidebar__top">
           <Link to={brandTarget} className="sidebar-brand">
-            <span className="sidebar-brand__word">JOGA</span>
-            <span className="sidebar-brand__dot" aria-hidden="true" />
+            <span className="sidebar-brand__word">
+              JOGA
+              <span className="sidebar-brand__dot" aria-hidden="true">
+                .
+              </span>
+            </span>
             <span className="sidebar-brand__tag">{area.tag}</span>
             <span className="sr-only"> — início</span>
           </Link>

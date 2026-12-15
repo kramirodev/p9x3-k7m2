@@ -2479,10 +2479,10 @@ export function Page({
           backgroundColor: 'transparent',
         }}
       >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
           <Text
             accessibilityRole={title ? undefined : 'header'}
-            accessibilityLabel="JOGA"
+            accessibilityLabel="JOGA."
             maxFontSizeMultiplier={1.2}
             style={{
               fontFamily: displayFamily,
@@ -2494,9 +2494,8 @@ export function Page({
               includeFontPadding: false,
             }}
           >
-            JOGA
+            JOGA<Text style={{ color: palette.lime }}>.</Text>
           </Text>
-          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: palette.lime }} />
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           {rightNode ??
