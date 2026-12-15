@@ -34,7 +34,7 @@ from tests.helpers_results import make_format
 
 TEST_DATABASE_URL = os.environ.get("JOGA_TEST_DATABASE_URL")
 SCHEMA = "closed_lobby_settlement_test"
-START = datetime(2026, 12, 15, 18, 0, tzinfo=UTC)
+START = (datetime.now(UTC) + timedelta(days=2)).replace(hour=18, minute=0, second=0, microsecond=0)
 END = START + timedelta(minutes=60)
 
 pytestmark = pytest.mark.skipif(
