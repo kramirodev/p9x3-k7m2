@@ -4,8 +4,12 @@ import test from 'node:test';
 import {
   isRewardLevel,
   levelUpSignal,
+  missionCeremonyAnnouncement,
+  missionDescription,
   missionSignals,
+  missionTitle,
   nextTrackReward,
+  pruneMissionEvents,
   rewardClaimPayload,
   seedMissionCodes,
 } from './progression.ts';
@@ -32,33 +36,100 @@ test('progressão: nível 0 é real e 0 → 1 é a primeira subida', () => {
   assert.equal(levelUpSignal(null, 0), null);
 });
 
+test('missões: títulos dos três códigos atuais e fallback seguro sem código cru', () => {
+  assert.equal(missionTitle('play_two'), 'Jogue 2 partidas na semana');
+  assert.equal(missionTitle('on_time_checkin'), 'Faça check-in no horário em 1 partida');
+  assert.equal(
+    missionTitle('explore'),
+    'Conheça uma quadra nova ou jogue 1 partida casual em outro esporte',
+  );
+  assert.equal(missionDescription('explore'), 'Escolha uma das duas');
+  assert.equal(missionDescription('play_two'), null);
+  assert.equal(missionDescription('on_time_checkin'), null);
+  // Cache antigo e código desconhecido não vazam texto seco nem código cru.
+  assert.equal(missionTitle('play_one'), 'Missão da semana');
+  assert.equal(missionTitle('new_venue'), 'Missão da semana');
+  assert.equal(missionTitle('desconhecido'), 'Missão da semana');
+  assert.equal(missionDescription('desconhecido'), null);
+});
+
+test('missões: anúncio acessível traz nome completo e XP', () => {
+  assert.equal(
+    missionCeremonyAnnouncement('play_two', 40),
+    'Missão concluída: Jogue 2 partidas na semana. +40 XP.',
+  );
+  assert.equal(
+    missionCeremonyAnnouncement('explore', 40),
+    'Missão concluída: Conheça uma quadra nova ou jogue 1 partida casual em outro esporte. +40 XP.',
+  );
+});
+
+const week = [
+  { code: 'play_two', xp_reward: 40 },
+  { code: 'on_time_checkin', xp_reward: 40 },
+  { code: 'explore', xp_reward: 40 },
+];
+
+const withCompleted = (completed) =>
+  week.map((mission) => ({ ...mission, completed: completed.includes(mission.code) }));
+
 test('progressão: missão já concluída na primeira leitura não celebra', () => {
-  const seen = seedMissionCodes([{ code: 'play_one', completed: true }]);
-  const result = missionSignals(seen, [
-    { code: 'play_one', completed: true, xp_reward: 40 },
-    { code: 'new_venue', completed: false, xp_reward: 60 },
-  ]);
+  const seen = seedMissionCodes(withCompleted(['play_two', 'explore']));
+  const result = missionSignals(seen, withCompleted(['play_two', 'explore']));
   assert.deepEqual(result.events, []);
-  assert.equal(result.seen.has('play_one'), true);
+  assert.equal(result.seen.has('play_two'), true);
+  assert.equal(result.seen.has('explore'), true);
+  assert.equal(result.seen.has('on_time_checkin'), false);
 });
 
 test('progressão: missão que passa a concluída celebra uma vez e não repete', () => {
-  const first = missionSignals(new Set(), [{ code: 'play_one', completed: true, xp_reward: 40 }]);
-  assert.deepEqual(first.events, [{ code: 'play_one', xp: 40 }]);
+  const first = missionSignals(seedMissionCodes(withCompleted([])), withCompleted(['play_two']));
+  assert.deepEqual(first.events, [{ code: 'play_two', xp: 40 }]);
 
-  const again = missionSignals(first.seen, [{ code: 'play_one', completed: true, xp_reward: 40 }]);
+  const again = missionSignals(first.seen, withCompleted(['play_two']));
   assert.deepEqual(again.events, []);
 });
 
-test('progressão: reset semanal libera a mesma missão para a semana seguinte', () => {
-  const seen = new Set(['play_one']);
-  const reset = missionSignals(seen, [{ code: 'play_one', completed: false, xp_reward: 40 }]);
-  assert.equal(reset.seen.has('play_one'), false);
-
-  const nextWeek = missionSignals(reset.seen, [
-    { code: 'play_one', completed: true, xp_reward: 40 },
+test('progressão: 2–3 missões concluindo juntas saem na ordem do servidor e não repetem', () => {
+  const seed = seedMissionCodes(withCompleted([]));
+  const pair = missionSignals(seed, withCompleted(['play_two', 'explore']));
+  assert.deepEqual(pair.events, [
+    { code: 'play_two', xp: 40 },
+    { code: 'explore', xp: 40 },
   ]);
-  assert.deepEqual(nextWeek.events, [{ code: 'play_one', xp: 40 }]);
+  const again = missionSignals(pair.seen, withCompleted(['play_two', 'explore']));
+  assert.deepEqual(again.events, []);
+
+  const trio = missionSignals(
+    seedMissionCodes(withCompleted([])),
+    withCompleted(['play_two', 'on_time_checkin', 'explore']),
+  );
+  assert.deepEqual(trio.events, [
+    { code: 'play_two', xp: 40 },
+    { code: 'on_time_checkin', xp: 40 },
+    { code: 'explore', xp: 40 },
+  ]);
+});
+
+test('progressão: reset semanal libera a mesma missão para a semana seguinte', () => {
+  const seen = new Set(['play_two']);
+  const reset = missionSignals(seen, withCompleted([]));
+  assert.equal(reset.seen.has('play_two'), false);
+
+  const nextWeek = missionSignals(reset.seen, withCompleted(['play_two']));
+  assert.deepEqual(nextWeek.events, [{ code: 'play_two', xp: 40 }]);
+});
+
+test('progressão: fila pendente descarta evento que o reset semanal desfez', () => {
+  const pending = [
+    { id: 1, code: 'play_two', xp: 40 },
+    { id: 2, code: 'explore', xp: 40 },
+  ];
+  assert.deepEqual(pruneMissionEvents(pending, withCompleted(['explore'])), [
+    { id: 2, code: 'explore', xp: 40 },
+  ]);
+  const valid = pruneMissionEvents(pending, withCompleted(['play_two', 'explore']));
+  assert.equal(valid.length, 2);
 });
 
 test('progressão: payload do resgate usa o TrackLevel e cobre item ausente', () => {

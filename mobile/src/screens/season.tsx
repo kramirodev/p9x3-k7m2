@@ -2,11 +2,18 @@ import { useEffect, useMemo, useState } from 'react';
 import { Animated, Pressable, View } from 'react-native';
 
 import { api } from '../api/client';
-import type { Track, TrackLevel } from '../api/types';
+import type { Mission, Track, TrackLevel } from '../api/types';
 import { useEntryPerf } from '../perf/useEntryPerf';
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
-import { isRewardLevel, nextTrackReward, rewardClaimPayload } from '../state/progression';
+import {
+  isRewardLevel,
+  missionCeremonyAnnouncement,
+  missionDescription,
+  missionTitle,
+  nextTrackReward,
+  rewardClaimPayload,
+} from '../state/progression';
 import type { TrackReward } from '../state/progression';
 import {
   levelPercent,
@@ -37,6 +44,7 @@ import {
 import { cents, dateOnly, number } from '../ui/datetime';
 import { Kicker, Muted, ScreenHero, SectionTitle } from '../ui/editorial';
 import { Icon } from '../ui/icons';
+import { MissionFillBar, useMissionCompletion } from '../ui/MissionCompletion';
 import { duration, easing, useAnimatedRatio, useReducedMotion } from '../ui/motion';
 import {
   SEASON_PASS_PENDING_LABEL,
@@ -212,6 +220,105 @@ function useSeasonData() {
   };
 }
 
+function SeasonMissionRow({
+  mission,
+  first,
+  eventId,
+  onDone,
+}: {
+  mission: Mission;
+  first: boolean;
+  eventId: number | null;
+  onDone: () => void;
+}) {
+  const nav = useNav();
+  const { palette } = useTheme();
+  const ratio = Math.min(1, Math.max(0, mission.progress / Math.max(1, mission.target)));
+  const { fill, displayedXp, active } = useMissionCompletion({
+    eventId,
+    code: mission.code,
+    xp: mission.xp_reward,
+    ratio: mission.completed ? 1 : ratio,
+    onDone,
+  });
+  const title = missionTitle(mission.code);
+  const hint = missionDescription(mission.code);
+  const progress = Math.min(mission.progress, mission.target);
+  return (
+    <Pressable
+      onPress={() => nav.go('missions')}
+      accessibilityRole="button"
+      accessibilityLiveRegion={active ? 'polite' : 'none'}
+      accessibilityLabel={
+        active
+          ? missionCeremonyAnnouncement(mission.code, mission.xp_reward)
+          : `${title}. ${mission.completed ? 'Concluída. ' : ''}${progress} de ${mission.target}. +${mission.xp_reward} XP.`
+      }
+      style={({ pressed }) => ({
+        paddingVertical: 12,
+        borderTopWidth: first ? 0 : 1,
+        borderTopColor: palette.line,
+        gap: 8,
+        opacity: pressed ? 0.7 : 1,
+      })}
+    >
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+        }}
+      >
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <Text style={{ fontSize: 14.5, lineHeight: 20, fontWeight: '700', color: palette.ink }}>
+            {title}
+          </Text>
+          {hint ? (
+            <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>{hint}</Text>
+          ) : null}
+          <Text
+            numberOfLines={1}
+            style={
+              active
+                ? {
+                    fontSize: 22,
+                    lineHeight: 24,
+                    fontFamily: displayFamily,
+                    color: palette.limeDeep,
+                    fontVariant: ['tabular-nums'],
+                  }
+                : {
+                    fontSize: 12.5,
+                    lineHeight: 17,
+                    color: palette.muted,
+                    fontVariant: ['tabular-nums'],
+                  }
+            }
+          >
+            {`+${active ? displayedXp : mission.xp_reward} XP`}
+          </Text>
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          {mission.completed ? <Icon name="check" size={14} color={palette.limeDeep} /> : null}
+          <Text
+            style={{
+              fontSize: 13,
+              lineHeight: 17,
+              fontWeight: mission.completed ? '800' : '700',
+              color: mission.completed ? palette.ink : palette.muted,
+              fontVariant: ['tabular-nums'],
+            }}
+          >
+            {`${progress}/${mission.target}`}
+          </Text>
+        </View>
+      </View>
+      <MissionFillBar value={fill} height={6} />
+    </Pressable>
+  );
+}
+
 function Season() {
   const nav = useNav();
   const {
@@ -239,7 +346,10 @@ function Season() {
     loadSeasonPass,
     cacheFailed,
     refreshCore,
+    missionDone,
+    ackMissionDone,
   } = useApp();
+  const seasonEvent = nav.id === 'season' ? missionDone : null;
   const levels = useMemo(() => buildTrackLevels(track, level ?? 0), [track, level]);
   useEffect(() => {
     if (seasonPassUnavailable && !billingCatalog) {
@@ -276,14 +386,6 @@ function Season() {
     );
   }
   const totalLevels = track?.levels.length ?? 30;
-  const missionTitle = (code: string) => {
-    if (code === 'play_one') return 'Jogue 1 partida';
-    if (code === 'new_venue') return 'Jogue em uma quadra nova';
-    if (code === 'on_time_checkin') return 'Faça check-in no horário';
-    if (code === 'play_ranked') return 'Jogue 3 partidas ranqueadas';
-    if (code === 'clan_friend') return 'Jogue com 1 amigo do clã';
-    return 'Missão da semana';
-  };
   const seasonPassLoading = !seasonPass && !seasonPassUnavailable;
   const eliteAvailable = Boolean(seasonPass?.purchase_available && seasonPass?.offer);
   const passEntryLabel = seasonPassEntryLabel({
@@ -562,48 +664,17 @@ function Season() {
         >
           {missions.length ? (
             missions.map((mission, index) => (
-              <Pressable
+              <SeasonMissionRow
                 key={mission.code}
-                onPress={() => nav.go('missions')}
-                accessibilityRole="button"
-                style={({ pressed }) => ({
-                  paddingVertical: 12,
-                  borderTopWidth: index === 0 ? 0 : 1,
-                  borderTopColor: palette.line,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                  opacity: pressed ? 0.7 : 1,
-                })}
-              >
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text
-                    style={{
-                      fontSize: 14.5,
-                      lineHeight: 20,
-                      fontWeight: '700',
-                      color: palette.ink,
-                    }}
-                  >
-                    {missionTitle(mission.code)}
-                  </Text>
-                  <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
-                    {`+${mission.xp_reward} XP`}
-                  </Text>
-                </View>
-                <Text
-                  style={{
-                    fontSize: 13,
-                    lineHeight: 17,
-                    fontWeight: mission.completed ? '800' : '700',
-                    color: mission.completed ? palette.ink : palette.muted,
-                    fontVariant: ['tabular-nums'],
-                  }}
-                >
-                  {`${Math.min(mission.progress, mission.target)}/${mission.target}${mission.completed ? ' ✓' : ''}`}
-                </Text>
-              </Pressable>
+                mission={mission}
+                first={index === 0}
+                eventId={
+                  seasonEvent && seasonEvent.code === mission.code && mission.completed
+                    ? seasonEvent.id
+                    : null
+                }
+                onDone={ackMissionDone}
+              />
             ))
           ) : (
             <Text
@@ -1619,50 +1690,102 @@ function ItemLockedPass() {
   );
 }
 
+function MissionCard({
+  mission,
+  eventId,
+  onDone,
+}: {
+  mission: Mission;
+  eventId: number | null;
+  onDone: () => void;
+}) {
+  const { palette } = useTheme();
+  const ratio = Math.min(1, Math.max(0, mission.progress / Math.max(1, mission.target)));
+  const { fill, displayedXp, active } = useMissionCompletion({
+    eventId,
+    code: mission.code,
+    xp: mission.xp_reward,
+    ratio: mission.completed ? 1 : ratio,
+    onDone,
+  });
+  const title = missionTitle(mission.code);
+  const hint = missionDescription(mission.code);
+  const progress = Math.min(mission.progress, mission.target);
+  return (
+    <View
+      accessible={active}
+      accessibilityLiveRegion={active ? 'polite' : 'none'}
+      accessibilityLabel={
+        active ? missionCeremonyAnnouncement(mission.code, mission.xp_reward) : undefined
+      }
+    >
+      <Card tone={mission.completed ? 'lime' : 'surface'}>
+        <Row between>
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Txt variant="h3">{title}</Txt>
+            {hint ? <Txt variant="tiny">{hint}</Txt> : null}
+          </View>
+          <Badge tone={mission.completed ? 'lime' : 'default'}>
+            {mission.completed ? 'CONCLUÍDA' : 'EM ABERTO'}
+          </Badge>
+        </Row>
+        <Row between style={{ marginTop: 8 }}>
+          <Row gap={4}>
+            {mission.completed ? <Icon name="check" size={13} color={palette.limeDeep} /> : null}
+            <Txt variant="tiny">{`${progress}/${mission.target}`}</Txt>
+          </Row>
+          <Txt
+            variant="tiny"
+            style={
+              active
+                ? {
+                    fontSize: 22,
+                    lineHeight: 24,
+                    fontFamily: displayFamily,
+                    color: palette.limeDeep,
+                    fontVariant: ['tabular-nums'],
+                  }
+                : { fontVariant: ['tabular-nums'] }
+            }
+          >
+            {`+${active ? displayedXp : mission.xp_reward} XP`}
+          </Txt>
+        </Row>
+        <View style={{ marginTop: 7 }}>
+          <MissionFillBar value={fill} />
+        </View>
+      </Card>
+    </View>
+  );
+}
+
 function Missions() {
-  const { missions, loadSeason } = useApp();
+  const nav = useNav();
+  const { missions, loadSeason, missionDone, ackMissionDone } = useApp();
   useEffect(() => {
     loadSeason().catch(() => undefined);
   }, [loadSeason]);
-  const list = missions.map((item) => ({
-    name:
-      item.code === 'play_one'
-        ? 'Jogar 1 partida'
-        : item.code === 'new_venue'
-          ? 'Jogar em uma quadra nova'
-          : item.code === 'on_time_checkin'
-            ? 'Check-in até o horário de início'
-            : item.code,
-    progress: `${item.progress}/${item.target}`,
-    xp: `+${item.xp_reward} XP`,
-    done: item.completed,
-    percent: Math.min(100, Math.round((item.progress / Math.max(1, item.target)) * 100)),
-  }));
-  const done = list.filter((item) => item.done).length;
+  const activeEvent = nav.id === 'missions' ? missionDone : null;
+  const done = missions.filter((item) => item.completed).length;
   return (
     <Page brandHeader title="Missões da semana">
       <Row between>
         <Txt variant="tiny">Reset segunda · 00:00</Txt>
         <Badge tone="lime">
-          {done} DE {list.length}
+          {done} DE {missions.length}
         </Badge>
       </Row>
-      {list.map((item) => (
-        <Card key={item.name} tone={item.done ? 'lime' : 'surface'}>
-          <Row between>
-            <Txt variant="h3">{item.name}</Txt>
-            <Badge tone={item.done ? 'lime' : 'default'}>
-              {item.done ? 'CONCLUÍDA' : 'EM ABERTO'}
-            </Badge>
-          </Row>
-          <Row between style={{ marginTop: 8 }}>
-            <Txt variant="tiny">{item.progress}</Txt>
-            <Txt variant="tiny">{item.xp}</Txt>
-          </Row>
-          <View style={{ marginTop: 7 }}>
-            <Progress value={item.percent} />
-          </View>
-        </Card>
+      {missions.map((mission) => (
+        <MissionCard
+          key={mission.code}
+          mission={mission}
+          eventId={
+            activeEvent && activeEvent.code === mission.code && mission.completed
+              ? activeEvent.id
+              : null
+          }
+          onDone={ackMissionDone}
+        />
       ))}
       <Notice tone="blue" icon="info">
         Missão não concluída não penaliza, não expira saldo e não gera dívida.

@@ -40,7 +40,7 @@ import {
   saveAccessibility,
   type AccessibilityPreferences,
 } from '../accessibility';
-import { levelUpSignal, missionSignals, seedMissionCodes } from './progression';
+import { levelUpSignal, missionSignals, pruneMissionEvents, seedMissionCodes } from './progression';
 import type {
   Availability,
   AvatarMetadata,
@@ -184,11 +184,13 @@ type AppValue = {
   missions: Mission[];
   /**
    * Sinal one-shot de nível/missão. O shell consome `levelUp` abrindo a
-   * cerimônia; a Home consome `missionDone` no próprio bloco. Nunca são
-   * derivados de XP nem de cache antigo.
+   * cerimônia; `missionDone` é o primeiro da fila `missionQueue` e a área de
+   * missões da tela visível (Home/Temporada/Missões) anima barra + XP no
+   * próprio bloco, um por vez. Nunca são derivados de XP nem de cache antigo.
    */
   levelUp: LevelUpEvent | null;
   missionDone: MissionDoneEvent | null;
+  missionQueue: MissionDoneEvent[];
   dismissLevelUp: () => void;
   ackMissionDone: () => void;
   matches: MatchSummary[];
@@ -349,7 +351,7 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [badges, setBadges] = useState<Badge[]>([]);
   const [missions, setMissions] = useState<Mission[]>([]);
   const [levelUp, setLevelUp] = useState<LevelUpEvent | null>(null);
-  const [missionDone, setMissionDone] = useState<MissionDoneEvent | null>(null);
+  const [missionQueue, setMissionQueue] = useState<MissionDoneEvent[]>([]);
   const progressSignalRef = useRef<{ userId: string | null; level: number }>({
     userId: null,
     level: 0,
@@ -729,7 +731,9 @@ export function AppProvider({ children }: PropsWithChildren) {
 
   const clearQueueNotice = useCallback(() => setQueueNotice(null), []);
   const dismissLevelUp = useCallback(() => setLevelUp(null), []);
-  const ackMissionDone = useCallback(() => setMissionDone(null), []);
+  const ackMissionDone = useCallback(() => {
+    setMissionQueue((current) => current.slice(1));
+  }, []);
 
   const setSession = useCallback(async (tokens: Parameters<typeof saveSession>[0]) => {
     const stored = await saveSession(tokens);
@@ -755,7 +759,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     setBadges([]);
     setMissions([]);
     setLevelUp(null);
-    setMissionDone(null);
+    setMissionQueue([]);
     progressSignalRef.current = { userId: null, level: 0 };
     missionSignalRef.current = { userId: null, seen: new Set<string>() };
     setMatches([]);
@@ -2381,13 +2385,20 @@ export function AppProvider({ children }: PropsWithChildren) {
     }
     const result = missionSignals(state.seen, missions);
     missionSignalRef.current = { userId, seen: result.seen };
-    const first = result.events[0];
-    if (first) {
+    // 2–3 missões concluindo juntas entram na fila na ordem do servidor e a
+    // área de missões da tela visível anima uma por vez.
+    const events = result.events.map((signal) => {
       signalSeq.current += 1;
-      setMissionDone({ id: signalSeq.current, code: first.code, xp: first.xp });
-    }
+      return { id: signalSeq.current, code: signal.code, xp: signal.xp };
+    });
+    setMissionQueue((current) => {
+      const valid = pruneMissionEvents(current, missions);
+      const base = valid.length === current.length ? current : valid;
+      return events.length === 0 ? base : [...base, ...events];
+    });
   }, [missions, userId]);
 
+  const missionDone = missionQueue[0] ?? null;
   const value = useMemo<AppValue>(
     () => ({
       ready,
@@ -2413,6 +2424,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       missions,
       levelUp,
       missionDone,
+      missionQueue,
       dismissLevelUp,
       ackMissionDone,
       matches,
@@ -2522,6 +2534,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       missions,
       levelUp,
       missionDone,
+      missionQueue,
       dismissLevelUp,
       ackMissionDone,
       matches,
