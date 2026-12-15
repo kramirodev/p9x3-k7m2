@@ -50,10 +50,14 @@ test('card mantém 4:5 em 1080 e em telas pequenas', () => {
   assert.equal(profileCardHeightForWidth(320), 400);
 });
 
-test('rodapé do card usa o nome do tema atual, inclusive sem-arte', () => {
+test('rodapé do card usa sempre o nome do card padrão, inclusive para temas antigos', () => {
   assert.equal(profileCardThemeLabel('noite-quadra'), 'NOITE NA QUADRA');
-  assert.equal(profileCardThemeLabel('sem-arte'), 'SEM ARTE');
+  assert.equal(profileCardThemeLabel('sem-arte'), 'NOITE NA QUADRA');
+  assert.equal(profileCardThemeLabel('golden-hour'), 'NOITE NA QUADRA');
+  assert.equal(profileCardThemeLabel('ceu-claro'), 'NOITE NA QUADRA');
+  assert.equal(profileCardThemeLabel('claro'), 'NOITE NA QUADRA');
   assert.equal(profileCardThemeLabel(null), 'NOITE NA QUADRA');
+  assert.equal(profileCardThemeLabel(undefined), 'NOITE NA QUADRA');
 });
 
 test('topo mostra TEMPORADA N sem inventar temporada', () => {

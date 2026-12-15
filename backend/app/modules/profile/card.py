@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.modules.identity.clock import utcnow
-from app.modules.profile.service import resolve_main_format_id
+from app.modules.profile.service import normalize_profile_theme_id, resolve_main_format_id
 from app.modules.ratings.engine import division_for
 from app.modules.ratings.service import RatingService
 from app.modules.season.models import Badge, PlayerBadge, Season, WinStreak
@@ -147,7 +147,7 @@ def build_public_card(
     quarter, _starts, _ends = quarter_bounds(moment)
 
     return PublicCard(
-        theme_id=theme_id,
+        theme_id=normalize_profile_theme_id(theme_id),
         visual=CardVisual(
             icon_key=identity.icon_key,
             frame_key=identity.frame_key,

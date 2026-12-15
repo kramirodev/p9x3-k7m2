@@ -1,6 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
 
-import { isCardThemeId, isThemeId, type CardThemeId, type ThemeId } from '../ui/themes';
+import { DEFAULT_CARD_THEME_ID, isThemeId, type CardThemeId, type ThemeId } from '../ui/themes';
 
 export const THEME_KEY = 'joga.theme';
 /** Cache local do card do perfil; a fonte é `theme_id` do servidor. */
@@ -32,20 +32,21 @@ export async function saveThemeId(themeId: ThemeId): Promise<void> {
   }
 }
 
+/** Cache antigo: só o card padrão é aceito; qualquer outro id cai no padrão. */
 export async function loadCardThemeId(): Promise<CardThemeId | null> {
   try {
     const raw = await SecureStore.getItemAsync(CARD_THEME_KEY);
-    return raw && isCardThemeId(raw) ? raw : null;
+    return raw === null ? null : DEFAULT_CARD_THEME_ID;
   } catch {
     return null;
   }
 }
 
-export async function saveCardThemeId(themeId: CardThemeId): Promise<void> {
+export async function saveCardThemeId(_themeId: CardThemeId): Promise<void> {
   try {
-    await SecureStore.setItemAsync(CARD_THEME_KEY, themeId);
+    await SecureStore.setItemAsync(CARD_THEME_KEY, DEFAULT_CARD_THEME_ID);
   } catch {
-    // Sem cache local o servidor ainda é a fonte; falha não bloqueia a UI.
+    // Sem cache local o card renderizado continua sendo o padrão.
   }
 }
 

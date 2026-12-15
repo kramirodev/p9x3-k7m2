@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { light } from './theme.ts';
+import { dark, light } from './theme.ts';
 import {
+  cardThemeName,
   contrastRatio,
   DEFAULT_CARD_THEME_ID,
   isCardThemeId,
-  isSolidCardTheme,
   isThemeId,
-  SOLID_CARD_THEME_ID,
+  resolveCardThemeId,
   themeById,
   themes,
 } from './themes.ts';
@@ -87,24 +87,55 @@ test('isThemeId valida apenas ids do catálogo', () => {
   assert.equal(isThemeId(7), false);
 });
 
-test('card sem arte e um id local valido e nao entra no catalogo', () => {
-  assert.equal(isCardThemeId(SOLID_CARD_THEME_ID), true);
+test('só o card padrão é um card válido; temas removidos não são', () => {
+  assert.equal(isCardThemeId(DEFAULT_CARD_THEME_ID), true);
   assert.equal(isCardThemeId('noite-quadra'), true);
-  assert.equal(isCardThemeId('nope'), false);
-  assert.equal(isCardThemeId(null), false);
-  assert.equal(isSolidCardTheme(SOLID_CARD_THEME_ID), true);
-  assert.equal(isSolidCardTheme('noite-quadra'), false);
-  assert.equal(isSolidCardTheme(null), false);
-  assert.equal(
-    themes.some((theme) => theme.id === SOLID_CARD_THEME_ID),
-    false,
-  );
+  for (const value of [
+    'sem-arte',
+    'golden-hour',
+    'dia-de-jogo',
+    'ceu-vermelho',
+    'ceu-claro',
+    'claro',
+    'escuro',
+    'tema-desconhecido',
+    '',
+    null,
+    undefined,
+    7,
+  ]) {
+    assert.equal(isCardThemeId(value), false, `isCardThemeId(${String(value)})`);
+    assert.equal(
+      resolveCardThemeId(value),
+      DEFAULT_CARD_THEME_ID,
+      `resolveCardThemeId(${String(value)})`,
+    );
+  }
+});
+
+test('nome do card no rodapé cai no padrão para qualquer tema antigo', () => {
+  assert.equal(cardThemeName(DEFAULT_CARD_THEME_ID), 'Noite na quadra');
+  assert.equal(cardThemeName(null), 'Noite na quadra');
+  assert.equal(cardThemeName(undefined), 'Noite na quadra');
+  assert.equal(cardThemeName('sem-arte'), 'Noite na quadra');
+  assert.equal(cardThemeName('golden-hour'), 'Noite na quadra');
+  assert.equal(cardThemeName('claro'), 'Noite na quadra');
+  assert.equal(cardThemeName('tema-desconhecido'), 'Noite na quadra');
 });
 
 test('card padrão é uma arte do catálogo', () => {
   assert.equal(isCardThemeId(DEFAULT_CARD_THEME_ID), true);
   assert.equal(themeById(DEFAULT_CARD_THEME_ID).id, DEFAULT_CARD_THEME_ID);
-  assert.equal(isSolidCardTheme(DEFAULT_CARD_THEME_ID), false);
+  assert.equal(themeById(DEFAULT_CARD_THEME_ID).art, 'noite-quadra');
+});
+
+test('tema claro/escuro do app continua funcionando', () => {
+  assert.equal(themeById('claro').dark, false);
+  assert.equal(themeById('claro').palette.bg, light.bg);
+  assert.equal(themeById('escuro').dark, true);
+  assert.equal(themeById('escuro').palette.bg, dark.bg);
+  assert.equal(isThemeId('claro'), true);
+  assert.equal(isThemeId('escuro'), true);
 });
 
 test('contrastRatio é pura e segue a escala WCAG', () => {
