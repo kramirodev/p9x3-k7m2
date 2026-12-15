@@ -351,6 +351,27 @@ export function pruneSelectionToFormats(
 }
 
 /**
+ * Recuperação do 400 `invalid_format`: depois de reler o catálogo, a seleção
+ * mantém apenas formatos ainda ativos. Catálogo vazio (servidor sem formatos)
+ * também limpa a seleção para o usuário não reenviar um id desativado.
+ */
+export function selectionAfterCatalogRefresh(
+  selection: QueueSelection,
+  catalog: readonly Sport[],
+): QueueSelection {
+  const activeIds = new Set<string>();
+  for (const sport of catalog) {
+    for (const format of sport.formats) {
+      activeIds.add(format.id);
+    }
+  }
+  if (activeIds.size === 0) {
+    return emptySelection();
+  }
+  return pruneSelectionToFormats(selection, activeIds);
+}
+
+/**
  * Um rascunho só é retomado quando corresponde à intenção de entrada
  * (`casual`/`ranqueada`). Assim a busca nova nunca reabre com o filtro de
  * esporte de uma seleção anterior. Sem intenção explícita, o rascunho vale.
@@ -904,7 +925,7 @@ export function queueFailureMessage(code: string | null | undefined): string {
     case 'ranked_not_eligible':
       return 'Ranqueada indisponível para o seu perfil no momento. Nada foi alterado: desmarque ranqueada para buscar casual.';
     case 'invalid_format':
-      return 'Um dos esportes não está disponível. Revise a seleção e tente novamente.';
+      return 'Esse esporte foi atualizado/desativado. Revise a seleção e tente novamente.';
     case 'invalid_mode':
       return 'Modo de partida inválido. Revise a seleção e tente novamente.';
     case 'queue_conflict':

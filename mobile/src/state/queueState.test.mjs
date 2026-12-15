@@ -25,6 +25,7 @@ import {
   queueContinuity,
   queuePrerequisites,
   reconcileEntries,
+  selectionAfterCatalogRefresh,
   resolveCasualLevel,
   resolveCourtPreference,
   selectionCount,
@@ -776,6 +777,27 @@ test('esporte fora do catálogo sai da seleção sem apagar escolhas lembradas',
   assert.equal(pruneSelectionToFormats(pruned, new Set(['f1', 'f3'])), pruned);
   // Catálogo vazio (carregando/indisponível) nunca joga a escolha fora.
   assert.equal(pruneSelectionToFormats(selection, new Set()), selection);
+});
+
+test('400 invalid_format pede atualização específica e poda a seleção pelo catálogo novo', () => {
+  const message = queueFailureMessage('invalid_format');
+  assert.match(message, /Esse esporte foi atualizado\/desativado/);
+  assert.equal(message.includes('invalid_format'), false);
+
+  const selection = selectionOf({ futebol: ['casual'], volei: ['ranked'] });
+  const catalog = [
+    {
+      id: 'esportes',
+      slug: 'esportes',
+      name: 'Esportes',
+      formats: [{ id: 'futebol', slug: 'futebol', name: 'Futebol' }],
+    },
+  ];
+  const refreshed = selectionAfterCatalogRefresh(selection, catalog);
+  assert.deepEqual(refreshed.formats, ['futebol']);
+  assert.equal('volei' in refreshed.byFormat, false);
+  // Catálogo novo sem nenhum formato ativo também não retém a seleção antiga.
+  assert.deepEqual(selectionAfterCatalogRefresh(selection, []), emptySelection());
 });
 
 test('rascunho antigo não reabre a fila com o filtro de uma intenção anterior', () => {
