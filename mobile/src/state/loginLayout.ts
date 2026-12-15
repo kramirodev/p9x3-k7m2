@@ -56,23 +56,27 @@ export type WelcomeScrimStop = {
 
 /**
  * Stops do gradiente do scrim (offset 0 = topo do scrim, 1 = base da tela).
- * Como o scrim começa ~20 px acima do título, o topo do CTA cai entre ~0.046
- * e ~0.062 do scrim: a rampa é curta e o alpha já passa de 0.64 ali, chega a
- * ~0.7 no topo do título, ~0.85 no meio do título e 1.0 antes dos botões.
- * Acima do scrim o alpha é zero (arte intocada: letras, cabeça e ombros).
+ * O início fica no mesmo lugar aprovado (logo abaixo do ombro, ~20 px acima
+ * do CTA), mas a rampa é distribuída suavemente pela altura restante: nenhum
+ * trecho sobe mais que ~0.14 de alpha por 10% de offset (sem degrau/joelho).
+ * O topo do título cai em ~5% do scrim (alpha ~0.06–0.07, sobre a camisa
+ * escura da arte); o subtítulo fica em ~0.30–0.35; termos ~0.66–0.73; links
+ * ~0.83–0.92; e o scrim fica 100% opaco a partir de 0.82, antes da borda
+ * inferior da arte (sem costura). Acima do scrim o alpha é zero (arte
+ * intocada: letras, cabeça e ombros).
  */
 export const WELCOME_SCRIM_STOPS: readonly WelcomeScrimStop[] = [
   { offset: 0, opacity: 0 },
-  { offset: 0.02, opacity: 0.18 },
-  { offset: 0.048, opacity: 0.7 },
-  { offset: 0.09, opacity: 0.84 },
-  { offset: 0.17, opacity: 0.93 },
-  { offset: 0.24, opacity: 1 },
+  { offset: 0.1, opacity: 0.12 },
+  { offset: 0.25, opacity: 0.33 },
+  { offset: 0.5, opacity: 0.62 },
+  { offset: 0.68, opacity: 0.84 },
+  { offset: 0.82, opacity: 1 },
   { offset: 1, opacity: 1 },
 ];
 
-/** Onde, no gradiente, o scrim já está totalmente opaco (stop 0.24). */
-export const WELCOME_SCRIM_OPAQUE_OFFSET = 0.24;
+/** Onde, no gradiente, o scrim já está totalmente opaco (stop 0.82). */
+export const WELCOME_SCRIM_OPAQUE_OFFSET = 0.82;
 
 export type WelcomeInsets = {
   top: number;
