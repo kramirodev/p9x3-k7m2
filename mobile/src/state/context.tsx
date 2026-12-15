@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 
 import { dark, light, type Palette } from '../ui/theme';
-import type { CardThemeId, ThemeId } from '../ui/themes';
+import type { CardThemeId, CardThemeSelectionResult, ThemeId } from '../ui/themes';
 
 export type TabKey = 'jogar' | 'partidas' | 'explorar' | 'social' | 'perfil';
 
@@ -41,8 +41,15 @@ export type ThemeValue = {
   /** Id do tema escolhido (claro, escuro ou uma das artes). */
   themeId: ThemeId;
   setTheme: (themeId: ThemeId) => void;
-  /** Card do perfil: sempre o card padrão, independente do tema claro/escuro. */
+  /** Card do perfil confirmado pelo servidor (padrão quando nulo/ausente). */
   cardThemeId: CardThemeId;
+  /** Cards da temporada conquistados, na ordem canônica do servidor. */
+  ownedThemeIds: CardThemeId[];
+  /**
+   * Envia `PUT /me/theme` e só reflete o servidor na resposta; em erro mantém o
+   * card confirmado anterior e devolve mensagem amigável.
+   */
+  selectCardTheme: (themeId: CardThemeId) => Promise<CardThemeSelectionResult>;
   /** Paleta completa do tema escolhido. */
   palette: Palette;
   dark: boolean;
@@ -69,6 +76,12 @@ export const ThemeContext = createContext<ThemeValue>({
   themeId: 'claro',
   setTheme: () => undefined,
   cardThemeId: 'noite-quadra',
+  ownedThemeIds: [],
+  selectCardTheme: async () => ({
+    ok: false,
+    code: 'unknown',
+    message: 'Não foi possível trocar o card agora. O card atual foi mantido.',
+  }),
   palette: light,
   dark: false,
   setDark: () => undefined,

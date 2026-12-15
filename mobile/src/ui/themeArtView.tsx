@@ -4,10 +4,10 @@ import { Image, type ImageSourcePropType } from 'react-native';
 import type { ThemeArtKey } from './themes';
 
 /**
- * Arte do tema rasterizada (WebP 1080×810, ~9–26 KB). O SVG com
- * gradientes/máscaras não renderizava de forma confiável no Android dentro do
- * `SvgXml`; o WebP usa o pipeline de imagem normal e cobre o cartão com
- * `resizeMode="cover"`. Android (Fresco) e iOS 14+ (ImageIO) decodificam WebP.
+ * Artes dos temas e dos cards de perfil. As artes antigas são WebP 1080×810
+ * (~9–26 KB); os seis cards da temporada (Q-88) são JPEG 896×1200 (4:5, mesma
+ * proporção do card 1080×1350). Todas cobrem o cartão com `resizeMode="cover"`;
+ * Android (Fresco) e iOS 14+ (ImageIO) decodificam WebP e JPEG.
  */
 const THEME_IMAGES: Record<ThemeArtKey, ImageSourcePropType> = {
   'noite-quadra': require('../../assets/themes/noite-quadra.webp'),
@@ -15,6 +15,12 @@ const THEME_IMAGES: Record<ThemeArtKey, ImageSourcePropType> = {
   'dia-de-jogo': require('../../assets/themes/dia-de-jogo.webp'),
   'ceu-vermelho': require('../../assets/themes/ceu-vermelho.webp'),
   'ceu-claro': require('../../assets/themes/ceu-claro.webp'),
+  basquete: require('../../assets/themes/basquete.jpg'),
+  'praia-sunset': require('../../assets/themes/praia-sunset.jpg'),
+  futebol: require('../../assets/themes/futebol.jpg'),
+  'ceu-branco': require('../../assets/themes/ceu-branco.jpg'),
+  volei: require('../../assets/themes/volei.jpg'),
+  'ceu-preto': require('../../assets/themes/ceu-preto.jpg'),
 };
 
 /** Artes já aquecidas nesta sessão; evita repetir o prefetch a cada render. */

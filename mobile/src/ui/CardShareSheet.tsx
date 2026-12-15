@@ -8,7 +8,7 @@ import { Btn, BtnRow, TextBtn } from './kit';
 import { ProfileCard, type ProfileCardData } from './ProfileCard';
 import { Text } from './text';
 import { ThemeArt } from './themeArtView';
-import { DEFAULT_CARD_THEME_ID, themeById } from './themes';
+import { cardThemeById } from './themes';
 
 /** Saída fixa do feed: 1080×1350 (4:5). */
 export const SHARE_IMAGE_WIDTH = 1080;
@@ -29,8 +29,10 @@ type Busy = 'story' | 'feed' | 'save' | null;
  * o Instagram cobre com a interface.
  */
 export function StoryShareCard({ data }: { data: ProfileCardData }) {
-  // O story e o card interno usam sempre o card padrão.
-  const theme = themeById(DEFAULT_CARD_THEME_ID);
+  const { cardThemeId } = useTheme();
+  // O story usa o mesmo card confirmado do próprio jogador; o card interno
+  // recebe o tema por prop para a captura sair coerente.
+  const theme = cardThemeById(cardThemeId);
   const palette = theme.palette;
   return (
     <View
@@ -62,7 +64,14 @@ export function StoryShareCard({ data }: { data: ProfileCardData }) {
       {/* Área segura do story: topo ~83px e rodapé ~500px no desenho 640.
           O card 4:5 fica em 36..324 × 96..456, longe das duas zonas. */}
       <View style={{ position: 'absolute', top: 96, left: 36 }}>
-        <ProfileCard data={data} variant="shared" imageMode width={288} height={360} />
+        <ProfileCard
+          data={data}
+          variant="shared"
+          imageMode
+          width={288}
+          height={360}
+          themeId={cardThemeId}
+        />
       </View>
     </View>
   );
@@ -87,7 +96,7 @@ export function CardShareSheet({
   storyTarget: RefObject<ComponentRef<typeof View> | null>;
   onClose: () => void;
 }) {
-  const { palette } = useTheme();
+  const { palette, cardThemeId } = useTheme();
   const { width } = useWindowDimensions();
   const [busy, setBusy] = useState<Busy>(null);
   const [status, setStatus] = useState<Status | null>(null);
@@ -255,7 +264,13 @@ export function CardShareSheet({
       }
     >
       <View style={{ alignItems: 'center' }}>
-        <ProfileCard data={data} variant="shared" imageMode width={previewWidth} />
+        <ProfileCard
+          data={data}
+          variant="shared"
+          imageMode
+          width={previewWidth}
+          themeId={cardThemeId}
+        />
       </View>
     </BottomSheetFrame>
   );

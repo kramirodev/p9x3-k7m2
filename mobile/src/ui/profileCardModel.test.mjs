@@ -50,8 +50,14 @@ test('card mantém 4:5 em 1080 e em telas pequenas', () => {
   assert.equal(profileCardHeightForWidth(320), 400);
 });
 
-test('rodapé do card usa sempre o nome do card padrão, inclusive para temas antigos', () => {
+test('rodapé do card usa o nome pt-BR do card e cai no padrão para temas antigos', () => {
   assert.equal(profileCardThemeLabel('noite-quadra'), 'NOITE NA QUADRA');
+  assert.equal(profileCardThemeLabel('basquete'), 'BASQUETE');
+  assert.equal(profileCardThemeLabel('praia-sunset'), 'PRAIA SUNSET');
+  assert.equal(profileCardThemeLabel('futebol'), 'FUTEBOL');
+  assert.equal(profileCardThemeLabel('ceu-branco'), 'CÉU BRANCO');
+  assert.equal(profileCardThemeLabel('volei'), 'VÔLEI');
+  assert.equal(profileCardThemeLabel('ceu-preto'), 'CÉU PRETO');
   assert.equal(profileCardThemeLabel('sem-arte'), 'NOITE NA QUADRA');
   assert.equal(profileCardThemeLabel('golden-hour'), 'NOITE NA QUADRA');
   assert.equal(profileCardThemeLabel('ceu-claro'), 'NOITE NA QUADRA');

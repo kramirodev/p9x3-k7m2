@@ -174,6 +174,29 @@ test('bootstrap mapeia perfil, carteira, chaves, progresso, passe e contador', (
   assert.equal(patch.unreadNotifications, 5);
 });
 
+test('bootstrap preserva theme_id e owned_theme_ids do perfil sem reinterpretar posse', () => {
+  const withCards = view({
+    profile: {
+      available: true,
+      error: null,
+      data: {
+        user_id: 'user-1',
+        display_name: 'Ana',
+        tag: '#AB12',
+        bio: null,
+        theme_id: 'praia-sunset',
+        owned_theme_ids: ['ceu-preto', 'basquete', 'praia-sunset'],
+        sports: [],
+        availability: [],
+        region: null,
+      },
+    },
+  });
+  const patch = bootstrapPatch(withCards);
+  assert.equal(patch.profile.theme_id, 'praia-sunset');
+  assert.deepEqual(patch.profile.owned_theme_ids, ['ceu-preto', 'basquete', 'praia-sunset']);
+});
+
 test('bloco indisponível não entra no patch e preserva o estado anterior', () => {
   const previous = {
     profile: { display_name: 'Anterior' },

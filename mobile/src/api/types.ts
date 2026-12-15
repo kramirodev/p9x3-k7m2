@@ -101,6 +101,11 @@ export type Profile = {
   bio: string | null;
   /** Card do perfil; `null` = sem escolha, o app usa o card padrão. */
   theme_id: string | null;
+  /**
+   * Cards de perfil conquistados na temporada (ordem canônica, sem o padrão).
+   * Campo aditivo do servidor; ausência em cache antigo = nenhum card extra.
+   */
+  owned_theme_ids?: string[];
   /** Esporte principal efetivo (`PUT /me/profile/main-format`); o servidor resolve o fallback. */
   main_format_id?: string | null;
   main_sport_slug?: string | null;

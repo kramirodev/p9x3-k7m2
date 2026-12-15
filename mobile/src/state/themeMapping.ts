@@ -1,9 +1,9 @@
 import { DEFAULT_CARD_THEME_ID, resolveCardThemeId, type CardThemeId } from '../ui/themes.ts';
 
 /**
- * `theme_id` do perfil → card do aparelho. Só existe o card padrão; qualquer
- * id antigo/removido (`sem-arte`, artes, `claro`/`escuro`, desconhecido) ou
- * `null` cai nele.
+ * `theme_id` do servidor → card do aparelho. Aceita apenas os cards canônicos
+ * (padrão + seis da temporada); qualquer id antigo/removido (`sem-arte`, artes
+ * legadas, `claro`/`escuro`, desconhecido) ou `null` cai no card padrão.
  */
 export function cardThemeIdFor(stored: string | null | undefined): CardThemeId {
   return resolveCardThemeId(stored);
@@ -12,18 +12,24 @@ export function cardThemeIdFor(stored: string | null | undefined): CardThemeId {
 export type CardThemeSource = {
   /** `theme_id` do último `GET /me`; `undefined` = servidor ainda não respondeu. */
   serverThemeId?: string | null;
-  /** Cache local (`joga.cardTheme`), usado só enquanto o servidor não respondeu. */
+  /**
+   * Cache local antigo (`joga.cardTheme`). O card e a posse são da conta no
+   * servidor; nenhum valor local é aceito como card aplicado ou posse.
+   */
   cachedCardThemeId?: string | null;
 };
 
 /**
- * Fonte do card renderizado: servidor e cache (mesmo antigo) sempre resolvem
- * para o card padrão. A assinatura é mantida para os testes da política de
- * fallback; nenhum id escolhido é aceito ou propagado.
+ * Fonte do card renderizado: o `theme_id` confirmado pelo servidor manda
+ * (id canônico é aplicado, legado/desconhecido/nulo cai no padrão). Sem
+ * resposta do servidor, mantém o padrão e ignora o cache local antigo.
  */
 export function resolveCardTheme({
-  serverThemeId: _serverThemeId,
+  serverThemeId,
   cachedCardThemeId: _cachedCardThemeId,
 }: CardThemeSource): CardThemeId {
-  return DEFAULT_CARD_THEME_ID;
+  if (serverThemeId === undefined) {
+    return DEFAULT_CARD_THEME_ID;
+  }
+  return resolveCardThemeId(serverThemeId);
 }

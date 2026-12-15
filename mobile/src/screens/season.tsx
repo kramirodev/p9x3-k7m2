@@ -53,6 +53,8 @@ import {
 } from '../ui/seasonPass';
 import { displayFamily } from '../ui/theme';
 import { Text } from '../ui/text';
+import { ThemeArt } from '../ui/themeArtView';
+import { cardThemeForItemCode, type CardTheme } from '../ui/themes';
 import { TutorialAnchor } from '../ui/tutorialAnchors';
 import { NotificationBell } from '../ui/NotificationBell';
 import { InsigniasScreen } from './insignias';
@@ -73,6 +75,9 @@ const ITEM_DEFS: [number, string, string][] = [
 type TrackRow = {
   level: number;
   item: string | null;
+  itemCode: string | null;
+  /** Card real de perfil entregue neste nível, quando houver (Q-88). */
+  cardTheme: CardTheme | null;
   track: string;
   xpRequired: number;
   claimed: boolean;
@@ -83,23 +88,47 @@ type TrackRow = {
   hasReward: boolean;
 };
 
+/** Miniatura 4:5 da arte do card na trilha, coerente com o seletor. */
+function CardArtThumb({ card, width = 36 }: { card: CardTheme | null; width?: number }) {
+  if (!card) {
+    return null;
+  }
+  return (
+    <View
+      style={{
+        width,
+        height: Math.round(width * 1.25),
+        borderRadius: Math.max(6, Math.round(width * 0.18)),
+        overflow: 'hidden',
+      }}
+    >
+      <ThemeArt art={card.art} />
+    </View>
+  );
+}
+
 /**
  * Fonte única da trilha na temporada e no passe. Sem payload, desenha os 30
  * níveis do protótipo — nunca uma lista vazia.
  */
 function buildTrackLevels(track: Track | null, level: number): TrackRow[] {
   if (track?.levels.length) {
-    return track.levels.map((item: TrackLevel) => ({
-      level: item.level,
-      item: item.item_name,
-      track: item.track,
-      xpRequired: item.xp_required,
-      claimed: item.claimed,
-      available: item.available,
-      freeTickets: item.free_tickets,
-      milestone: MILESTONES.includes(item.level),
-      hasReward: isRewardLevel(item),
-    }));
+    return track.levels.map((item: TrackLevel) => {
+      const cardTheme = cardThemeForItemCode(item.item_code);
+      return {
+        level: item.level,
+        item: cardTheme ? `Card ${cardTheme.name}` : item.item_name,
+        itemCode: item.item_code,
+        cardTheme,
+        track: item.track,
+        xpRequired: item.xp_required,
+        claimed: item.claimed,
+        available: item.available,
+        freeTickets: item.free_tickets,
+        milestone: MILESTONES.includes(item.level),
+        hasReward: isRewardLevel(item),
+      };
+    });
   }
   return Array.from({ length: 30 }, (_, index) => {
     const n = index + 1;
@@ -107,6 +136,8 @@ function buildTrackLevels(track: Track | null, level: number): TrackRow[] {
     return {
       level: n,
       item: definition?.[1] ?? null,
+      itemCode: null,
+      cardTheme: null,
       track: definition?.[2] ?? 'free',
       xpRequired: n * 150,
       claimed: n < level,
@@ -594,6 +625,7 @@ function Season() {
                   opacity: pressed ? 0.7 : 1,
                 })}
               >
+                <CardArtThumb card={item.cardTheme} width={32} />
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text
                     numberOfLines={1}
@@ -1141,18 +1173,29 @@ function SeasonTrack() {
                     </Text>
                   ) : null}
                 </View>
-                <Text
-                  numberOfLines={2}
+                <View
                   style={{
-                    fontSize: 12.5,
-                    lineHeight: 17,
-                    fontWeight: '800',
-                    color: palette.ink,
-                    textAlign: isLeft ? 'right' : 'left',
+                    flexDirection: isLeft ? 'row-reverse' : 'row',
+                    alignItems: 'center',
+                    gap: 8,
                   }}
                 >
-                  {trackRowTitle(item)}
-                </Text>
+                  <CardArtThumb card={item.cardTheme} width={34} />
+                  <Text
+                    numberOfLines={2}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      fontSize: 12.5,
+                      lineHeight: 17,
+                      fontWeight: '800',
+                      color: palette.ink,
+                      textAlign: isLeft ? 'right' : 'left',
+                    }}
+                  >
+                    {trackRowTitle(item)}
+                  </Text>
+                </View>
                 {item.freeTickets > 0 && item.item ? (
                   <Text
                     style={{
@@ -1342,14 +1385,16 @@ function useCeremony() {
 
 function RewardClaim() {
   const nav = useNav();
-  const { session, track, progress, loadSeason } = useApp();
+  const { session, track, progress, loadSeason, loadProfile } = useApp();
   const paramLevel = typeof nav.params.level === 'number' ? nav.params.level : null;
   const paramXpRequired = typeof nav.params.xpRequired === 'number' ? nav.params.xpRequired : null;
   const trackItem =
     paramLevel != null ? track?.levels.find((item) => item.level === paramLevel) : null;
   const level = paramLevel ?? trackItem?.level ?? null;
   const definition = level != null ? ITEM_DEFS.find(([itemLevel]) => itemLevel === level) : null;
+  const cardTheme = cardThemeForItemCode(trackItem?.item_code);
   const itemName =
+    (cardTheme ? `Card ${cardTheme.name}` : null) ||
     trackItem?.item_name?.trim() ||
     definition?.[1] ||
     ((trackItem?.free_tickets ?? 0) > 0 ? 'Ingressos da temporada' : null);
@@ -1384,6 +1429,9 @@ function RewardClaim() {
       // resposta e não espera a recarga da temporada (4 GETs) para navegar.
       const claimed = await api.progress.claim(session.accessToken, level);
       void loadSeason({ force: true }).catch(() => undefined);
+      // Um card resgatado entra em `owned_theme_ids`; relê o perfil do servidor
+      // para o seletor de card refletir a nova posse sem cache local.
+      void loadProfile({ force: true }).catch(() => undefined);
       nav.replace('reward-claimed', {
         ...rewardClaimPayload(claimed, { level, itemName, track: itemTrack }),
         ticketsOnly: itemName === 'Ingressos da temporada',
@@ -1449,6 +1497,11 @@ function RewardClaim() {
     <Page brandHeader title="Recompensa">
       <Card tone="lime" style={{ alignItems: 'center', padding: 22 }}>
         <Badge tone="lime">NÍVEL {level}</Badge>
+        {cardTheme ? (
+          <View style={{ marginTop: 12 }}>
+            <CardArtThumb card={cardTheme} width={88} />
+          </View>
+        ) : null}
         <Txt variant="display" style={{ fontSize: 30, marginTop: 10, marginBottom: 4 }}>
           {itemName}
         </Txt>

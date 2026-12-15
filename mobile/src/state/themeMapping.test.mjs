@@ -17,27 +17,48 @@ const legacyThemeIds = [
   undefined,
 ];
 
-test('qualquer theme_id do servidor, inclusive removido, vira o card padrão', () => {
-  assert.equal(cardThemeIdFor('noite-quadra'), 'noite-quadra');
+const cardIds = [
+  'noite-quadra',
+  'basquete',
+  'praia-sunset',
+  'futebol',
+  'ceu-branco',
+  'volei',
+  'ceu-preto',
+];
+
+test('theme_id canônico do servidor vira o próprio card; legado cai no padrão', () => {
+  for (const cardId of cardIds) {
+    assert.equal(cardThemeIdFor(cardId), cardId);
+  }
   for (const value of legacyThemeIds) {
     assert.equal(cardThemeIdFor(value), 'noite-quadra', String(value));
   }
 });
 
-test('resolver ignora servidor e cache antigos e sempre devolve o card padrão', () => {
-  for (const serverThemeId of ['noite-quadra', ...legacyThemeIds]) {
-    for (const cachedCardThemeId of legacyThemeIds) {
+test('resolver segue o theme_id canônico do servidor e ignora cache antigo', () => {
+  for (const serverThemeId of cardIds) {
+    for (const cachedCardThemeId of [...cardIds, ...legacyThemeIds]) {
       assert.equal(
         resolveCardTheme({ serverThemeId, cachedCardThemeId }),
-        'noite-quadra',
-        `server=${String(serverThemeId)} cache=${String(cachedCardThemeId)}`,
+        serverThemeId,
+        `server=${serverThemeId} cache=${String(cachedCardThemeId)}`,
       );
     }
   }
+  for (const serverThemeId of legacyThemeIds) {
+    assert.equal(
+      resolveCardTheme({ serverThemeId, cachedCardThemeId: 'basquete' }),
+      'noite-quadra',
+      String(serverThemeId),
+    );
+  }
 });
 
-test('servidor sem resposta ainda cai no padrão, nunca no cache removido', () => {
+test('sem resposta do servidor cai no padrão, nunca no cache local', () => {
   assert.equal(resolveCardTheme({}), 'noite-quadra');
+  assert.equal(resolveCardTheme({ cachedCardThemeId: 'basquete' }), 'noite-quadra');
+  assert.equal(resolveCardTheme({ cachedCardThemeId: 'ceu-preto' }), 'noite-quadra');
   assert.equal(resolveCardTheme({ cachedCardThemeId: 'ceu-vermelho' }), 'noite-quadra');
   assert.equal(resolveCardTheme({ cachedCardThemeId: 'sem-arte' }), 'noite-quadra');
   assert.equal(resolveCardTheme({ cachedCardThemeId: 'claro' }), 'noite-quadra');

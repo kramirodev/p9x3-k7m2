@@ -149,6 +149,28 @@ test('snapshot público mapeia o card e limita insígnias a três', () => {
   });
 });
 
+test('card público de temporada preserva o card canônico do servidor', () => {
+  const fields = publicCardFields({
+    user_id: 'u1',
+    display_name: 'Ana',
+    tag: '#AB12',
+    relation: 'none',
+    clan: null,
+    card: {
+      theme_id: 'ceu-preto',
+      visual: null,
+      tier: null,
+      level: null,
+      qualifier: null,
+      season_label: null,
+      record: null,
+      win_streak: 0,
+      badges: [],
+    },
+  });
+  assert.equal(fields.themeId, 'ceu-preto');
+});
+
 test('tema removido no card público cai no card padrão', () => {
   const fields = publicCardFields({
     user_id: 'u1',

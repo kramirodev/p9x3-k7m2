@@ -93,7 +93,19 @@ import {
   normalizeIdentity,
   visualUpdatePayload,
 } from '../ui/identity';
-import { DEFAULT_CARD_THEME_ID, themeById, type CardThemeId, type ThemeId } from '../ui/themes';
+import {
+  cardThemeById,
+  cardThemeErrorState,
+  DEFAULT_CARD_THEME_ID,
+  normalizeOwnedThemeIds,
+  resolveAppliedCardTheme,
+  themeById,
+  type CardThemeId,
+  type CardThemeSelectionResult,
+  type SeasonCardThemeId,
+  type ThemeId,
+} from '../ui/themes';
+import { decideCardThemeSelection } from './cardThemeSync';
 import { clearAvatarImageCache } from '../ui/avatarImage';
 import { prefetchThemeArt } from '../ui/themeArtView';
 import {
@@ -163,8 +175,15 @@ type AppValue = {
   /** Tema escolhido; a paleta e `dark` derivam dele. */
   themeId: ThemeId;
   setTheme: (themeId: ThemeId) => void;
-  /** Card do perfil: sempre o card padrão, independente do tema do app. */
+  /** Card do perfil confirmado pelo servidor (padrão quando nulo/legado). */
   cardThemeId: CardThemeId;
+  /** Cards da temporada conquistados, na ordem canônica do servidor. */
+  ownedThemeIds: SeasonCardThemeId[];
+  /**
+   * Envia `PUT /me/theme` e só reflete o servidor na confirmação; em erro
+   * mantém o card confirmado anterior e devolve mensagem amigável.
+   */
+  selectCardTheme: (themeId: CardThemeId) => Promise<CardThemeSelectionResult>;
   dark: boolean;
   setDark: (value: boolean) => void;
   auth: AuthState;
@@ -324,7 +343,15 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [themeId, setThemeId] = useState<ThemeId>(
     () => themeById(Appearance.getColorScheme() === 'dark' ? 'escuro' : 'claro').id,
   );
-  const cardThemeId: CardThemeId = DEFAULT_CARD_THEME_ID;
+  const [cardThemeId, setCardThemeId] = useState<CardThemeId>(DEFAULT_CARD_THEME_ID);
+  const [ownedThemeIds, setOwnedThemeIds] = useState<SeasonCardThemeId[]>([]);
+  /** Espelhos síncronos do card/posse para guardas de respostas em voo. */
+  const cardThemeIdRef = useRef<CardThemeId>(DEFAULT_CARD_THEME_ID);
+  const ownedThemeIdsRef = useRef<SeasonCardThemeId[]>([]);
+  /** Cada troca de card pedida pela UI invalida respostas antigas de perfil/PUT. */
+  const cardEditRef = useRef(0);
+  /** Troca de conta invalida respostas/PUTs da conta anterior. */
+  const cardEpochRef = useRef(0);
   /** Preferência lida do aparelho; `ready` evita leituras duplicadas do SecureStore. */
   const themeLocalRef = useRef<{
     ready: boolean;
@@ -335,10 +362,10 @@ export function AppProvider({ children }: PropsWithChildren) {
   });
   const themeLoadRef = useRef<Promise<ThemeId | null> | null>(null);
   const dark = themeById(themeId).dark;
-  // O card do perfil é sempre o padrão; aquece a arte antes da tela montar.
+  // Aquece a arte do card confirmado antes de a tela do perfil montar.
   useEffect(() => {
-    prefetchThemeArt(themeById(DEFAULT_CARD_THEME_ID).art);
-  }, []);
+    prefetchThemeArt(cardThemeById(cardThemeId).art);
+  }, [cardThemeId]);
   const [auth, setAuthState] = useState<AuthState>(initialAuth);
   const [onboarding, setOnboardingState] = useState<OnboardingState>(initialOnboarding);
   const [catalog, setCatalog] = useState<Sport[]>([]);
@@ -796,7 +823,14 @@ export function AppProvider({ children }: PropsWithChildren) {
     setVisual(DEFAULT_IDENTITY);
     setVisualCatalog(LOCAL_VISUAL_CATALOG);
     setConfirmedVisual(null);
-    // Limpa o cache antigo do card; o card renderizado é sempre o padrão.
+    // O card e a posse são da conta no servidor; nada da conta anterior fica.
+    cardEpochRef.current += 1;
+    cardEditRef.current = 0;
+    cardThemeIdRef.current = DEFAULT_CARD_THEME_ID;
+    ownedThemeIdsRef.current = [];
+    setCardThemeId(DEFAULT_CARD_THEME_ID);
+    setOwnedThemeIds([]);
+    // Limpa caches antigos do card neste aparelho.
     void clearCardThemeId();
     void saveCardThemeUploadPending(false);
     setAuthState(initialAuth);
@@ -896,6 +930,25 @@ export function AppProvider({ children }: PropsWithChildren) {
     themeLocalRef.current = { ready: true, themeId: stored };
   }, []);
 
+  /**
+   * Aplica card/posse confirmados pelo perfil do servidor (ou pelo cache de
+   * uma resposta anterior do servidor). Nunca lê posse de cache local.
+   */
+  const applyServerCardState = useCallback(
+    (data: Pick<Profile, 'theme_id' | 'owned_theme_ids'>) => {
+      const nextCard = resolveAppliedCardTheme({
+        themeId: data.theme_id,
+        ownedThemeIds: data.owned_theme_ids,
+      });
+      const nextOwned = normalizeOwnedThemeIds(data.owned_theme_ids);
+      cardThemeIdRef.current = nextCard;
+      ownedThemeIdsRef.current = nextOwned;
+      setCardThemeId(nextCard);
+      setOwnedThemeIds(nextOwned);
+    },
+    [],
+  );
+
   const loadProfile = useCallback(
     async (options?: RefreshOptions) => {
       if (!token || !userId) {
@@ -905,23 +958,38 @@ export function AppProvider({ children }: PropsWithChildren) {
       if (!key) {
         return null;
       }
+      const editAtStart = cardEditRef.current;
+      // Uma resposta de perfil iniciada antes de uma troca de card não pode
+      // sobrescrever o card já confirmado; os demais campos seguem válidos.
+      const applyProfileFromServer = (data: Profile) => {
+        if (editAtStart === cardEditRef.current) {
+          setProfile(data);
+          applyServerCardState(data);
+          return;
+        }
+        setProfile({
+          ...data,
+          theme_id: cardThemeIdRef.current,
+          owned_theme_ids: [...ownedThemeIdsRef.current],
+        });
+      };
       const result = await cache.load(key, () => api.profile.me(token), {
         ttlMs: CACHE_TTL.profile,
         force: options?.force,
         shouldApply: () => sessionRef.current?.userId === userId,
         onUpdate: cacheApply('profile', (data: Profile) => {
-          setProfile(data);
+          applyProfileFromServer(data);
         }),
         onRevalidateError: () => markCacheFailure('profile'),
       });
       if (sessionRef.current?.userId !== userId) {
         return null;
       }
-      setProfile(result.data);
+      applyProfileFromServer(result.data);
       noteCacheRead('profile', result);
       return result.data;
     },
-    [token, userId, markCacheFailure, cacheApply, noteCacheRead],
+    [token, userId, markCacheFailure, cacheApply, noteCacheRead, applyServerCardState],
   );
 
   /**
@@ -932,6 +1000,7 @@ export function AppProvider({ children }: PropsWithChildren) {
   const applyProfile = useCallback(
     (next: Profile) => {
       setProfile(next);
+      applyServerCardState(next);
       if (!userId) {
         return;
       }
@@ -940,7 +1009,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         void cache.seed(key, next, CACHE_TTL.profile);
       }
     },
-    [userId],
+    [userId, applyServerCardState],
   );
 
   /**
@@ -1791,6 +1860,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     }
     const accessToken = token;
     const expectedUserId = userId;
+    const editAtStart = cardEditRef.current;
 
     let payload: unknown;
     try {
@@ -1829,11 +1899,30 @@ export function AppProvider({ children }: PropsWithChildren) {
 
     const nextProfile = patch.profile;
     if (nextProfile) {
-      setProfile(nextProfile);
+      if (editAtStart === cardEditRef.current) {
+        setProfile(nextProfile);
+        applyServerCardState(nextProfile);
+      } else {
+        setProfile({
+          ...nextProfile,
+          theme_id: cardThemeIdRef.current,
+          owned_theme_ids: [...ownedThemeIdsRef.current],
+        });
+      }
       noteBootstrapFresh('profile');
       const key = userCacheKey('profile', expectedUserId);
       if (key) {
-        void cache.seed(key, nextProfile, CACHE_TTL.profile);
+        void cache.seed(
+          key,
+          editAtStart === cardEditRef.current
+            ? nextProfile
+            : {
+                ...nextProfile,
+                theme_id: cardThemeIdRef.current,
+                owned_theme_ids: [...ownedThemeIdsRef.current],
+              },
+          CACHE_TTL.profile,
+        );
       }
     }
 
@@ -1898,7 +1987,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     }
 
     return 'bootstrap';
-  }, [token, userId, commitQueueSnapshot, noteBootstrapFresh]);
+  }, [token, userId, commitQueueSnapshot, noteBootstrapFresh, applyServerCardState]);
 
   const refreshCore = useCallback(
     async (options?: RefreshOptions) => {
@@ -2069,6 +2158,71 @@ export function AppProvider({ children }: PropsWithChildren) {
       setTheme(value ? 'escuro' : 'claro');
     },
     [setTheme],
+  );
+
+  /**
+   * Troca de card: envia a intenção ao servidor e só aplica o `theme_id`
+   * confirmado na resposta. Em `theme_locked`/erro mantém o card anterior
+   * (nunca há aplicação otimista), remove da posse o card recusado e relê o
+   * perfil para alinhar a posse inteira ao servidor.
+   */
+  const selectCardTheme = useCallback(
+    async (nextThemeId: CardThemeId): Promise<CardThemeSelectionResult> => {
+      if (!token) {
+        const offline = cardThemeErrorState('network_unavailable');
+        return { ok: false, code: offline.kind, message: offline.message };
+      }
+      const epoch = cardEpochRef.current;
+      const seq = cardEditRef.current + 1;
+      cardEditRef.current = seq;
+      const currentCard = cardThemeIdRef.current;
+      const currentOwned = ownedThemeIdsRef.current;
+      let outcome:
+        | { ok: true; themeId: string | null }
+        | { ok: false; code: string | null; status: number | null };
+      try {
+        const response = await api.profile.updateTheme(token, nextThemeId);
+        outcome = { ok: true, themeId: response?.theme_id ?? null };
+      } catch (error) {
+        outcome = {
+          ok: false,
+          code: error instanceof ApiError ? error.code : null,
+          status: error instanceof ApiError ? error.status : null,
+        };
+      }
+      if (epoch !== cardEpochRef.current || seq !== cardEditRef.current) {
+        // Conta mudou ou há uma troca mais nova em voo: esta resposta não manda.
+        if (outcome.ok) {
+          return {
+            ok: true,
+            cardThemeId: resolveAppliedCardTheme({ themeId: outcome.themeId }),
+          };
+        }
+        const stale = cardThemeErrorState(outcome);
+        return { ok: false, code: stale.kind, message: stale.message };
+      }
+      const decision = decideCardThemeSelection({
+        currentCardThemeId: currentCard,
+        requestedCardThemeId: nextThemeId,
+        ownedThemeIds: currentOwned,
+        outcome,
+      });
+      if (decision.kind === 'applied') {
+        cardThemeIdRef.current = decision.cardThemeId;
+        setCardThemeId(decision.cardThemeId);
+        setProfile((current) =>
+          current ? { ...current, theme_id: decision.serverThemeId } : current,
+        );
+        return { ok: true, cardThemeId: decision.cardThemeId };
+      }
+      ownedThemeIdsRef.current = decision.ownedThemeIds;
+      setOwnedThemeIds(decision.ownedThemeIds);
+      if (decision.refreshProfile) {
+        void loadProfile({ force: true }).catch(() => undefined);
+      }
+      return { ok: false, code: decision.error.kind, message: decision.error.message };
+    },
+    [token, loadProfile],
   );
 
   useEffect(() => {
@@ -2407,6 +2561,8 @@ export function AppProvider({ children }: PropsWithChildren) {
       themeId,
       setTheme,
       cardThemeId,
+      ownedThemeIds,
+      selectCardTheme,
       dark,
       setDark,
       auth,
@@ -2516,6 +2672,8 @@ export function AppProvider({ children }: PropsWithChildren) {
       session,
       themeId,
       cardThemeId,
+      ownedThemeIds,
+      selectCardTheme,
       setTheme,
       dark,
       setDark,
