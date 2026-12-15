@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ElementRef } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ElementRef } from 'react';
 import {
   Platform,
   Image,
@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import * as Location from 'expo-location';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { api, ApiError } from '../api/client';
 import type { TermsVersion } from '../api/types';
@@ -17,6 +18,7 @@ import { authConfig } from '../auth/config';
 import { createPasskey, getPasskey, passkeyAvailable } from '../passkey';
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
+import { welcomeLayout, type WelcomeLayout } from '../state/loginLayout';
 import { AddWindowSheet } from '../ui/AddWindowSheet';
 import { PlayerAvatar } from '../ui/PlayerAvatar';
 import {
@@ -46,7 +48,7 @@ import {
 } from '../ui/kit';
 import { courtFromLabel, levelFromLabel } from '../ui/datetime';
 import { Text } from '../ui/text';
-import { AuthHead, BottomScrim, Muted, SectionTitle } from '../ui/editorial';
+import { AuthHead, Muted, SectionTitle } from '../ui/editorial';
 import { authPhoto, displayFamily } from '../ui/theme';
 import type { ScreenDef } from './types';
 
@@ -120,20 +122,58 @@ function PhoneMethodUnavailable() {
   );
 }
 
+/**
+ * Scrim próprio do Welcome: começa logo abaixo do wordmark e fica opaco antes
+ * da borda inferior da arte (que sobe em telas pequenas), mantendo contraste
+ * do CTA e sem costura visível entre a imagem e o fundo.
+ */
+function WelcomeScrim({ layout, color }: { layout: WelcomeLayout; color: string }) {
+  const gradientId = `welcome-scrim-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  if (layout.scrim.height <= 0) {
+    return null;
+  }
+  return (
+    <Svg
+      pointerEvents="none"
+      style={{
+        position: 'absolute',
+        left: 0,
+        right: 0,
+        top: layout.scrim.top,
+        height: layout.scrim.height,
+      }}
+      width="100%"
+      height={layout.scrim.height}
+      preserveAspectRatio="none"
+    >
+      <Defs>
+        <LinearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+          {layout.scrim.stops.map((stop) => (
+            <Stop
+              key={stop.offset}
+              offset={stop.offset}
+              stopColor={color}
+              stopOpacity={stop.opacity}
+            />
+          ))}
+        </LinearGradient>
+      </Defs>
+      <Rect width="100%" height="100%" fill={`url(#${gradientId})`} />
+    </Svg>
+  );
+}
+
 function Welcome() {
   const nav = useNav();
   const { setAuth } = useApp();
   const insets = useSafeAreaInsets();
   const { palette, dark } = useTheme();
-  const bottomInset = insets.bottom || 24;
   const { width, height } = useWindowDimensions();
-  // Recorte "cover" com object-center explícito. O RN não expõe
-  // object-position; calcular a escala evita o recorte agressivo que cortava
-  // a composição JOGA + silhueta em telas altas.
-  const artRatio = 1376 / 768;
-  const artWidth = Math.max(width, height / artRatio);
-  const artHeight = artWidth * artRatio;
-  const artShiftUp = Math.round(height * 0.04);
+  const secondaryButton = authConfig.emailEnabled && authConfig.phoneEnabled;
+  // Geometria responsiva (wordmark no canto superior esquerdo útil, arte mais
+  // alta em telas pequenas, scrim cobrindo o CTA) isolada para teste em Node.
+  const layout = welcomeLayout({ width, height, insets, secondaryButton });
+  const { logo, art, content } = layout;
   const scrimColor = dark ? palette.bg : authPhoto.scrim;
   const authArt = require('../../assets/editorial/auth.webp');
   const startSignup = (method: 'signup-email' | 'signup-phone') => {
@@ -149,32 +189,31 @@ function Welcome() {
         accessibilityIgnoresInvertColors
         style={{
           position: 'absolute',
-          left: (width - artWidth) / 2,
-          top: (height - artHeight) / 2 - artShiftUp,
-          width: artWidth,
-          height: artHeight,
+          left: art.left,
+          top: art.top,
+          width: art.width,
+          height: art.height,
         }}
       />
-      <BottomScrim height={Math.max(320, Math.round(height * 0.4))} color={scrimColor} />
+      <WelcomeScrim layout={layout} color={scrimColor} />
       <View
         pointerEvents="none"
         style={{
           position: 'absolute',
-          top: insets.top + 10,
-          left: 24,
-          right: 24,
+          top: logo.top,
+          left: logo.left,
           flexDirection: 'row',
           alignItems: 'center',
-          gap: 7,
+          gap: logo.dotGap,
         }}
       >
         <Text
           maxFontSizeMultiplier={1.2}
           style={{
             fontFamily: displayFamily,
-            fontSize: 30,
-            lineHeight: 32,
-            letterSpacing: 0.8,
+            fontSize: logo.fontSize,
+            lineHeight: logo.lineHeight,
+            letterSpacing: logo.letterSpacing,
             textTransform: 'uppercase',
             color: authPhoto.ink,
             includeFontPadding: false,
@@ -182,26 +221,34 @@ function Welcome() {
         >
           JOGA
         </Text>
-        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: palette.lime }} />
+        <View
+          style={{
+            width: logo.dotSize,
+            height: logo.dotSize,
+            borderRadius: logo.dotSize / 2,
+            backgroundColor: palette.lime,
+          }}
+        />
       </View>
       <View
         style={{
           flex: 1,
           justifyContent: 'flex-end',
-          paddingHorizontal: 24,
-          paddingTop: insets.top + 18,
-          paddingBottom: bottomInset + 16,
+          paddingLeft: content.paddingLeft,
+          paddingRight: content.paddingRight,
+          paddingTop: content.paddingTop,
+          paddingBottom: content.paddingBottom,
         }}
       >
-        <View style={{ gap: 20 }}>
-          <View style={{ gap: 8 }}>
+        <View style={{ gap: content.gap }}>
+          <View style={{ gap: content.titleGap }}>
             <Text
               maxFontSizeMultiplier={1.1}
               style={{
                 fontFamily: displayFamily,
-                fontSize: 48,
-                lineHeight: 44,
-                letterSpacing: -0.8,
+                fontSize: content.title.fontSize,
+                lineHeight: content.title.lineHeight,
+                letterSpacing: content.title.letterSpacing,
                 textTransform: 'uppercase',
                 color: authPhoto.ink,
                 includeFontPadding: false,
@@ -209,17 +256,23 @@ function Welcome() {
             >
               Crie sua conta
             </Text>
-            <Text style={{ fontSize: 15, lineHeight: 22, color: authPhoto.muted }}>
+            <Text
+              style={{
+                fontSize: content.subtitle.fontSize,
+                lineHeight: content.subtitle.lineHeight,
+                color: authPhoto.muted,
+              }}
+            >
               Escolha como começar no JOGA e entre em quadra.
             </Text>
           </View>
 
-          <View style={{ gap: 12 }}>
+          <View style={{ gap: content.buttonGap }}>
             <Pressable
               onPress={() => startSignup(emailPrimary ? 'signup-email' : 'signup-phone')}
               accessibilityRole="button"
               style={({ pressed }) => ({
-                minHeight: 52,
+                minHeight: content.buttons.primaryHeight,
                 borderRadius: 999,
                 backgroundColor: palette.lime,
                 alignItems: 'center',
@@ -228,18 +281,23 @@ function Welcome() {
               })}
             >
               <Text
-                style={{ fontSize: 15, lineHeight: 20, fontWeight: '800', color: palette.brandInk }}
+                style={{
+                  fontSize: content.buttons.fontSize,
+                  lineHeight: content.buttons.lineHeight,
+                  fontWeight: '800',
+                  color: palette.brandInk,
+                }}
               >
                 {emailPrimary ? 'Criar conta com e-mail' : 'Criar conta com telefone'}
               </Text>
             </Pressable>
 
-            {authConfig.emailEnabled && authConfig.phoneEnabled ? (
+            {secondaryButton ? (
               <Pressable
                 onPress={() => startSignup(emailPrimary ? 'signup-phone' : 'signup-email')}
                 accessibilityRole="button"
                 style={({ pressed }) => ({
-                  minHeight: 50,
+                  minHeight: content.buttons.secondaryHeight,
                   borderRadius: 999,
                   backgroundColor: 'rgba(245,245,247,0.14)',
                   borderWidth: 1,
@@ -250,7 +308,12 @@ function Welcome() {
                 })}
               >
                 <Text
-                  style={{ fontSize: 15, lineHeight: 20, fontWeight: '700', color: authPhoto.ink }}
+                  style={{
+                    fontSize: content.buttons.fontSize,
+                    lineHeight: content.buttons.lineHeight,
+                    fontWeight: '700',
+                    color: authPhoto.ink,
+                  }}
                 >
                   {emailPrimary ? 'Criar conta com telefone' : 'Criar conta com e-mail'}
                 </Text>
@@ -261,8 +324,8 @@ function Welcome() {
           <Pressable onPress={() => nav.go('terms')} accessibilityRole="link">
             <Text
               style={{
-                fontSize: 12,
-                lineHeight: 18,
+                fontSize: content.terms.fontSize,
+                lineHeight: content.terms.lineHeight,
                 color: 'rgba(212,212,216,0.9)',
                 textAlign: 'center',
               }}
@@ -279,19 +342,22 @@ function Welcome() {
             </Text>
           </Pressable>
 
-          <View style={{ alignItems: 'center', gap: 4 }}>
+          <View style={{ alignItems: 'center', gap: content.linksGap }}>
             <Pressable
               onPress={() => {
                 setAuth({ purpose: 'login' });
                 nav.go('login');
               }}
               accessibilityRole="button"
-              style={({ pressed }) => ({ paddingVertical: 6, opacity: pressed ? 0.7 : 1 })}
+              style={({ pressed }) => ({
+                paddingVertical: content.loginLink.paddingVertical,
+                opacity: pressed ? 0.7 : 1,
+              })}
             >
               <Text
                 style={{
-                  fontSize: 13.5,
-                  lineHeight: 18,
+                  fontSize: content.loginLink.fontSize,
+                  lineHeight: content.loginLink.lineHeight,
                   fontWeight: '700',
                   color: authPhoto.ink,
                   textDecorationLine: 'underline',
@@ -304,9 +370,18 @@ function Welcome() {
             <Pressable
               onPress={() => nav.go('login')}
               accessibilityRole="button"
-              style={({ pressed }) => ({ paddingVertical: 4, opacity: pressed ? 0.7 : 1 })}
+              style={({ pressed }) => ({
+                paddingVertical: content.passkeyLink.paddingVertical,
+                opacity: pressed ? 0.7 : 1,
+              })}
             >
-              <Text style={{ fontSize: 12, lineHeight: 16, color: 'rgba(212,212,216,0.85)' }}>
+              <Text
+                style={{
+                  fontSize: content.passkeyLink.fontSize,
+                  lineHeight: content.passkeyLink.lineHeight,
+                  color: 'rgba(212,212,216,0.85)',
+                }}
+              >
                 Entrar com passkey
               </Text>
             </Pressable>
