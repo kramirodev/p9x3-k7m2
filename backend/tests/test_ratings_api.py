@@ -210,6 +210,7 @@ def test_ranking_paginates(
     api = api_client(client, db_session)
     _, token = make_user_with_token(db_session)
     _, sport_format = make_format(db_session)
+    season = _active_season(db_session)
     for index in range(3):
         user_id = make_user(db_session)
         add_account(
@@ -218,6 +219,19 @@ def test_ranking_paginates(
             sport_format.id,
             rating=1600 + index * 10,
             display_name=f"Jogador {index}",
+        )
+        # Q-86: o ranking global só lista estados de OP colocados na temporada.
+        db_session.add(
+            PlayerSeasonOp(
+                user_id=user_id,
+                format_id=sport_format.id,
+                season_id=season.id,
+                elo="INICIADO",
+                subdivision=4,
+                op=index,
+                placement_matches=5,
+                placed_at=datetime(2026, 11, 6, tzinfo=UTC),
+            )
         )
     db_session.commit()
 

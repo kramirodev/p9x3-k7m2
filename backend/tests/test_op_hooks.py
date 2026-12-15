@@ -256,20 +256,17 @@ def test_ranking_reads_ladder_and_legend_by_op(client, db_session: Session) -> N
 
     assert response.status_code == 200
     body = response.json()
-    assert body["total"] == 2
-    first, second = body["entries"]
+    # Q-86: o ranking global lista apenas estados de OP colocados; a conta sem
+    # estado colocado (legado) não entra, e nada de MMR/RD é exposto.
+    assert body["total"] == 1
+    first = body["entries"][0]
     assert first["user_id"] == str(legend_user)
     assert first["op"] == 150
     assert first["elo"] == "LENDA"
     assert first["subdivision"] is None
     assert first["in_legend"] is True
     assert first["division"] == "LENDA"
-    assert second["user_id"] == str(legacy_user)
-    assert second["op"] == 0
-    assert second["elo"] is None
-    assert second["in_legend"] is False
-    # Campo legado preservado e nenhum MMR/RD exposto.
-    assert second["division"] == "LENDA"
+    assert legacy_user not in {entry["user_id"] for entry in body["entries"]}
     assert "rating" not in first
     assert "mmr" not in first
     assert "rating_deviation" not in first

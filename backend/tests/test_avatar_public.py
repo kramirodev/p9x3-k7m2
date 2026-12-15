@@ -16,6 +16,7 @@ from app.modules.avatar.models import UserAvatar
 from app.modules.avatar.public import avatar_url_for, avatar_urls_for
 from app.modules.avatar.storage import get_avatar_storage
 from app.modules.clans.models import Clan, ClanMember
+from app.modules.op.models import PlayerSeasonOp
 from app.modules.ratings.models import ALGORITHM_VERSION, RatingAccount, SeasonPlacement
 from app.modules.season.models import Season
 from app.modules.social.models import Friendship
@@ -169,6 +170,18 @@ def test_ranking_entries_mix_avatar_and_null(public_api: PublicApi) -> None:
             )
         )
         api.session.add(SeasonPlacement(user_id=user_id, season_id=season.id, matches_played=10))
+        api.session.add(
+            PlayerSeasonOp(
+                user_id=user_id,
+                format_id=sport_format.id,
+                season_id=season.id,
+                elo="INICIADO",
+                subdivision=4,
+                op=0,
+                placement_matches=5,
+                placed_at=datetime(2026, 12, 1, tzinfo=UTC),
+            )
+        )
     api.session.commit()
     token = make_token(api.session, without)
 
