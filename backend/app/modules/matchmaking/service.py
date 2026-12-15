@@ -639,6 +639,41 @@ class MatchmakingService:
         )
         return self._cancel_entries(entries, now, reason=reason)
 
+    def cancel_waiting_for_formats(
+        self,
+        format_ids: Sequence[uuid.UUID],
+        *,
+        reason: str = "format_deactivated",
+        now: datetime | None = None,
+    ) -> int:
+        """Encerra as buscas abertas dos formatos desativados no catálogo.
+
+        Regra do dono (2026-12, Q-94): desativar esporte ou formato encerra
+        apenas as buscas abertas (``waiting``) daqueles formatos. Entradas já
+        ``matched`` e lobbies/partidas formados ficam intactos — o ciclo de vida
+        deles não é a fila. Reaproveita :meth:`_cancel_entries`, então o
+        ``WHERE status = 'waiting'`` protege contra pareamento concorrente e o
+        evento ``queue_cancelled`` sai uma única vez por linha efetivamente
+        fechada.
+
+        Idempotente: repetir a desativação não encontra ``waiting`` e devolve
+        ``0`` sem novo evento. Retorna quantas buscas foram encerradas.
+        """
+
+        unique = list(dict.fromkeys(format_ids))
+        if not unique:
+            return 0
+        current = ensure_utc(now or utcnow())
+        entries = list(
+            self._session.scalars(
+                select(QueueEntry).where(
+                    QueueEntry.format_id.in_(unique),
+                    QueueEntry.status == "waiting",
+                )
+            )
+        )
+        return self._cancel_entries(entries, current, reason=reason)
+
     # Worker -------------------------------------------------------------
 
     def run_once(self, now: datetime | None = None) -> RunResult:

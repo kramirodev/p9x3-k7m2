@@ -60,7 +60,7 @@ EVENT_NAMES = frozenset(
     }
 )
 
-CLOSE_REASONS = frozenset({"user_leave", "replaced", "expired"})
+CLOSE_REASONS = frozenset({"user_leave", "replaced", "expired", "format_deactivated"})
 
 # Chaves que nunca podem ir para o provedor de analytics. A lista é aplicada
 # recursivamente (dict/list) no momento da escrita, não só nos testes.
