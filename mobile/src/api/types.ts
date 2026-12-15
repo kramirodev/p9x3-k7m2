@@ -351,9 +351,9 @@ export type RankingEntry = {
   position: number;
   user_id: string;
   display_name: string | null;
+  avatar_url: string | null;
   division: string;
   matches_played: number;
-  avatar_url?: string | null;
   /** `progress` 0..1 dentro da divisão, quando o backend expõe. */
   progress?: number | null;
   /**
@@ -366,16 +366,46 @@ export type RankingEntry = {
   /** 1 = I, 2 = II, 3 = III, 4 = IV; nulo em Lenda e na leitura legada. */
   subdivision: number | null;
   in_legend: boolean;
+  /** Formato e esporte do elo desta linha (o elo é sempre de um formato). */
+  format_id: string;
+  sport_slug: string;
+  sport_name: string;
+  format_name: string;
+  /** 0..1; desempata OP igual no ranking global. */
+  winrate: number;
 };
 
+export type RankingFiltersEcho = {
+  elo: string[];
+  sport: string[];
+  format_ids: string[];
+  position_min: number | null;
+  position_max: number | null;
+};
+
+export type RankingScope = {
+  global_ranking: boolean;
+  season_id: string | null;
+  season_code: string | null;
+  legacy_fallback: boolean;
+};
+
+/**
+ * `GET /rankings` (ranking global por elo/OP). `format_id` só vem preenchido
+ * quando a query trouxe exatamente um formato; `me` é a entrada do usuário
+ * autenticado no conjunto filtrado (ignora posição/offset/limit), ou `null`.
+ */
 export type Ranking = {
-  format_id: string;
+  format_id: string | null;
   algorithm_version: string;
   placement_matches: number;
   total: number;
   limit: number;
   offset: number;
   entries: RankingEntry[];
+  me: RankingEntry | null;
+  filters: RankingFiltersEcho;
+  scope: RankingScope;
 };
 
 export type SeasonView = { code: string; starts_at: string; ends_at: string };
