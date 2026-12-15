@@ -41,6 +41,7 @@ import {
   queueContinuity,
   queueFailureMessage,
   queuePrerequisites,
+  selectionAfterCatalogRefresh,
   selectionCount,
   selectionError,
   selectionFromEntries,
@@ -428,10 +429,10 @@ export function QueueScreen() {
     }
   }, [loadCatalog]);
 
+  // Ao abrir a fila, o próprio cache decide se há rede: dentro do TTL de 5 min
+  // é um hit local; vencido, devolve o snapshot e revalida em segundo plano.
+  // Roda uma vez por montagem (loadCatalog é estável), sem loop nem polling.
   useEffect(() => {
-    if (catalog.length > 0) {
-      return;
-    }
     let active = true;
     loadCatalog()
       .catch((cause) => {
@@ -447,7 +448,7 @@ export function QueueScreen() {
     return () => {
       active = false;
     };
-  }, [catalog.length, loadCatalog]);
+  }, [loadCatalog]);
 
   const reloadQueue = useCallback(async () => {
     setSyncing(true);
@@ -806,18 +807,38 @@ export function QueueScreen() {
       if (__DEV__) {
         console.warn('PUT /matchmaking/queue falhou', result.code);
       }
+      if (result.code === 'invalid_format') {
+        // Catálogo velho: relê /sports aguardando a rede antes de devolver a
+        // seleção ao usuário; nunca confirmamos de novo com o snapshot antigo.
+        let refreshed = catalog;
+        try {
+          refreshed = await loadCatalog({ force: true, awaitRefresh: true });
+        } catch (cause) {
+          if (__DEV__) {
+            console.warn('GET /sports após invalid_format falhou', describeApiError(cause));
+          }
+        }
+        setSelection((current) => selectionAfterCatalogRefresh(current, refreshed));
+        setWizardStep(1);
+        const message = queueFailureMessage(result.code);
+        setFailure({ code: result.code, message });
+        AccessibilityInfo.announceForAccessibility(message);
+        return;
+      }
       setFailure({ code: result.code, message: queueFailureMessage(result.code) });
     } finally {
       busyRef.current = false;
       setBusy(false);
     }
   }, [
+    catalog,
     catalogFormatIds,
     clearQueueNotice,
     casualLevel,
     courtFor,
     defaultLevelFor,
     hasConfirmed,
+    loadCatalog,
     nav,
     prerequisites,
     profile,
@@ -1038,6 +1059,11 @@ export function QueueScreen() {
             Tentar de novo
           </TextBtn>
         </View>
+      ) : null}
+      {failure?.code === 'invalid_format' && wizardStep !== 4 ? (
+        <Notice tone="orange" icon="alert">
+          {failure.message}
+        </Notice>
       ) : null}
 
       <Appear style={{ gap: 14 }}>

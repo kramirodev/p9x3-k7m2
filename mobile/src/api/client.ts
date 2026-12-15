@@ -699,6 +699,14 @@ export const api = {
         token,
       });
     },
+    /** Esporte principal exibido no card e no rating padrão. */
+    setMainFormat(token: string, formatId: string) {
+      return call<Profile>('/me/profile/main-format', {
+        method: 'PUT',
+        body: { format_id: formatId },
+        token,
+      });
+    },
     /** Card do perfil público; `null` volta ao card padrão. */
     updateTheme(token: string, themeId: string | null) {
       return call<{ theme_id: string | null }>('/me/theme', {

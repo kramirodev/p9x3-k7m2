@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { createStackEntry, parentChain, sameParams, shouldPush } from './navigationStack.ts';
+import {
+  createStackEntry,
+  parentChain,
+  resetTabStack,
+  sameParams,
+  shouldPush,
+} from './navigationStack.ts';
 
 test('cada entrada da pilha recebe uid próprio, mesmo com id/params iguais', () => {
   const first = createStackEntry('queue-search');
@@ -39,6 +45,43 @@ test('rota global empilha a origem, da raiz até a tela', () => {
   assert.deepEqual(parentChain('season-track', parentOf), ['home', 'season']);
   assert.deepEqual(parentChain('season', parentOf), ['home']);
   assert.deepEqual(parentChain('home', parentOf), []);
+});
+
+test('selecionar outra aba reseta a aba destino para a raiz sem tocar nas demais', () => {
+  const stacks = {
+    jogar: [createStackEntry('home')],
+    perfil: [
+      createStackEntry('profile-me'),
+      createStackEntry('profile-public'),
+      createStackEntry('insignias'),
+    ],
+    social: [createStackEntry('friends'), createStackEntry('friend-chat')],
+  };
+  const next = resetTabStack(stacks, 'perfil', 'profile-me');
+  assert.deepEqual(
+    next.perfil.map((entry) => entry.id),
+    ['profile-me'],
+  );
+  assert.equal(next.jogar, stacks.jogar);
+  assert.equal(next.social, stacks.social);
+  assert.deepEqual(
+    stacks.perfil.map((entry) => entry.id),
+    ['profile-me', 'profile-public', 'insignias'],
+  );
+});
+
+test('selecionar a aba atual também reseta a pilha para a raiz', () => {
+  const stacks = {
+    jogar: [createStackEntry('home'), createStackEntry('season')],
+    perfil: [createStackEntry('profile-me'), createStackEntry('insignias')],
+  };
+  const next = resetTabStack(stacks, 'jogar', 'home');
+  assert.deepEqual(
+    next.jogar.map((entry) => entry.id),
+    ['home'],
+  );
+  assert.deepEqual(next.jogar[0].params, {});
+  assert.equal(next.perfil, stacks.perfil);
 });
 
 test('cadeia de parent ignora ciclo e pai fora do registro', () => {
