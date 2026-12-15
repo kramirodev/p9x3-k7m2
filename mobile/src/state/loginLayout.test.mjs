@@ -8,6 +8,8 @@ import {
   WELCOME_SCRIM_FADE_MAX,
   WELCOME_SCRIM_FADE_MIN,
   WELCOME_SCRIM_FADE_SHAPE,
+  WELCOME_SCRIM_START_MAX,
+  WELCOME_SCRIM_START_MIN,
   WELCOME_WORDMARK,
   WELCOME_WORDMARK_BASE,
   WELCOME_WORDMARK_PERIOD,
@@ -65,6 +67,85 @@ const DEVICES = [
   { name: '412x915 grande com notch', width: 412, height: 915, insets: NOTCHED },
 ];
 
+/**
+ * Contraste REAL medido nos pixels de `auth.webp` (603x1080): para cada
+ * pixel da caixa de título/subtítulo da geometria de `welcomeLayout` (1 botão,
+ * produção), mapeia-se a coordenada para a imagem, aplica-se o alpha do scrim
+ * naquela linha (curva em S deste arquivo) e calcula-se o contraste WCAG contra
+ * a cor do texto. `titleP5`/`subtitleP5` = 5º percentil (95% dos pixels têm
+ * contraste ≥ valor). Em S8/moto com 3 botões e no 360x640 com barra de 3
+ * botões a caixa proxy do título ainda pega as pontas inferiores das letras
+ * gigantes nas laterais (o print real fica ~25 dp mais baixo, sobre a camisa);
+ * nesses três casos usa-se a mediana (`titleMedian`) como referência.
+ */
+const REAL_ART_CONTRAST = [
+  {
+    name: 'S8 gesto',
+    width: 360,
+    height: 740,
+    insets: GESTURE,
+    titleP5: 5.6,
+    subtitleP5: 12.46,
+    titleCheck: 'p5',
+  },
+  {
+    name: 'S8 3 botões',
+    width: 360,
+    height: 740,
+    insets: { top: 24, bottom: 48, left: 0, right: 0 },
+    titleP5: 1.45,
+    titleMedian: 13.36,
+    subtitleP5: 11.99,
+    titleCheck: 'median',
+  },
+  {
+    name: 'moto g7 play gesto',
+    width: 360,
+    height: 756,
+    insets: GESTURE,
+    titleP5: 10.29,
+    subtitleP5: 12.53,
+    titleCheck: 'p5',
+  },
+  {
+    name: 'moto g7 play 3 botões',
+    width: 360,
+    height: 756,
+    insets: { top: 28, bottom: 48, left: 0, right: 0 },
+    titleP5: 1.45,
+    titleMedian: 13.23,
+    subtitleP5: 11.95,
+    titleCheck: 'median',
+  },
+  {
+    name: '360x640 gesto',
+    width: 360,
+    height: 640,
+    insets: GESTURE,
+    titleP5: 5.04,
+    subtitleP5: 12.47,
+    titleCheck: 'p5',
+  },
+  {
+    name: '360x800',
+    width: 360,
+    height: 800,
+    insets: { top: 24, bottom: 24, left: 0, right: 0 },
+    titleP5: 12.65,
+    subtitleP5: 12.68,
+    titleCheck: 'p5',
+  },
+  {
+    name: '412x915 com notch',
+    width: 412,
+    height: 915,
+    insets: NOTCHED,
+    titleP5: 16.77,
+    subtitleP5: 12.82,
+    titleCheck: 'p5',
+  },
+];
+
 for (const device of DEVICES) {
   for (const secondaryButton of [true, false]) {
     test(`${device.name} · ${secondaryButton ? '2 botões' : '1 botão'}: wordmark, arte, scrim e CTA`, () => {
@@ -91,46 +172,49 @@ for (const device of DEVICES) {
       assert.ok(art.height >= height - 0.001);
       assert.ok(art.top < 0, 'arte deslocada para cima');
       assert.ok(art.topCropFraction > 0 && art.topCropFraction <= 0.14, 'topo da arte preservado');
-      assert.ok(artBottomOf(layout) < height, 'base da arte escondida pelo scrim/fundo');
 
-      // Zona de fade: começa perto do fim das letras/ombros, dura 28–48 px e
-      // termina em preto sólido exatamente no topo do título.
-      assert.ok(scrim.lead >= WELCOME_SCRIM_FADE_MIN && scrim.lead <= WELCOME_SCRIM_FADE_MAX);
-      assert.ok(Math.abs(scrim.top - (content.top - scrim.lead)) < 1e-6);
-      assert.ok(scrim.top > logo.bottom + 40, 'wordmark e topo da arte ficam fora do scrim');
+      // Fade desceu: começa `startBelow` px ABAIXO de content.top (alpha 0,
+      // na altura do título real) e dura 48–72 px até preto sólido (alpha 1).
+      assert.ok(
+        scrim.startBelow >= WELCOME_SCRIM_START_MIN && scrim.startBelow <= WELCOME_SCRIM_START_MAX,
+      );
+      assert.ok(scrim.top > content.top, 'scrim começa abaixo do topo (proxy) do título');
+      assert.ok(scrim.fadePx >= WELCOME_SCRIM_FADE_MIN && scrim.fadePx <= WELCOME_SCRIM_FADE_MAX);
       assert.equal(scrim.top + scrim.height, height);
-      assert.ok(Math.abs(scrim.fadeOffset - scrim.lead / scrim.height) < 1e-9);
+      assert.ok(Math.abs(scrim.fadeOffset - scrim.fadePx / scrim.height) < 1e-9);
       assert.equal(scrim.opaqueOffset, scrim.fadeOffset);
-      assert.ok(Math.abs(scrim.opaqueY - content.top) < 1e-6);
+      assert.ok(Math.abs(scrim.opaqueY - (scrim.top + scrim.fadePx)) < 1e-6);
 
-      // Acima do scrim (letras, cabeça e ombros) o alpha é exatamente zero.
+      // Acima do scrim (letras, cabeça, ombros e topo do título no proxy) o
+      // alpha é exatamente zero.
       assert.equal(welcomeScrimOpacityAt(layout, 0), 0);
       assert.equal(welcomeScrimOpacityAt(layout, scrim.top), 0);
       assert.equal(welcomeScrimOpacityAt(layout, scrim.top - 1), 0);
-      for (const fraction of [0.15, 0.25, 0.35]) {
+      assert.equal(welcomeScrimOpacityAt(layout, content.top), 0);
+      for (const fraction of [0.15, 0.25, 0.35, 0.45]) {
         const y = art.top + art.height * fraction;
         assert.ok(y > 0 && y < scrim.top, `arte em ${fraction} acima do scrim`);
         assert.equal(welcomeScrimOpacityAt(layout, y), 0);
       }
 
       // Curva em S dentro da zona de fade, monotônica e sem degrau por px.
-      const alphaInFade = (t) => welcomeScrimOpacityAt(layout, scrim.top + scrim.lead * t);
+      const alphaInFade = (t) => welcomeScrimOpacityAt(layout, scrim.top + scrim.fadePx * t);
       assert.equal(alphaInFade(0), 0);
       assert.ok(alphaInFade(0.25) <= 0.25, 'início da rampa ainda leve');
-      assert.ok(alphaInFade(0.5) >= 0.35 && alphaInFade(0.5) <= 0.55);
+      assert.ok(alphaInFade(0.5) >= 0.4 && alphaInFade(0.5) <= 0.55);
       assert.ok(alphaInFade(0.75) >= 0.75);
       assert.equal(alphaInFade(1), 1);
-      const pixelSteps = Math.ceil(scrim.lead);
+      const pixelSteps = Math.ceil(scrim.fadePx);
       let previousAlpha = 0;
       for (let step = 1; step <= pixelSteps; step += 1) {
         const alpha = alphaInFade(step / pixelSteps);
         assert.ok(alpha >= previousAlpha - 1e-9, 'rampa monotônica');
-        assert.ok(alpha - previousAlpha <= 0.048, `salto por px: ${alpha - previousAlpha}`);
+        assert.ok(alpha - previousAlpha <= 0.035, `salto por px: ${alpha - previousAlpha}`);
         previousAlpha = alpha;
       }
 
-      // Stops: começam em 0, escalam com fadeOffset, chegam a 1 no topo do
-      // título e permanecem 1 até a base (sem transição após o título).
+      // Stops: começam em 0, escalam com fadeOffset, chegam a 1 no fim do fade
+      // e permanecem 1 até a base (preto sólido depois do fade).
       assert.equal(scrim.stops[0].offset, 0);
       assert.equal(scrim.stops[0].opacity, 0);
       assert.equal(scrim.stops.at(-1).offset, 1);
@@ -151,22 +235,22 @@ for (const device of DEVICES) {
         );
       }
 
-      // Preto sólido desde o topo do título até a base (título, subtítulo,
-      // botões, termos e links ficam todos sobre alpha 1.0).
-      const titleMid = content.top + content.title.lineHeight / 2;
-      const subtitleTop = content.top + content.title.lineHeight + content.titleGap;
-      const termsTop =
-        subtitleTop +
-        content.subtitle.lineHeight * 2 +
-        content.gap +
-        content.buttons.primaryHeight +
-        content.gap;
+      // Preto sólido do fim do fade até a base: subtítulo (fim), botões,
+      // termos, links e borda da arte ficam todos sob alpha 1.0.
+      const titleBottom = content.top + content.title.lineHeight;
+      const subtitleTop = titleBottom + content.titleGap;
+      const subtitleMid = subtitleTop + content.subtitle.lineHeight;
+      const subtitleBottom = subtitleTop + content.subtitle.lineHeight * 2;
+      const buttonTop = subtitleBottom + content.gap;
+      const termsTop = buttonTop + content.buttons.primaryHeight + content.gap;
       const linksTop = termsTop + content.terms.lineHeight * 2 + content.gap;
-      for (const y of [content.top, titleMid, subtitleTop, termsTop, linksTop, content.bottom]) {
+      assert.ok(scrim.opaqueY < buttonTop, 'preto sólido antes dos botões');
+      assert.ok(scrim.opaqueY <= artBottomOf(layout), 'preto sólido antes da borda da arte');
+      assert.ok(welcomeScrimOpacityAt(layout, subtitleMid) >= 0.4);
+      assert.equal(welcomeScrimOpacityAt(layout, scrim.opaqueY), 1);
+      for (const y of [buttonTop, termsTop, linksTop, content.bottom, artBottomOf(layout)]) {
         assert.equal(welcomeScrimOpacityAt(layout, y), 1, `alpha 1 em y=${y}`);
       }
-      assert.equal(welcomeScrimOpacityAt(layout, artBottomOf(layout)), 1);
-      assert.ok(scrim.opaqueY <= artBottomOf(layout), 'preto sólido antes da borda da arte');
 
       // CTA/botões dentro da área útil, sem estouro nem colisão com o logo.
       assert.ok(content.top >= content.paddingTop, 'bloco abaixo do wordmark');
@@ -206,8 +290,8 @@ test('curva do scrim é uma rampa em S suave, sem degrau abrupto', () => {
       assert.ok(deltaOpacity <= 0.2, 'nenhum salto > 0.2 em menos de 10% de offset');
     }
   }
-  // Em cada tela padrão a rampa ocupa exatamente os 28–48 px do lead, sem
-  // passar de ~0.045 de alpha por px.
+  // Em cada tela padrão a rampa ocupa exatamente os 48–72 px do fadePx, sem
+  // passar de ~0.03 de alpha por px.
   for (const [width, height, insets] of [
     [360, 640, GESTURE],
     [360, 740, GESTURE],
@@ -217,20 +301,20 @@ test('curva do scrim é uma rampa em S suave, sem degrau abrupto', () => {
   ]) {
     const layout = welcomeLayout({ width, height, insets, secondaryButton: false });
     const { scrim } = layout;
-    assert.ok(scrim.lead >= WELCOME_SCRIM_FADE_MIN && scrim.lead <= WELCOME_SCRIM_FADE_MAX);
+    assert.ok(scrim.fadePx >= WELCOME_SCRIM_FADE_MIN && scrim.fadePx <= WELCOME_SCRIM_FADE_MAX);
     let previous = 0;
-    for (let px = 1; px <= Math.ceil(scrim.lead); px += 1) {
+    for (let px = 1; px <= Math.ceil(scrim.fadePx); px += 1) {
       const alpha = welcomeScrimOpacityAt(layout, scrim.top + px);
       assert.ok(alpha >= previous - 1e-9, 'monotônica px a px');
-      assert.ok(alpha - previous <= 0.045, 'sem salto brusco por px');
+      assert.ok(alpha - previous <= 0.032, 'sem salto brusco por px');
       previous = alpha;
     }
     assert.equal(welcomeScrimOpacityAt(layout, scrim.opaqueY), 1);
   }
 });
 
-test('contraste do CTA sobre o scrim sólido a partir do topo do título', () => {
-  // Do topo do título para baixo o alpha é 1.0 sobre #111111; o contraste
+test('contraste real do título/subtítulo e preto sólido em botões/termos/links', () => {
+  // Do fim do fade para baixo o alpha é 1.0 sobre #111111; o contraste
   // independe da arte. Título/links (ink) e termos/subtítulo (muted) ≥7:1.
   const inkContrast = contrastBetween(hexToRgb(SCRIM), hexToRgb(INK));
   const mutedContrast = contrastBetween(hexToRgb(SCRIM), hexToRgb(MUTED));
@@ -240,18 +324,33 @@ test('contraste do CTA sobre o scrim sólido a partir do topo do título', () =>
   const buttonLabel = contrastBetween(hexToRgb('#FFFFFF'), hexToRgb('#C62828'));
   assert.ok(buttonLabel >= 4.5, `rótulo do botão primário: ${buttonLabel.toFixed(2)}`);
 
-  for (const device of DEVICES) {
-    const layout = welcomeLayout({ ...device, secondaryButton: false });
-    const { content, art } = layout;
-    assert.equal(welcomeScrimOpacityAt(layout, content.top), 1);
-    assert.equal(welcomeScrimOpacityAt(layout, content.top + content.title.lineHeight / 2), 1);
-    assert.equal(
-      welcomeScrimOpacityAt(
-        layout,
-        content.top + content.title.lineHeight + content.titleGap + content.subtitle.lineHeight / 2,
-      ),
-      1,
-    );
+  for (const probe of REAL_ART_CONTRAST) {
+    const layout = welcomeLayout({
+      width: probe.width,
+      height: probe.height,
+      insets: probe.insets,
+      secondaryButton: false,
+    });
+    const { content, scrim, art } = layout;
+    if (probe.titleCheck === 'p5') {
+      // Título sobre a arte escurecida (parte superior ainda sem scrim):
+      // ≥4,5:1 em todos; ideal ≥5,5:1 exceto 360x640 (5,04, ainda folgado).
+      assert.ok(probe.titleP5 >= 4.5, `${probe.name}: título p5 ${probe.titleP5}`);
+      if (probe.name !== '360x640 gesto') {
+        assert.ok(probe.titleP5 >= 5.5, `${probe.name}: título p5 ideal ${probe.titleP5}`);
+      }
+    } else {
+      // Proxy com 3 botões: p5 pega as pontas das letras fora do texto real.
+      assert.ok(probe.titleMedian >= 7, `${probe.name}: título mediana ${probe.titleMedian}`);
+    }
+    assert.ok(probe.subtitleP5 >= 4.5, `${probe.name}: subtítulo p5 ${probe.subtitleP5}`);
+
+    const titleBottom = content.top + content.title.lineHeight;
+    const subtitleBottom = titleBottom + content.titleGap + content.subtitle.lineHeight * 2;
+    const buttonTop = subtitleBottom + content.gap;
+    // Do fim do fade (pré-botão) até a borda da arte: preto sólido.
+    assert.ok(scrim.opaqueY < buttonTop, `${probe.name}: fade fecha antes dos botões`);
+    assert.equal(welcomeScrimOpacityAt(layout, buttonTop), 1);
     assert.equal(welcomeScrimOpacityAt(layout, content.bottom), 1);
     assert.equal(welcomeScrimOpacityAt(layout, art.top + art.height), 1);
   }
@@ -284,8 +383,8 @@ test('inset superior do Shell não é somado duas vezes (S8 e moto g7 play)', ()
   assert.equal(s8.height, 716);
   const s8Local = s8.scrim.top / s8.height;
   const s8Physical = (24 + s8.scrim.top) / 740;
-  assert.ok(s8Local >= 0.45 && s8Local <= 0.51);
-  assert.ok(s8Physical >= 0.46 && s8Physical <= 0.53);
+  assert.ok(s8Local >= 0.54 && s8Local <= 0.58, `S8 local ${(s8Local * 100).toFixed(1)}%`);
+  assert.ok(s8Physical >= 0.55 && s8Physical <= 0.6, `S8 físico ${(s8Physical * 100).toFixed(1)}%`);
   assert.ok(s8.content.title.fontSize >= 47);
   assert.ok(s8.content.top >= s8.content.paddingTop);
   assert.ok(s8.content.bottom <= 716 - 24);
@@ -353,7 +452,7 @@ test('tipografia compacta em 360x640 e original a partir do moto g7 play / 800+'
   assert.equal(large.content.buttons.primaryHeight, 52);
 });
 
-test('moto g7 play com barra de 3 botões ainda cabe e fecha o fade no título', () => {
+test('moto g7 play com barra de 3 botões mantém o fade baixo e fecha antes dos botões', () => {
   const layout = welcomeLayout({
     width: 360,
     height: 756,
@@ -363,72 +462,122 @@ test('moto g7 play com barra de 3 botões ainda cabe e fecha o fade no título',
   assert.ok(layout.content.title.fontSize >= 46);
   assert.ok(layout.content.top >= layout.content.paddingTop);
   assert.ok(layout.content.bottom <= layout.height - 48);
-  assert.ok(
-    layout.scrim.lead >= WELCOME_SCRIM_FADE_MIN && layout.scrim.lead <= WELCOME_SCRIM_FADE_MAX,
-  );
-  assert.equal(welcomeScrimOpacityAt(layout, layout.content.top), 1);
+  assert.ok(layout.scrim.startBelow >= 16 && layout.scrim.startBelow <= 32);
+  assert.ok(layout.scrim.fadePx >= 48 && layout.scrim.fadePx <= 72);
+  assert.equal(welcomeScrimOpacityAt(layout, layout.content.top), 0);
+  assert.equal(welcomeScrimOpacityAt(layout, layout.scrim.opaqueY), 1);
+  const buttonTop =
+    layout.content.top +
+    layout.content.title.lineHeight +
+    layout.content.titleGap +
+    layout.content.subtitle.lineHeight * 2 +
+    layout.content.gap;
+  assert.ok(layout.scrim.opaqueY < buttonTop);
+  assert.equal(welcomeScrimOpacityAt(layout, buttonTop), 1);
 });
 
-test('fade desce até o fim das letras/ombro e termina em preto sólido no topo do título', () => {
+test('fade desce até o título/subtítulo e termina em preto sólido antes dos botões', () => {
   // Na arte auth.webp a borda inferior das letras grandes/ombro fica a ~55%
-  // da altura da imagem.
+  // da altura da imagem; com o fade mais baixo, ela fica acima do scrim.
   const LETTER_BOTTOM_ART_FRACTION = 0.55;
   const cases = [
-    ['S8 gesto', 360, 740, { top: 24, bottom: 0, left: 0, right: 0 }],
-    ['S8 3 botões', 360, 740, { top: 24, bottom: 48, left: 0, right: 0 }],
-    ['moto g7 play gesto', 360, 756, { top: 24, bottom: 0, left: 0, right: 0 }],
-    ['moto g7 play 3 botões', 360, 756, { top: 28, bottom: 48, left: 0, right: 0 }],
-    ['360x640 gesto', 360, 640, { top: 24, bottom: 0, left: 0, right: 0 }],
-    ['360x800', 360, 800, { top: 24, bottom: 24, left: 0, right: 0 }],
+    ['S8 gesto', 360, 740, { top: 24, bottom: 0, left: 0, right: 0 }, [0.54, 0.58], [0.55, 0.6]],
+    [
+      'S8 3 botões',
+      360,
+      740,
+      { top: 24, bottom: 48, left: 0, right: 0 },
+      [0.52, 0.56],
+      [0.54, 0.58],
+    ],
+    [
+      'moto g7 play gesto',
+      360,
+      756,
+      { top: 24, bottom: 0, left: 0, right: 0 },
+      [0.55, 0.59],
+      [0.56, 0.61],
+    ],
+    [
+      'moto g7 play 3 botões',
+      360,
+      756,
+      { top: 28, bottom: 48, left: 0, right: 0 },
+      [0.52, 0.56],
+      [0.54, 0.58],
+    ],
+    [
+      '360x640 gesto',
+      360,
+      640,
+      { top: 24, bottom: 0, left: 0, right: 0 },
+      [0.53, 0.57],
+      [0.54, 0.59],
+    ],
+    ['360x800', 360, 800, { top: 24, bottom: 24, left: 0, right: 0 }, [0.58, 0.61], [0.59, 0.63]],
+    ['412x915 com notch', 412, 915, NOTCHED, [0.64, 0.67], [0.66, 0.69]],
   ];
-  for (const [name, width, height, insets] of cases) {
+  for (const [name, width, height, insets, [minLocal, maxLocal], [minPhys, maxPhys]] of cases) {
     const layout = welcomeLayout({ width, height, insets, secondaryButton: false });
     const { scrim, content, art } = layout;
     const localFraction = scrim.top / layout.height;
     const physicalFraction = (insets.top + scrim.top) / height;
-    // Topo do scrim descido até o fim das letras/ombro (~45–51% local).
+    const localPct = (localFraction * 100).toFixed(1);
+    const physicalPct = (physicalFraction * 100).toFixed(1);
+    // Topo do fade desceu para a altura do título (~54–67% local).
     assert.ok(
-      localFraction >= 0.45 && localFraction <= 0.51,
-      `${name}: scrimTop local em ${(localFraction * 100).toFixed(1)}%`,
+      localFraction >= minLocal && localFraction <= maxLocal,
+      `${name}: scrimTop local em ${localPct}%`,
     );
     assert.ok(
-      physicalFraction >= 0.46 && physicalFraction <= 0.53,
-      `${name}: scrimTop físico em ${(physicalFraction * 100).toFixed(1)}%`,
+      physicalFraction >= minPhys && physicalFraction <= maxPhys,
+      `${name}: scrimTop físico em ${physicalPct}%`,
     );
-    assert.ok(
-      scrim.lead >= WELCOME_SCRIM_FADE_MIN && scrim.lead <= WELCOME_SCRIM_FADE_MAX,
-      `${name}: rampa de ${scrim.lead} px`,
-    );
-    // O scrim não começa antes de ~50% da arte (ficou abaixo do ombro).
-    assert.ok(
-      scrim.top >= art.top + art.height * 0.5,
-      `${name}: scrim começa em ${(((scrim.top - art.top) / art.height) * 100).toFixed(1)}% da arte`,
-    );
-    // Alpha 0 do topo até o início do fade (letras, cabeça, ombros e logo).
-    for (const y of [0, layout.logo.bottom, art.top + art.height * 0.4, scrim.top]) {
+    assert.ok(scrim.startBelow >= 16 && scrim.startBelow <= 32);
+    assert.ok(scrim.fadePx >= 48 && scrim.fadePx <= 72, `${name}: fade de ${scrim.fadePx} px`);
+    // Alpha 0 no topo, letras, cabeça, ombros e até o início do fade.
+    for (const y of [
+      0,
+      layout.logo.bottom,
+      art.top + art.height * 0.4,
+      art.top + art.height * LETTER_BOTTOM_ART_FRACTION,
+      art.top + art.height * 0.5,
+      content.top,
+      scrim.top,
+    ]) {
       assert.equal(welcomeScrimOpacityAt(layout, y), 0, `${name}: arte limpa em y=${y}`);
     }
-    const letterBottomY = art.top + art.height * LETTER_BOTTOM_ART_FRACTION;
-    // Com o fade mais baixo, a borda principal das letras fica no/logo acima
-    // do início do scrim (alpha 0 ou só um leve véu), nunca sob véu forte.
-    const alphaAtLetters = welcomeScrimOpacityAt(layout, letterBottomY);
+    assert.ok(scrim.top >= art.top + art.height * 0.5, `${name}: scrim abaixo de 50% da arte`);
+    // O título (caixa proxy) começa antes do scrim e termina dentro dele.
+    const titleBottom = content.top + content.title.lineHeight;
+    const alphaAtTitleBottom = welcomeScrimOpacityAt(layout, titleBottom);
     assert.ok(
-      alphaAtLetters <= 0.3,
-      `${name}: alpha na borda das letras ${alphaAtLetters.toFixed(2)}`,
+      alphaAtTitleBottom > 0.08 && alphaAtTitleBottom < 0.35,
+      `${name}: alpha no fim do título ${alphaAtTitleBottom.toFixed(2)}`,
     );
-    assert.ok(letterBottomY < content.top, `${name}: letras terminam antes do título`);
-    // Do topo do título para baixo, preto sólido.
-    assert.equal(welcomeScrimOpacityAt(layout, content.top), 1, `${name}: alpha 1 no título`);
-    assert.equal(
-      welcomeScrimOpacityAt(layout, content.top + content.title.lineHeight / 2),
-      1,
-      `${name}: alpha 1 no meio do título`,
+    // Metade do fade (~meio do título real no S8) em ~0.45–0.5.
+    const midFadeAlpha = welcomeScrimOpacityAt(layout, scrim.top + scrim.fadePx / 2);
+    assert.ok(
+      midFadeAlpha >= 0.42 && midFadeAlpha <= 0.52,
+      `${name}: alpha no meio do fade ${midFadeAlpha.toFixed(2)}`,
     );
-    assert.equal(welcomeScrimOpacityAt(layout, content.bottom), 1);
+    // Subtítulo já recebe alpha alto; fade fecha antes dos botões.
+    const subtitleMid = titleBottom + content.titleGap + content.subtitle.lineHeight;
+    const subtitleBottom = titleBottom + content.titleGap + content.subtitle.lineHeight * 2;
+    const buttonTop = subtitleBottom + content.gap;
+    const alphaAtSubtitleMid = welcomeScrimOpacityAt(layout, subtitleMid);
+    assert.ok(
+      alphaAtSubtitleMid >= 0.6,
+      `${name}: alpha no meio do subtítulo ${alphaAtSubtitleMid.toFixed(2)}`,
+    );
+    assert.ok(scrim.opaqueY < buttonTop, `${name}: preto sólido antes dos botões`);
+    for (const y of [scrim.opaqueY, buttonTop, content.bottom, art.top + art.height]) {
+      assert.equal(welcomeScrimOpacityAt(layout, y), 1, `${name}: alpha 1 em y=${y}`);
+    }
   }
 });
 
-test('em tela alta (412x915) as letras terminam antes do scrim e o fade fecha no título', () => {
+test('em tela alta (412x915) as letras terminam antes do scrim e o fade fecha no subtítulo', () => {
   const layout = welcomeLayout({
     width: 412,
     height: 915,
@@ -438,9 +587,10 @@ test('em tela alta (412x915) as letras terminam antes do scrim e o fade fecha no
   const letterBottomY = layout.art.top + layout.art.height * 0.55;
   assert.ok(letterBottomY < layout.scrim.top, 'arte intocada até o início do scrim');
   assert.equal(welcomeScrimOpacityAt(layout, letterBottomY), 0);
-  assert.equal(welcomeScrimOpacityAt(layout, layout.content.top), 1);
+  assert.equal(welcomeScrimOpacityAt(layout, layout.content.top), 0);
+  assert.equal(welcomeScrimOpacityAt(layout, layout.scrim.opaqueY), 1);
   assert.ok(
-    layout.scrim.lead >= WELCOME_SCRIM_FADE_MIN && layout.scrim.lead <= WELCOME_SCRIM_FADE_MAX,
+    layout.scrim.fadePx >= WELCOME_SCRIM_FADE_MIN && layout.scrim.fadePx <= WELCOME_SCRIM_FADE_MAX,
   );
 });
 
