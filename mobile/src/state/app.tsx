@@ -153,6 +153,11 @@ export type AuthState = {
 
 /** `force` ignora o TTL: a tela pede atualização mesmo com snapshot fresco. */
 export type RefreshOptions = { force?: boolean };
+/**
+ * Catálogo: `awaitRefresh` força a rede e espera o resultado antes de devolver,
+ * usado no 400 `invalid_format` para não confirmar com catálogo velho.
+ */
+export type CatalogRefreshOptions = RefreshOptions & { awaitRefresh?: boolean };
 
 /**
  * Evento one-shot de progressão. `id` só existe para keys/animações; o dado
@@ -258,7 +263,7 @@ type AppValue = {
   setClan: (clan: Clan | null) => void;
   setMatches: (matches: MatchSummary[]) => void;
   setQueue: (entries: QueueEntry[], matched?: QueueEntry | null) => void;
-  loadCatalog: (options?: RefreshOptions) => Promise<Sport[]>;
+  loadCatalog: (options?: CatalogRefreshOptions) => Promise<Sport[]>;
   loadProfile: (options?: RefreshOptions) => Promise<Profile | null>;
   loadAvatar: (options?: RefreshOptions) => Promise<AvatarMetadata | null>;
   loadWallet: (options?: RefreshOptions) => Promise<Wallet | null>;
@@ -880,7 +885,22 @@ export function AppProvider({ children }: PropsWithChildren) {
   }, []);
 
   const loadCatalog = useCallback(
-    async (options?: RefreshOptions) => {
+    async (options?: CatalogRefreshOptions) => {
+      if (options?.awaitRefresh) {
+        let storedAt = 0;
+        const applyCatalog = cacheApply('catalog', (next: { sports: Sport[] }) =>
+          setCatalog(next.sports),
+        );
+        const data = await cache.refresh('catalog', () => api.profile.catalog(), {
+          ttlMs: CACHE_TTL.catalog,
+          onUpdate: (next, meta) => {
+            storedAt = meta.storedAt;
+            applyCatalog(next);
+          },
+        });
+        noteCacheRead('catalog', { storedAt: storedAt || Date.now(), stale: false });
+        return data.sports;
+      }
       const result = await cache.load('catalog', () => api.profile.catalog(), {
         ttlMs: CACHE_TTL.catalog,
         force: options?.force,
