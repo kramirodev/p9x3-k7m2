@@ -37,7 +37,7 @@ def bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-START = datetime(2026, 12, 15, 18, 0, tzinfo=UTC)
+START = (datetime.now(UTC) + timedelta(days=2)).replace(hour=18, minute=0, second=0, microsecond=0)
 END = START + timedelta(minutes=60)
 
 
