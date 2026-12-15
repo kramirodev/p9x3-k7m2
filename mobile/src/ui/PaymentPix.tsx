@@ -3,9 +3,11 @@ import * as Clipboard from 'expo-clipboard';
 import { Image, Linking, View } from 'react-native';
 
 import type { BookingPayment, PurchasePayment } from '../api/types';
-import { useNav } from '../state/context';
+import { useNav, useTheme } from '../state/context';
 import { cents } from './datetime';
-import { Badge, Btn, Card, Notice, Row, TimerCard, Txt } from './kit';
+import { Icon } from './icons';
+import { Badge, Btn, Card, InlineNotice, Row, Txt } from './kit';
+import { Text } from './text';
 
 export function paymentState(
   ...statuses: (string | null | undefined)[]
@@ -76,6 +78,7 @@ export function PaymentPix({
   expiresAt?: string | null;
 }) {
   const nav = useNav();
+  const { palette } = useTheme();
   const countdown = usePaymentCountdown(expiresAt ?? payment?.expires_at ?? null);
   const state = paymentState(purchaseStatus, payment?.provider_status);
   const qrCode = copyPaste ?? payment?.qr_code ?? null;
@@ -107,9 +110,9 @@ export function PaymentPix({
           resizeMode="contain"
         />
       ) : (
-        <Notice tone="orange" icon="alert">
+        <InlineNotice tone="orange" icon="alert" style={{ alignSelf: 'stretch' }}>
           O QR ainda não está disponível. Atualize o status ou tente novamente em instantes.
-        </Notice>
+        </InlineNotice>
       )}
       {qrCode ? (
         <View style={{ width: '100%', marginTop: 10 }}>
@@ -142,12 +145,49 @@ export function PaymentPix({
         </Txt>
       ) : null}
       {countdown ? (
-        <TimerCard
-          label="Expiração do Pix"
-          value={countdown.expired ? 'expirado' : countdown.label}
-          note={countdown.expired ? 'gere uma nova cobrança' : 'pagamento pendente'}
-          tone={countdown.expired ? 'done' : 'on'}
-        />
+        <View
+          style={{
+            width: '100%',
+            marginTop: 12,
+            paddingTop: 10,
+            borderTopWidth: 1,
+            borderTopColor: palette.line,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+          }}
+        >
+          <View style={{ flex: 1 }}>
+            <Text
+              style={{
+                fontSize: 10.5,
+                lineHeight: 13,
+                fontWeight: '800',
+                letterSpacing: 1,
+                textTransform: 'uppercase',
+                color: palette.muted,
+              }}
+            >
+              Expiração do Pix
+            </Text>
+            <Text
+              style={{
+                fontSize: 18,
+                lineHeight: 20,
+                fontWeight: '900',
+                fontVariant: ['tabular-nums'],
+                color: countdown.expired ? palette.danger : palette.ink,
+              }}
+            >
+              {countdown.expired ? 'expirado' : countdown.label}
+            </Text>
+            <Text style={{ fontSize: 11, lineHeight: 15, color: palette.muted, marginTop: 2 }}>
+              {countdown.expired ? 'gere uma nova cobrança' : 'pagamento pendente'}
+            </Text>
+          </View>
+          <Icon name="clock" size={16} color={palette.muted} />
+        </View>
       ) : null}
       <View style={{ width: '100%', marginTop: 10 }}>
         <Btn tone="primary" onPress={onRefresh} disabled={refreshing || state !== 'pending'}>

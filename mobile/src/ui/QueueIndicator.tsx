@@ -18,6 +18,7 @@ import { Btn, BtnRow, Notice, Txt } from './kit';
 import { scale } from './motion';
 import { PulseDot } from './PulseDot';
 import { Text } from './text';
+import { space } from './theme';
 
 /**
  * Indicador persistente da fila multi-entrada. Fica no fluxo, logo acima da tab
@@ -128,7 +129,7 @@ export function QueueIndicator({
       <View style={{ flexShrink: 0, backgroundColor: palette.bg, paddingBottom: bottomInset }}>
         <View
           style={{
-            marginHorizontal: 10,
+            marginHorizontal: space.screenX,
             marginBottom: 6,
             borderWidth: 1.5,
             borderColor: palette.lineSubtle,

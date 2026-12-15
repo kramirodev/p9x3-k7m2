@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Pressable, View } from 'react-native';
 
 import { api, ApiError } from '../api/client';
 import type { PostalCode } from '../api/types';
@@ -28,12 +28,10 @@ import {
   Btn,
   Card,
   CardHeader,
-  CardList,
   Field,
   Input,
   InlineNotice,
   Kv,
-  ListRow,
   LoadingState,
   Notice,
   Page,
@@ -498,34 +496,41 @@ export function RegionCep() {
       {history.length > 0 ? (
         <Card>
           <CardHeader title="Buscas recentes" badge={<Badge>{`${history.length} de 3`}</Badge>} />
-          <View style={{ marginTop: 10 }}>
-            <CardList>
-              {history.map((entry, index) => (
-                <ListRow
-                  key={entry.postal_code}
-                  last={index === history.length - 1}
-                  onPress={() => searchAgain(entry)}
-                >
-                  <Icon name="pin" size={18} color={palette.muted} />
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text
-                      style={{
-                        fontSize: 14,
-                        lineHeight: 19,
-                        fontWeight: '800',
-                        color: palette.ink,
-                      }}
-                    >
-                      {formatCep(entry.postal_code)}
-                    </Text>
-                    <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
-                      {cityStateLabel(entry.city, entry.state)}
-                    </Text>
-                  </View>
-                  <Icon name="search" size={17} color={palette.muted} />
-                </ListRow>
-              ))}
-            </CardList>
+          <View style={{ marginTop: 6 }}>
+            {history.map((entry, index) => (
+              <Pressable
+                key={entry.postal_code}
+                onPress={() => searchAgain(entry)}
+                accessibilityRole="button"
+                style={({ pressed }) => ({
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 12,
+                  paddingVertical: 12,
+                  borderBottomWidth: index === history.length - 1 ? 0 : 1,
+                  borderBottomColor: palette.line,
+                  opacity: pressed ? 0.7 : 1,
+                })}
+              >
+                <Icon name="pin" size={18} color={palette.muted} />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text
+                    style={{
+                      fontSize: 14,
+                      lineHeight: 19,
+                      fontWeight: '800',
+                      color: palette.ink,
+                    }}
+                  >
+                    {formatCep(entry.postal_code)}
+                  </Text>
+                  <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
+                    {cityStateLabel(entry.city, entry.state)}
+                  </Text>
+                </View>
+                <Icon name="search" size={17} color={palette.muted} />
+              </Pressable>
+            ))}
           </View>
           <View style={{ marginTop: 4 }}>
             <TextBtn muted onPress={clearHistory}>
