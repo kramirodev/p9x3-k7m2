@@ -1,7 +1,6 @@
 import { Image, Pressable, View, useWindowDimensions } from 'react-native';
 
 import type { VisualCatalog, VisualIdentity } from '../api/types';
-import { useTheme } from '../state/context';
 import { eloForDivision, eloFromProgress } from '../state/elo';
 import { canEditProfileCard } from '../state/profileEdit';
 import { Card } from './kit';
@@ -25,7 +24,7 @@ import {
 import { Text } from './text';
 import { displayFamily, space } from './theme';
 import { ThemeArt, useThemeArtPrefetch } from './themeArtView';
-import { isSolidCardTheme, DEFAULT_CARD_THEME_ID, themeById } from './themes';
+import { DEFAULT_CARD_THEME_ID, themeById } from './themes';
 import { ELO_ART, eloKeyForTier, INSIGNIA_ART } from './tierArt';
 
 export type ProfileCardData = {
@@ -113,7 +112,6 @@ export function ProfileCard({
   imageMode = false,
   width,
   height,
-  themeId,
   avatarLabel = 'Abrir perfil',
   onPress,
   onPressLabel,
@@ -125,7 +123,7 @@ export function ProfileCard({
   imageMode?: boolean;
   width?: number;
   height?: number;
-  /** Tema do dono do cartão; ausente cai no tema de quem está vendo. */
+  /** Legado: só existe o card padrão; qualquer valor é ignorado. */
   themeId?: string | null;
   avatarLabel?: string;
   /** Toque no card inteiro; só a variante `own` aceita edição. */
@@ -136,20 +134,15 @@ export function ProfileCard({
   /** Toque em "Ver todas"; só a aba do próprio perfil passa a ação. */
   onPressBadges?: () => void;
 }) {
-  const { cardThemeId, palette: appPalette, dark: appDark } = useTheme();
   const editable = canEditProfileCard(variant);
-  // `themeId` vem do dono do cartão (perfil observado ou compartilhável):
-  // `null`/ausente cai no padrão, nunca no card de quem está olhando.
-  const requestedCard = themeId === undefined ? cardThemeId : (themeId ?? DEFAULT_CARD_THEME_ID);
-  // Sem arte: nada de imagem/gradiente; o card usa o fundo sólido do tema do
-  // app (a mesma paleta da tela), mantendo o layout e o contraste.
-  const solid = isSolidCardTheme(requestedCard);
-  const theme = themeById(requestedCard);
-  // Aquece a arte do tema conhecido (próprio ou do perfil observado) antes da
-  // captura do cartão compartilhável; a chamada é deduplicada e não bloqueia.
-  useThemeArtPrefetch(solid ? null : theme.art);
-  const palette = solid ? appPalette : theme.palette;
-  const dark = solid ? appDark : theme.dark;
+  // Só existe o card padrão: `themeId` antigo (próprio, observado ou
+  // compartilhável) nunca troca a arte, as cores ou o rodapé.
+  const theme = themeById(DEFAULT_CARD_THEME_ID);
+  // Aquece a arte do card padrão antes da captura do compartilhável; a chamada
+  // é deduplicada e não bloqueia.
+  useThemeArtPrefetch(theme.art);
+  const palette = theme.palette;
+  const dark = theme.dark;
   const window = useWindowDimensions();
   // A mesma conta de largura da `Page` (20px de cada lado), para o desenho não
   // passar da borda do card quando ele é usado no perfil observado.
@@ -203,7 +196,7 @@ export function ProfileCard({
   const badgeSummary = profileCardBadgeSummary(data.badgeCount, badges.length);
   const chrome = profileCardChrome(variant, { badgeSummary, presence, walletLine });
   const seasonBadge = profileCardSeasonBadge(data.seasonLabel);
-  const themeLabel = profileCardThemeLabel(requestedCard);
+  const themeLabel = profileCardThemeLabel(DEFAULT_CARD_THEME_ID);
   const positionLabel = profileCardPositionLabel({
     position: data.position,
     inPlacement: data.inPlacement,
@@ -238,56 +231,52 @@ export function ProfileCard({
         overflow: 'hidden',
       }}
     >
-      {solid ? null : (
-        <>
-          <View
-            pointerEvents="none"
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-            style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
-          >
-            <ThemeArt art={theme.art} />
-          </View>
-          {/* O véu cobre a arte inteira e fecha mais no rodapé, onde ficam as
-              colunas e o elo. */}
-          <View
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              top: 0,
-              right: 0,
-              bottom: 0,
-              left: 0,
-              backgroundColor: palette.bg,
-              opacity: dark ? 0.45 : 0.34,
-            }}
-          />
-          <View
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: '55%',
-              backgroundColor: palette.bg,
-              opacity: dark ? 0.2 : 0.16,
-            }}
-          />
-          <View
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: '22%',
-              backgroundColor: palette.bg,
-              opacity: dark ? 0.16 : 0.12,
-            }}
-          />
-        </>
-      )}
+      <View
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
+      >
+        <ThemeArt art={theme.art} />
+      </View>
+      {/* O véu cobre a arte inteira e fecha mais no rodapé, onde ficam as
+          colunas e o elo. */}
+      <View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          top: 0,
+          right: 0,
+          bottom: 0,
+          left: 0,
+          backgroundColor: palette.bg,
+          opacity: dark ? 0.45 : 0.34,
+        }}
+      />
+      <View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: '55%',
+          backgroundColor: palette.bg,
+          opacity: dark ? 0.2 : 0.16,
+        }}
+      />
+      <View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: '22%',
+          backgroundColor: palette.bg,
+          opacity: dark ? 0.16 : 0.12,
+        }}
+      />
 
       <View
         style={{

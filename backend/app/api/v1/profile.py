@@ -40,6 +40,7 @@ from app.modules.profile.service import (
     ProfileService,
     ProfileSnapshot,
     RegionRequired,
+    normalize_profile_theme_id,
 )
 
 router = APIRouter(tags=["profile"])
@@ -262,7 +263,7 @@ def profile_response(session: Session, snapshot: ProfileSnapshot) -> ProfileResp
         tag=snapshot.tag,
         avatar_url=avatar_url_for(session, snapshot.user_id),
         bio=snapshot.bio,
-        theme_id=snapshot.theme_id,
+        theme_id=normalize_profile_theme_id(snapshot.theme_id),
         main_format_id=main_format_id,
         main_sport_slug=main_sport_slug,
         main_sport_name=main_sport_name,
@@ -456,7 +457,7 @@ def update_my_theme(
     session: Annotated[Session, Depends(get_session)],
     service: Annotated[ProfileService, Depends(get_profile_service)],
 ) -> ThemeView:
-    """Define o tema cosmético do cartão; ``null`` volta ao padrão do app."""
+    """Define o card do perfil: só o card padrão ou ``null`` (sem escolha)."""
 
     try:
         snapshot = service.set_theme(current.user_id, payload.theme_id)

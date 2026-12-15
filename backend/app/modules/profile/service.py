@@ -70,6 +70,17 @@ class DiscoveryError(ProfileError):
 
 # Tema cosmético do cartão: chave fechada, sem texto livre nem URL.
 THEME_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+# Só existe o card padrão; ``None`` representa "sem escolha" (o app renderiza o padrão).
+DEFAULT_PROFILE_THEME_ID = "noite-quadra"
+SUPPORTED_PROFILE_THEME_IDS = frozenset({DEFAULT_PROFILE_THEME_ID})
+
+
+def normalize_profile_theme_id(theme_id: str | None) -> str | None:
+    """Normaliza leitura/escrita: qualquer tema removido cai em ``None`` (padrão)."""
+
+    if theme_id is not None and theme_id in SUPPORTED_PROFILE_THEME_IDS:
+        return theme_id
+    return None
 
 
 class Geography(UserDefinedType[Any]):
@@ -225,7 +236,7 @@ class ProfileService:
             display_name=profile.display_name if profile else None,
             tag=user.tag if user else "",
             bio=profile.bio if profile else None,
-            theme_id=profile.theme_id if profile else None,
+            theme_id=normalize_profile_theme_id(profile.theme_id if profile else None),
             main_format_id=resolve_main_format_id(self._session, user_id),
             sports=sports,
             availability=availability,
@@ -249,16 +260,18 @@ class ProfileService:
         return self.get_profile(user_id)
 
     def set_theme(self, user_id: uuid.UUID, theme_id: str | None) -> ProfileSnapshot:
-        """Define o tema cosmético do cartão; ``None`` volta ao padrão."""
+        """Define o card do perfil: só o padrão ou ``None``; outros ids são rejeitados."""
 
         normalized = _clean_optional(theme_id)
         if normalized is not None and not THEME_ID_PATTERN.fullmatch(normalized):
             raise InvalidProfile("tema inválido")
+        if normalized is not None and normalized not in SUPPORTED_PROFILE_THEME_IDS:
+            raise InvalidProfile("tema removido")
         profile = self._session.get(UserProfile, user_id)
         if profile is None:
             profile = UserProfile(user_id=user_id)
             self._session.add(profile)
-        profile.theme_id = normalized
+        profile.theme_id = normalize_profile_theme_id(normalized)
         self._session.flush()
         return self.get_profile(user_id)
 

@@ -39,6 +39,7 @@ from app.modules.profile.models import (
     UserRegion,
     UserSportProfile,
 )
+from app.modules.profile.service import normalize_profile_theme_id
 from app.modules.tickets.models import TicketLedgerEntry, TicketLot
 
 
@@ -250,7 +251,7 @@ class AccountDataService:
                 else {
                     "display_name": profile.display_name,
                     "bio": profile.bio,
-                    "theme_id": profile.theme_id,
+                    "theme_id": normalize_profile_theme_id(profile.theme_id),
                 }
             ),
             "emails": [

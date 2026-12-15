@@ -7,6 +7,7 @@
  */
 
 import type { Badge, PublicPlayer, VisualIdentity } from '../api/types';
+import { resolveCardThemeId } from '../ui/themes.ts';
 
 export type PublicProfileStatus =
   'self' | 'friend' | 'incoming_request' | 'outgoing_request' | 'public';
@@ -157,7 +158,7 @@ export function publicCardFields(player: PublicPlayer | null | undefined): Publi
     winstreak: card.win_streak ?? null,
     badges: (card.badges ?? []).slice(0, 3).map((badge) => badge.name),
     visual: card.visual ?? null,
-    themeId: card.theme_id ?? null,
+    themeId: card.theme_id == null ? null : resolveCardThemeId(card.theme_id),
   };
 }
 

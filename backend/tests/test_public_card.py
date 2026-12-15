@@ -422,6 +422,90 @@ def test_theme_rejects_invalid_shapes(
     assert profile.json()["theme_id"] is None
 
 
+def test_theme_rejects_removed_cards_with_invalid_theme(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    api = api_client(client, db_session)
+    owner = add_player(db_session, "DONO TEMA REMOVIDO")
+    owner_token = make_token(db_session, owner)
+    viewer_token = make_token(db_session, add_player(db_session, "VISITANTE TEMA REMOVIDO"))
+
+    kept = api.put(
+        "/api/v1/me/theme",
+        headers=bearer(owner_token),
+        json={"theme_id": "noite-quadra"},
+    )
+    assert kept.status_code == 200, kept.text
+
+    for value in (
+        "sem-arte",
+        "golden-hour",
+        "dia-de-jogo",
+        "ceu-vermelho",
+        "ceu-claro",
+        "claro",
+        "escuro",
+        "tema-desconhecido",
+    ):
+        response = api.put(
+            "/api/v1/me/theme",
+            headers=bearer(owner_token),
+            json={"theme_id": value},
+        )
+        assert response.status_code == 400, (value, response.text)
+        assert response.json() == {"detail": {"code": "invalid_theme"}}, value
+
+    profile = api.get("/api/v1/me/profile", headers=bearer(owner_token))
+    assert profile.status_code == 200, profile.text
+    assert profile.json()["theme_id"] == "noite-quadra"
+    public = api.get(f"/api/v1/users/{owner}", headers=bearer(viewer_token))
+    assert public.status_code == 200, public.text
+    assert public.json()["card"]["theme_id"] == "noite-quadra"
+
+
+def test_legacy_removed_theme_in_database_is_not_exposed(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    api = api_client(client, db_session)
+    owner = add_player(db_session, "DONO TEMA LEGADO")
+    owner_token = make_token(db_session, owner)
+    viewer_token = make_token(db_session, add_player(db_session, "VISITANTE TEMA LEGADO"))
+    profile = db_session.get(UserProfile, owner)
+    assert profile is not None
+
+    for legacy in (
+        "sem-arte",
+        "golden-hour",
+        "dia-de-jogo",
+        "ceu-vermelho",
+        "ceu-claro",
+        "claro",
+        "escuro",
+        "tema-antigo",
+    ):
+        profile.theme_id = legacy
+        db_session.flush()
+
+        own = api.get("/api/v1/me/profile", headers=bearer(owner_token))
+        assert own.status_code == 200, own.text
+        assert own.json()["theme_id"] is None, legacy
+
+        public = api.get(f"/api/v1/users/{owner}", headers=bearer(viewer_token))
+        assert public.status_code == 200, public.text
+        assert public.json()["card"]["theme_id"] is None, legacy
+
+    profile.theme_id = "golden-hour"
+    db_session.flush()
+    bootstrap = api.get("/api/v1/me/bootstrap", headers=bearer(owner_token))
+    assert bootstrap.status_code == 200, bootstrap.text
+    assert bootstrap.json()["profile"]["data"]["theme_id"] is None
+    exported = api.get("/api/v1/me/privacy/export", headers=bearer(owner_token))
+    assert exported.status_code == 200, exported.text
+    assert exported.json()["profile"]["theme_id"] is None
+
+
 def test_public_card_never_exposes_pii_or_mmr(
     client: TestClient,
     db_session: Session,

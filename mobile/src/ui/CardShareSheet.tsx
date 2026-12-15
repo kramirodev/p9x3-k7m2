@@ -8,7 +8,7 @@ import { Btn, BtnRow, TextBtn } from './kit';
 import { ProfileCard, type ProfileCardData } from './ProfileCard';
 import { Text } from './text';
 import { ThemeArt } from './themeArtView';
-import { isSolidCardTheme, themeById } from './themes';
+import { DEFAULT_CARD_THEME_ID, themeById } from './themes';
 
 /** Saída fixa do feed: 1080×1350 (4:5). */
 export const SHARE_IMAGE_WIDTH = 1080;
@@ -29,11 +29,9 @@ type Busy = 'story' | 'feed' | 'save' | null;
  * o Instagram cobre com a interface.
  */
 export function StoryShareCard({ data }: { data: ProfileCardData }) {
-  const { cardThemeId, palette: appPalette } = useTheme();
-  // Sem arte: sem imagem e sem véu; o card interno já desenha o fundo sólido.
-  const solid = isSolidCardTheme(cardThemeId);
-  const theme = themeById(cardThemeId);
-  const palette = solid ? appPalette : theme.palette;
+  // O story e o card interno usam sempre o card padrão.
+  const theme = themeById(DEFAULT_CARD_THEME_ID);
+  const palette = theme.palette;
   return (
     <View
       style={{
@@ -43,28 +41,24 @@ export function StoryShareCard({ data }: { data: ProfileCardData }) {
         overflow: 'hidden',
       }}
     >
-      {solid ? null : (
-        <>
-          <View
-            pointerEvents="none"
-            style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
-          >
-            <ThemeArt art={theme.art} />
-          </View>
-          <View
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              top: 0,
-              right: 0,
-              bottom: 0,
-              left: 0,
-              backgroundColor: palette.bg,
-              opacity: theme.dark ? 0.42 : 0.3,
-            }}
-          />
-        </>
-      )}
+      <View
+        pointerEvents="none"
+        style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
+      >
+        <ThemeArt art={theme.art} />
+      </View>
+      <View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          top: 0,
+          right: 0,
+          bottom: 0,
+          left: 0,
+          backgroundColor: palette.bg,
+          opacity: theme.dark ? 0.42 : 0.3,
+        }}
+      />
       {/* Área segura do story: topo ~83px e rodapé ~500px no desenho 640.
           O card 4:5 fica em 36..324 × 96..456, longe das duas zonas. */}
       <View style={{ position: 'absolute', top: 96, left: 36 }}>
