@@ -93,13 +93,7 @@ import {
   normalizeIdentity,
   visualUpdatePayload,
 } from '../ui/identity';
-import {
-  DEFAULT_CARD_THEME_ID,
-  isSolidCardTheme,
-  themeById,
-  type CardThemeId,
-  type ThemeId,
-} from '../ui/themes';
+import { DEFAULT_CARD_THEME_ID, themeById, type CardThemeId, type ThemeId } from '../ui/themes';
 import { clearAvatarImageCache } from '../ui/avatarImage';
 import { prefetchThemeArt } from '../ui/themeArtView';
 import {
@@ -124,14 +118,10 @@ import { useQueueWatcher } from './queueWatcher';
 import { createPresenceHeartbeat } from './presenceHeartbeat';
 import {
   clearCardThemeId,
-  loadCardThemeId,
-  loadCardThemeUploadPending,
   loadThemeId,
-  saveCardThemeId,
   saveCardThemeUploadPending,
   saveThemeId,
 } from './themePreference';
-import { decideCardThemeSync } from './cardThemeSync';
 import { avatarMergeMetadata, avatarVersionedMetadata } from './avatar';
 
 export type OnboardingState = {
@@ -173,10 +163,8 @@ type AppValue = {
   /** Tema escolhido; a paleta e `dark` derivam dele. */
   themeId: ThemeId;
   setTheme: (themeId: ThemeId) => void;
-  /** Arte/cor do card do perfil, independente do tema do app. */
+  /** Card do perfil: sempre o card padrão, independente do tema do app. */
   cardThemeId: CardThemeId;
-  /** Aplica na hora e envia `PUT /me/theme`; `false` = salvo só no aparelho. */
-  setCardTheme: (themeId: CardThemeId) => Promise<boolean>;
   dark: boolean;
   setDark: (value: boolean) => void;
   auth: AuthState;
@@ -334,42 +322,21 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [themeId, setThemeId] = useState<ThemeId>(
     () => themeById(Appearance.getColorScheme() === 'dark' ? 'escuro' : 'claro').id,
   );
-  const [cardThemeId, setCardThemeId] = useState<CardThemeId>(DEFAULT_CARD_THEME_ID);
+  const cardThemeId: CardThemeId = DEFAULT_CARD_THEME_ID;
   /** Preferência lida do aparelho; `ready` evita leituras duplicadas do SecureStore. */
   const themeLocalRef = useRef<{
     ready: boolean;
     themeId: ThemeId | null;
-    cardThemeId: CardThemeId | null;
   }>({
     ready: false,
     themeId: null,
-    cardThemeId: null,
   });
-  const themeLoadRef = useRef<Promise<{
-    themeId: ThemeId | null;
-    cardThemeId: CardThemeId | null;
-    pending: boolean;
-  }> | null>(null);
-  /** Último PUT `/me/theme` do card falhou: reenviar antes de aceitar o servidor. */
-  const cardPendingRef = useRef(false);
-  /** Um sync por vez; chamadas concorrentes de `loadProfile` não duplicam o PUT. */
-  const cardSyncingRef = useRef(false);
-  /** Trocas de card feitas pela UI; um GET em voo não pode sobrescrever a mais nova. */
-  const cardUserEditRef = useRef(0);
-  /** Serializa os PUTs do card para a última escolha chegar por último. */
-  const cardUploadChainRef = useRef<Promise<unknown>>(Promise.resolve());
-  /** Troca de conta invalida respostas/PUTs da conta anterior. */
-  const cardEpochRef = useRef(0);
-  /** Há uma escolha local que ainda não foi confirmada pelo servidor. */
-  const cardDirtyRef = useRef(false);
+  const themeLoadRef = useRef<Promise<ThemeId | null> | null>(null);
   const dark = themeById(themeId).dark;
-  // Aquece a arte do card assim que a preferência (local ou servidor) é
-  // conhecida, antes de a tela do perfil montar a imagem.
+  // O card do perfil é sempre o padrão; aquece a arte antes da tela montar.
   useEffect(() => {
-    if (!isSolidCardTheme(cardThemeId)) {
-      prefetchThemeArt(themeById(cardThemeId).art);
-    }
-  }, [cardThemeId]);
+    prefetchThemeArt(themeById(DEFAULT_CARD_THEME_ID).art);
+  }, []);
   const [auth, setAuthState] = useState<AuthState>(initialAuth);
   const [onboarding, setOnboardingState] = useState<OnboardingState>(initialOnboarding);
   const [catalog, setCatalog] = useState<Sport[]>([]);
@@ -825,12 +792,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     setVisual(DEFAULT_IDENTITY);
     setVisualCatalog(LOCAL_VISUAL_CATALOG);
     setConfirmedVisual(null);
-    // O card é da conta; não deixe a escolha de uma conta aparecer na outra.
-    cardEpochRef.current += 1;
-    cardDirtyRef.current = false;
-    setCardThemeId(DEFAULT_CARD_THEME_ID);
-    themeLocalRef.current = { ...themeLocalRef.current, cardThemeId: null };
-    cardPendingRef.current = false;
+    // Limpa o cache antigo do card; o card renderizado é sempre o padrão.
     void clearCardThemeId();
     void saveCardThemeUploadPending(false);
     setAuthState(initialAuth);
@@ -914,114 +876,21 @@ export function AppProvider({ children }: PropsWithChildren) {
     [markCacheFailure, cacheApply, noteCacheRead],
   );
 
-  /** Lê a preferência local uma única vez e memoriza também a pendência de PUT. */
+  /** Lê a preferência de tema claro/escuro local uma única vez. */
   const ensureThemeLocal = useCallback(async () => {
     if (themeLocalRef.current.ready) {
       return;
     }
     if (!themeLoadRef.current) {
-      themeLoadRef.current = Promise.all([
-        loadThemeId(),
-        loadCardThemeId(),
-        loadCardThemeUploadPending(),
-      ]).then(([stored, storedCard, pending]) => ({
-        themeId: stored,
-        cardThemeId: storedCard,
-        pending,
-      }));
+      themeLoadRef.current = loadThemeId();
     }
-    const { themeId: stored, cardThemeId: storedCard, pending } = await themeLoadRef.current;
+    const stored = await themeLoadRef.current;
     if (themeLocalRef.current.ready) {
       // A UI trocou o tema enquanto o armazenamento respondia: a escolha nova manda.
       return;
     }
-    themeLocalRef.current = { ready: true, themeId: stored, cardThemeId: storedCard };
-    cardPendingRef.current = pending;
-    if (storedCard) {
-      setCardThemeId(storedCard);
-    } else if (stored && stored !== 'claro' && stored !== 'escuro') {
-      // Legado: o id decorativo guardado no backend vira card; o app fica claro/escuro.
-      setCardThemeId(stored);
-    }
+    themeLocalRef.current = { ready: true, themeId: stored };
   }, []);
-
-  /**
-   * Aplica a política de `cardThemeSync.ts` depois de `GET /me/profile`. O
-   * `theme_id` do servidor é o card; o tema claro/escuro do app nunca é enviado
-   * nem lido desse campo. `editAtStart` descarta uma resposta antiga se a UI
-   * trocou o card no meio.
-   */
-  const syncCardThemeFromServer = useCallback(
-    async (serverThemeId: string | null, editAtStart = 0) => {
-      if (!token || cardSyncingRef.current) {
-        return;
-      }
-      cardSyncingRef.current = true;
-      const epoch = cardEpochRef.current;
-      try {
-        await ensureThemeLocal();
-        if (epoch !== cardEpochRef.current) {
-          // A conta mudou enquanto o GET/armazenamento estava em voo.
-          return;
-        }
-        const decision = decideCardThemeSync({
-          serverThemeId,
-          localCardThemeId: themeLocalRef.current.cardThemeId,
-          pendingUpload: cardPendingRef.current,
-        });
-        const staleResponse = editAtStart !== cardUserEditRef.current;
-        if (decision.kind === 'apply') {
-          // A escolha do usuário já foi aplicada e enviada pelo `setCardTheme`.
-          if (staleResponse || cardDirtyRef.current) {
-            return;
-          }
-          setCardThemeId(decision.cardThemeId);
-          themeLocalRef.current = {
-            ...themeLocalRef.current,
-            ready: true,
-            cardThemeId: decision.cardThemeId,
-          };
-          void saveCardThemeId(decision.cardThemeId);
-          return;
-        }
-        if (decision.kind === 'upload') {
-          if (staleResponse) {
-            return;
-          }
-          try {
-            await api.profile.updateTheme(token, decision.cardThemeId);
-            if (epoch !== cardEpochRef.current) {
-              return;
-            }
-            // Outra troca durante o PUT é responsabilidade do PUT dela.
-            if (themeLocalRef.current.cardThemeId === decision.cardThemeId) {
-              cardDirtyRef.current = false;
-              cardPendingRef.current = false;
-              await saveCardThemeUploadPending(false);
-            }
-          } catch (error) {
-            if (epoch !== cardEpochRef.current) {
-              return;
-            }
-            // A troca local permanece; a marca faz a próxima abertura/login reenviar.
-            cardPendingRef.current = true;
-            await saveCardThemeUploadPending(true);
-            if (__DEV__) {
-              console.warn('PUT /me/theme falhou; card local será reenviado', error);
-            }
-          }
-        }
-      } catch (error) {
-        // Falha inesperada não pode derrubar o carregamento do perfil.
-        if (__DEV__) {
-          console.warn('Sincronização do card indisponível', error);
-        }
-      } finally {
-        cardSyncingRef.current = false;
-      }
-    },
-    [token, ensureThemeLocal],
-  );
 
   const loadProfile = useCallback(
     async (options?: RefreshOptions) => {
@@ -1032,14 +901,12 @@ export function AppProvider({ children }: PropsWithChildren) {
       if (!key) {
         return null;
       }
-      const editAtStart = cardUserEditRef.current;
       const result = await cache.load(key, () => api.profile.me(token), {
         ttlMs: CACHE_TTL.profile,
         force: options?.force,
         shouldApply: () => sessionRef.current?.userId === userId,
         onUpdate: cacheApply('profile', (data: Profile) => {
           setProfile(data);
-          void syncCardThemeFromServer(data.theme_id, editAtStart);
         }),
         onRevalidateError: () => markCacheFailure('profile'),
       });
@@ -1048,10 +915,9 @@ export function AppProvider({ children }: PropsWithChildren) {
       }
       setProfile(result.data);
       noteCacheRead('profile', result);
-      await syncCardThemeFromServer(result.data.theme_id, editAtStart);
       return result.data;
     },
-    [token, userId, syncCardThemeFromServer, markCacheFailure, cacheApply, noteCacheRead],
+    [token, userId, markCacheFailure, cacheApply, noteCacheRead],
   );
 
   /**
@@ -1921,7 +1787,6 @@ export function AppProvider({ children }: PropsWithChildren) {
     }
     const accessToken = token;
     const expectedUserId = userId;
-    const editAtStart = cardUserEditRef.current;
 
     let payload: unknown;
     try {
@@ -1966,7 +1831,6 @@ export function AppProvider({ children }: PropsWithChildren) {
       if (key) {
         void cache.seed(key, nextProfile, CACHE_TTL.profile);
       }
-      void syncCardThemeFromServer(nextProfile.theme_id, editAtStart);
     }
 
     const nextWallet = patch.wallet;
@@ -2030,7 +1894,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     }
 
     return 'bootstrap';
-  }, [token, userId, commitQueueSnapshot, noteBootstrapFresh, syncCardThemeFromServer]);
+  }, [token, userId, commitQueueSnapshot, noteBootstrapFresh]);
 
   const refreshCore = useCallback(
     async (options?: RefreshOptions) => {
@@ -2158,8 +2022,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     await saveAccessibility(preferences);
   }, []);
 
-  // Preferência do aparelho: o tema claro/escuro é local; o card vem do servidor
-  // quando ele responde e o cache só cobre a abertura offline.
+  // Preferência do aparelho: só o tema claro/escuro do app; id antigo vira base.
   useEffect(() => {
     let active = true;
     ensureThemeLocal()
@@ -2169,7 +2032,11 @@ export function AppProvider({ children }: PropsWithChildren) {
         }
         const stored = themeLocalRef.current.themeId;
         if (stored) {
-          setThemeId(stored);
+          setThemeId(
+            stored === 'escuro' || (stored !== 'claro' && themeById(stored).dark)
+              ? 'escuro'
+              : 'claro',
+          );
         }
       })
       .catch(() => undefined);
@@ -2191,63 +2058,6 @@ export function AppProvider({ children }: PropsWithChildren) {
     // A gravação é best-effort: tema em memória vale mesmo sem SecureStore.
     void saveThemeId(appTheme);
   }, []);
-
-  /** Envia o card ao servidor; `false` mantém a escolha local e marca retry. */
-  const pushCardTheme = useCallback(
-    (card: CardThemeId): Promise<boolean> => {
-      if (!token) {
-        cardPendingRef.current = true;
-        void saveCardThemeUploadPending(true);
-        return Promise.resolve(false);
-      }
-      // Os PUTs entram em fila: toques rápidos não deixam o servidor com a
-      // escolha antiga por uma resposta fora de ordem.
-      const epoch = cardEpochRef.current;
-      const task = cardUploadChainRef.current
-        .catch(() => undefined)
-        .then(async () => {
-          try {
-            await api.profile.updateTheme(token, card);
-            if (epoch !== cardEpochRef.current) {
-              // A conta mudou: esta escolha era da conta anterior.
-              return true;
-            }
-            // Uma troca mais nova tem o próprio PUT; não limpe a pendência dela.
-            if (themeLocalRef.current.cardThemeId === card) {
-              cardDirtyRef.current = false;
-              cardPendingRef.current = false;
-              await saveCardThemeUploadPending(false);
-            }
-            return true;
-          } catch (error) {
-            if (epoch !== cardEpochRef.current) {
-              return true;
-            }
-            cardPendingRef.current = true;
-            await saveCardThemeUploadPending(true);
-            if (__DEV__) {
-              console.warn('PUT /me/theme falhou; card aplicado só neste aparelho', error);
-            }
-            return false;
-          }
-        });
-      cardUploadChainRef.current = task;
-      return task;
-    },
-    [token],
-  );
-
-  const setCardTheme = useCallback(
-    (next: CardThemeId) => {
-      setCardThemeId(next);
-      themeLocalRef.current = { ...themeLocalRef.current, ready: true, cardThemeId: next };
-      cardUserEditRef.current += 1;
-      cardDirtyRef.current = true;
-      void saveCardThemeId(next);
-      return pushCardTheme(next);
-    },
-    [pushCardTheme],
-  );
 
   /** Compatibilidade com as telas atuais: claro/escuro mapeiam para os ids. */
   const setDark = useCallback(
@@ -2586,7 +2396,6 @@ export function AppProvider({ children }: PropsWithChildren) {
       themeId,
       setTheme,
       cardThemeId,
-      setCardTheme,
       dark,
       setDark,
       auth,
@@ -2696,7 +2505,6 @@ export function AppProvider({ children }: PropsWithChildren) {
       themeId,
       cardThemeId,
       setTheme,
-      setCardTheme,
       dark,
       setDark,
       auth,

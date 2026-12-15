@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from sqlalchemy import func, or_, select
@@ -402,8 +403,27 @@ def activate_format(session: Session, *, slug: str, format_id: uuid.UUID) -> Spo
     return row
 
 
+def _cancel_open_searches(session: Session, format_ids: Sequence[uuid.UUID]) -> int:
+    """Encerra as buscas abertas dos formatos que saíram do catálogo.
+
+    Import local: ``matchmaking.service`` é um domínio acima do catálogo e o
+    import no topo criaria acoplamento de carga entre os módulos. A regra em si
+    vive no serviço de matchmaking (uma única escrita, com evento
+    ``queue_cancelled``); aqui só a disparamos na mesma transação da auditoria.
+    """
+
+    from app.modules.matchmaking.service import MatchmakingService
+
+    return MatchmakingService(session).cancel_waiting_for_formats(format_ids)
+
+
 def deactivate_format(session: Session, *, slug: str, format_id: uuid.UUID) -> SportFormat:
-    """Some do catálogo público; nenhuma linha histórica é apagada."""
+    """Some do catálogo público; nenhuma linha histórica é apagada.
+
+    Desativar o formato encerra as buscas abertas daquele formato — inclusive
+    quando ele já estava inativo e ainda havia ``waiting`` remanescente. Buscas
+    pareadas (``matched``) e lobbies/partidas formados não são tocados.
+    """
 
     sport = get_sport(session, slug)
     row = get_format(session, sport, format_id)
@@ -411,6 +431,7 @@ def deactivate_format(session: Session, *, slug: str, format_id: uuid.UUID) -> S
         row.active = False
         row.version = _next_version(session, row)
         session.flush()
+    _cancel_open_searches(session, [row.id])
     return row
 
 
@@ -481,11 +502,17 @@ def activate_sport(session: Session, slug: str) -> Sport:
 
 
 def deactivate_sport(session: Session, slug: str) -> Sport:
-    """Despublica sem apagar formatos, preços ou referências históricas."""
+    """Despublica sem apagar formatos, preços ou referências históricas.
+
+    Encerra as buscas abertas de **todos** os formatos do esporte (ativos e
+    historicamente inativos). Entradas ``matched`` e lobbies/partidas formados
+    permanecem intactos.
+    """
 
     sport = get_sport(session, slug)
     sport.active = False
     session.flush()
+    _cancel_open_searches(session, [item.id for item in all_formats(session, sport.id)])
     return sport
 
 

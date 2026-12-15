@@ -149,6 +149,29 @@ test('snapshot público mapeia o card e limita insígnias a três', () => {
   });
 });
 
+test('tema removido no card público cai no card padrão', () => {
+  const fields = publicCardFields({
+    user_id: 'u1',
+    display_name: 'Ana',
+    tag: '#AB12',
+    relation: 'none',
+    clan: null,
+    card: {
+      theme_id: 'golden-hour',
+      visual: null,
+      tier: null,
+      level: null,
+      qualifier: null,
+      season_label: 'T4 2026',
+      progress: null,
+      record: null,
+      win_streak: 0,
+      badges: [],
+    },
+  });
+  assert.equal(fields.themeId, 'noite-quadra');
+});
+
 test('quadros do cartão usam só as insígnias equipadas, na ordem do slot', () => {
   const badges = [
     {

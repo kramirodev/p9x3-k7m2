@@ -99,6 +99,7 @@ import { getInstallationId } from '../installation';
 import { cache } from '../cache';
 import { recordRequest } from '../perf/metrics';
 import { avatarFormData } from '../state/avatar';
+import { buildRankingQuery, type RankingQueryParams } from '../state/rankingFilters';
 
 // Configure pela variável de ambiente EXPO_PUBLIC_API_URL.
 // Sem a variável, usa o backend local via `adb reverse tcp:8000 tcp:8000`.
@@ -874,8 +875,22 @@ export const api = {
     me(token: string, formatId: string) {
       return call<MyRating>(`/ratings/me${qs({ format_id: formatId })}`, { token });
     },
-    ranking(token: string, formatId: string, limit = 50, offset = 0) {
-      return call<Ranking>(`/rankings${qs({ format_id: formatId, limit, offset })}`, { token });
+    /**
+     * Ranking global por elo/OP. Aceita os filtros repetíveis (`formatIds`,
+     * `elo`, `sport`) e a faixa de posição; a assinatura antiga por formato
+     * continua funcionando e é convertida para `formatIds: [formatId]`.
+     */
+    ranking(
+      token: string,
+      params: RankingQueryParams | string = {},
+      limit?: number,
+      offset?: number,
+    ) {
+      const query: RankingQueryParams =
+        typeof params === 'string'
+          ? { formatIds: [params], limit: limit ?? 50, offset: offset ?? 0 }
+          : { limit: 50, offset: 0, ...params };
+      return call<Ranking>(`/rankings${buildRankingQuery(query)}`, { token });
     },
   },
 

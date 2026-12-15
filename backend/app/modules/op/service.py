@@ -17,15 +17,14 @@ vez, sem OP positivo e sem duplicar as penalidades existentes de trust/honra.
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
 
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from sqlalchemy.sql.elements import ColumnElement
 
 from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.matches.models import Match, MatchParticipant
@@ -33,11 +32,9 @@ from app.modules.matches.service import MatchNotFound
 from app.modules.matchmaking.models import Lobby
 from app.modules.op.models import OpEvent, PlayerSeasonOp
 from app.modules.op.progression import (
-    ELO_ORDER,
     LENDA_ELO,
     LENDA_MIN_OP,
     PLACEMENT_MATCHES,
-    SUBDIVISIONS_PER_ELO,
     LegendCandidate,
     apply_carry,
     delta_for,
@@ -46,9 +43,9 @@ from app.modules.op.progression import (
     placement_position,
     select_legend_members,
 )
-from app.modules.profile.models import UserProfile
-from app.modules.ratings.engine import DEFAULT_RATING, division_for, expected_score
-from app.modules.ratings.models import RatingAccount, RatingEvent, SeasonPlacement
+from app.modules.profile.models import Sport, SportFormat, UserProfile
+from app.modules.ratings.engine import DEFAULT_RATING, expected_score
+from app.modules.ratings.models import RatingAccount, RatingEvent
 from app.modules.season.models import Season
 from app.modules.season.service import SeasonNotFound, active_season
 
@@ -69,24 +66,6 @@ COROADO_I_SUBDIVISION = 1
 
 class OpNotApplicable(Exception):
     """Partida ou situação que não gera OP."""
-
-
-def _ordinal_expression() -> ColumnElement[int]:
-    """Ordinal do degrau em SQL (0 = Iniciado IV … 16 = Lenda).
-
-    ``elo`` nulo (colocação) resulta em ``NULL``; o chamador decide o valor de
-    ordenação (aqui, sempre depois de qualquer degrau real).
-    """
-    base = case(
-        (PlayerSeasonOp.elo == ELO_ORDER[0], 0),
-        (PlayerSeasonOp.elo == ELO_ORDER[1], 1),
-        (PlayerSeasonOp.elo == ELO_ORDER[2], 2),
-        (PlayerSeasonOp.elo == ELO_ORDER[3], 3),
-        (PlayerSeasonOp.elo == LENDA_ELO, 4),
-        else_=None,
-    )
-    subdivision = func.coalesce(4 - PlayerSeasonOp.subdivision, 0)
-    return base * SUBDIVISIONS_PER_ELO + subdivision
 
 
 @dataclass(frozen=True)
@@ -131,8 +110,9 @@ class OpSnapshot:
 
 @dataclass(frozen=True)
 class OpLeaderboardRow:
-    """Linha do ranking por OP; nunca carrega MMR, RD ou volatilidade."""
+    """Linha do ranking global por elo/OP; nunca carrega MMR, RD ou volatilidade."""
 
+    position: int
     user_id: uuid.UUID
     display_name: str | None
     division: str
@@ -141,6 +121,31 @@ class OpLeaderboardRow:
     elo: str | None
     subdivision: int | None
     in_legend: bool
+    format_id: uuid.UUID
+    sport_slug: str
+    sport_name: str
+    format_name: str
+    winrate: float
+
+
+@dataclass(frozen=True)
+class GlobalLeaderboardResult:
+    """Página do ranking global filtrado, total filtrado e entrada do usuário."""
+
+    entries: list[OpLeaderboardRow]
+    total: int
+    me: OpLeaderboardRow | None = None
+
+
+def _is_placed(state: PlayerSeasonOp | None) -> bool:
+    """Colocado na temporada: colocação concluída com degrau atribuído."""
+
+    return (
+        state is not None
+        and state.placed_at is not None
+        and state.elo is not None
+        and state.placement_matches >= PLACEMENT_MATCHES
+    )
 
 
 class OpService:
@@ -191,79 +196,71 @@ class OpService:
         offset: int,
         now: datetime | None = None,
     ) -> tuple[list[OpLeaderboardRow], int]:
-        """Ranking da temporada ativa ordenado pelo degrau e pelo OP (§2.11).
+        """Ranking de um formato; compatibilidade com a leitura por formato."""
+        result = self.global_leaderboard(
+            format_ids=(format_id,),
+            limit=limit,
+            offset=offset,
+            now=now,
+        )
+        return result.entries, result.total
 
-        Só entra quem completou a colocação da temporada. Quem ainda não tem
-        linha de OP (dados anteriores à fase D) permanece listado no fim, com
-        ``op=0`` e a divisão legada derivada do MMR; nada de MMR vai à resposta.
-        Sem temporada ativa não existe OP: o chamador usa a leitura legada.
+    def global_leaderboard(
+        self,
+        *,
+        elos: Sequence[str] | None = None,
+        sport_slugs: Sequence[str] | None = None,
+        format_ids: Sequence[uuid.UUID] | None = None,
+        position_min: int | None = None,
+        position_max: int | None = None,
+        limit: int,
+        offset: int,
+        me_user_id: uuid.UUID | None = None,
+        now: datetime | None = None,
+    ) -> GlobalLeaderboardResult:
+        """Ranking global da temporada ativa por elo/OP, com filtros.
+
+        Uma entrada por jogador: entre os estados colocados que sobram depois
+        dos filtros de elo/esporte/formato, escolhe-se o melhor
+        (maior ordinal, maior OP, maior winrate e menor ``format_id`` como
+        desempate determinístico). A ordenação final é ordinal desc, OP desc,
+        winrate desc e ``user_id`` asc. A posição é recalculada dentro do
+        conjunto filtrado; ``me`` ignora a faixa de posição e a paginação.
+        Winrate usa partidas ranqueadas FINALIZED com participante
+        ``checked_in`` do lobby ``ranked`` do formato, na janela da temporada
+        (``finalized_at`` ou, na ausência, ``scheduled_start_at``); empate conta
+        como partida sem vitória e zero partidas vale 0.0.
         """
         if limit <= 0 or offset < 0:
             raise ValueError("paginação inválida")
+        if (position_min is not None and position_min < 1) or (
+            position_max is not None and position_max < 1
+        ):
+            raise ValueError("faixa de posição inválida")
         season = self._season(ensure_utc(now or utcnow()))
         if season is None:
-            return [], 0
-
-        def joined(statement: Any) -> Any:
-            return statement.join(
-                SeasonPlacement,
-                SeasonPlacement.user_id == RatingAccount.user_id,
-            ).outerjoin(
-                PlayerSeasonOp,
-                and_(
-                    PlayerSeasonOp.user_id == RatingAccount.user_id,
-                    PlayerSeasonOp.format_id == format_id,
-                    PlayerSeasonOp.season_id == season.id,
-                ),
-            )
-
-        filters = (
-            RatingAccount.format_id == format_id,
-            SeasonPlacement.season_id == season.id,
-            SeasonPlacement.matches_played >= PLACEMENT_MATCHES,
+            return GlobalLeaderboardResult(entries=[], total=0, me=None)
+        positioned = self._positioned_rows(
+            season,
+            elos=elos,
+            sport_slugs=sport_slugs,
+            format_ids=format_ids,
         )
-        ordinal = func.coalesce(_ordinal_expression(), -1)
-        op_column = func.coalesce(PlayerSeasonOp.op, 0)
-        rows_statement = joined(
-            select(
-                RatingAccount,
-                UserProfile.display_name,
-                SeasonPlacement.matches_played,
-                PlayerSeasonOp,
-            ).outerjoin(UserProfile, UserProfile.user_id == RatingAccount.user_id)
-        ).where(*filters)
-        rows_statement = (
-            rows_statement.order_by(
-                ordinal.desc(),
-                op_column.desc(),
-                RatingAccount.user_id,
-            )
-            .limit(limit)
-            .offset(offset)
+        me = (
+            next((row for row in positioned if row.user_id == me_user_id), None)
+            if me_user_id is not None
+            else None
         )
-        total = int(
-            self._session.scalar(
-                joined(select(func.count()).select_from(RatingAccount)).where(*filters)
-            )
-            or 0
-        )
-
-        entries: list[OpLeaderboardRow] = []
-        for account, display_name, matches, state in self._session.execute(rows_statement):
-            elo = state.elo if state is not None else None
-            entries.append(
-                OpLeaderboardRow(
-                    user_id=account.user_id,
-                    display_name=display_name,
-                    division=elo if elo is not None else division_for(account.rating, matches),
-                    matches_played=matches,
-                    op=state.op if state is not None else 0,
-                    elo=elo,
-                    subdivision=state.subdivision if state is not None else None,
-                    in_legend=bool(state.lenda) if state is not None else False,
-                )
-            )
-        return entries, total
+        lower = position_min if position_min is not None else 1
+        upper = position_max
+        ranged = [
+            row
+            for row in positioned
+            if row.position >= lower and (upper is None or row.position <= upper)
+        ]
+        total = len(ranged)
+        page = ranged[offset : offset + limit]
+        return GlobalLeaderboardResult(entries=page, total=total, me=me)
 
     def position_for(
         self,
@@ -272,51 +269,137 @@ class OpService:
         *,
         now: datetime | None = None,
     ) -> int | None:
-        """Posição no ranking por OP; ``None`` enquanto a colocação não termina."""
+        """Posição no ranking do formato, com o mesmo desempate do ranking global."""
         season = self._season(ensure_utc(now or utcnow()))
         if season is None:
             return None
         state = self._session.get(PlayerSeasonOp, (user_id, format_id, season.id))
-        placement = self._session.get(SeasonPlacement, (user_id, season.id))
-        if (
-            state is None
-            or state.placed_at is None
-            or state.elo is None
-            or placement is None
-            or placement.matches_played < PLACEMENT_MATCHES
-        ):
+        if not _is_placed(state):
             return None
-        my_ordinal = ordinal_for_elo(state.elo, state.subdivision)
-        ordinal = func.coalesce(_ordinal_expression(), -1)
-        op_column = func.coalesce(PlayerSeasonOp.op, 0)
-        higher = self._session.scalar(
-            select(func.count())
-            .select_from(RatingAccount)
-            .join(SeasonPlacement, SeasonPlacement.user_id == RatingAccount.user_id)
-            .outerjoin(
-                PlayerSeasonOp,
-                and_(
-                    PlayerSeasonOp.user_id == RatingAccount.user_id,
-                    PlayerSeasonOp.format_id == format_id,
-                    PlayerSeasonOp.season_id == season.id,
-                ),
-            )
+        positioned = self._positioned_rows(
+            season,
+            elos=None,
+            sport_slugs=None,
+            format_ids=(format_id,),
+        )
+        for row in positioned:
+            if row.user_id == user_id:
+                return row.position
+        return None
+
+    def _positioned_rows(
+        self,
+        season: Season,
+        *,
+        elos: Sequence[str] | None,
+        sport_slugs: Sequence[str] | None,
+        format_ids: Sequence[uuid.UUID] | None,
+    ) -> list[OpLeaderboardRow]:
+        statement = (
+            select(PlayerSeasonOp, UserProfile.display_name, SportFormat, Sport)
+            .join(SportFormat, SportFormat.id == PlayerSeasonOp.format_id)
+            .join(Sport, Sport.id == SportFormat.sport_id)
+            .outerjoin(UserProfile, UserProfile.user_id == PlayerSeasonOp.user_id)
             .where(
-                RatingAccount.format_id == format_id,
-                SeasonPlacement.season_id == season.id,
-                SeasonPlacement.matches_played >= PLACEMENT_MATCHES,
-                or_(
-                    ordinal > my_ordinal,
-                    and_(ordinal == my_ordinal, op_column > state.op),
-                    and_(
-                        ordinal == my_ordinal,
-                        op_column == state.op,
-                        RatingAccount.user_id < user_id,
-                    ),
-                ),
+                PlayerSeasonOp.season_id == season.id,
+                PlayerSeasonOp.placed_at.is_not(None),
+                PlayerSeasonOp.elo.is_not(None),
+                PlayerSeasonOp.placement_matches >= PLACEMENT_MATCHES,
             )
         )
-        return int(higher or 0) + 1
+        if format_ids:
+            statement = statement.where(PlayerSeasonOp.format_id.in_(format_ids))
+        if sport_slugs:
+            statement = statement.where(Sport.slug.in_(sport_slugs))
+        if elos:
+            statement = statement.where(PlayerSeasonOp.elo.in_(elos))
+        raw_rows = list(self._session.execute(statement))
+        if not raw_rows:
+            return []
+
+        candidate_formats = {row[0].format_id for row in raw_rows}
+        stats = self._season_match_stats(season, candidate_formats)
+
+        best: dict[uuid.UUID, tuple[tuple[int, int, float, str], int, OpLeaderboardRow]] = {}
+        for state, display_name, sport_format, sport in raw_rows:
+            elo = state.elo
+            if elo is None:  # pragma: no cover - filtrado no SQL
+                continue
+            matches, wins = stats.get((state.user_id, state.format_id), (0, 0))
+            winrate = wins / matches if matches else 0.0
+            ordinal = ordinal_for_elo(elo, state.subdivision)
+            row = OpLeaderboardRow(
+                position=0,
+                user_id=state.user_id,
+                display_name=display_name,
+                division=elo,
+                matches_played=matches,
+                op=state.op,
+                elo=elo,
+                subdivision=state.subdivision,
+                in_legend=bool(state.lenda),
+                format_id=state.format_id,
+                sport_slug=sport.slug,
+                sport_name=sport.name,
+                format_name=sport_format.name,
+                winrate=winrate,
+            )
+            preference = (-ordinal, -state.op, -winrate, str(state.format_id))
+            current = best.get(state.user_id)
+            if current is None or preference < current[0]:
+                best[state.user_id] = (preference, ordinal, row)
+
+        ordered = sorted(
+            best.values(),
+            key=lambda item: (
+                -item[1],
+                -item[2].op,
+                -item[2].winrate,
+                str(item[2].user_id),
+            ),
+        )
+        return [
+            replace(row, position=position) for position, (_, _, row) in enumerate(ordered, start=1)
+        ]
+
+    def _season_match_stats(
+        self,
+        season: Season,
+        format_ids: set[uuid.UUID],
+    ) -> dict[tuple[uuid.UUID, uuid.UUID], tuple[int, int]]:
+        """``(matches, wins)`` por jogador/formato na janela da temporada.
+
+        Fonte canônica: ``MatchParticipant.status == 'checked_in'`` em partida
+        ``FINALIZED`` de lobby ``ranked`` do formato. Empate conta como partida
+        sem vitória.
+        """
+        if not format_ids:
+            return {}
+        match_time = func.coalesce(Match.finalized_at, Match.scheduled_start_at)
+        won = or_(
+            and_(Match.final_result == "TEAM_1", MatchParticipant.team == 1),
+            and_(Match.final_result == "TEAM_2", MatchParticipant.team == 2),
+        )
+        rows = self._session.execute(
+            select(
+                MatchParticipant.user_id,
+                Lobby.format_id,
+                func.count(MatchParticipant.id),
+                func.coalesce(func.sum(case((won, 1), else_=0)), 0),
+            )
+            .join(Match, Match.id == MatchParticipant.match_id)
+            .join(Lobby, Lobby.id == Match.lobby_id)
+            .where(
+                MatchParticipant.status == "checked_in",
+                Match.state == "FINALIZED",
+                Lobby.mode == "ranked",
+                Lobby.format_id.in_(format_ids),
+                match_time >= season.starts_at,
+                match_time < season.ends_at,
+            )
+            .group_by(MatchParticipant.user_id, Lobby.format_id)
+        )
+        return {(row[0], row[1]): (int(row[2]), int(row[3])) for row in rows}
 
     def apply_match(
         self,
@@ -1003,6 +1086,7 @@ __all__ = [
     "EVENT_PLACEMENT",
     "EVENT_RANKED",
     "EVENT_SEASON_RESET",
+    "GlobalLeaderboardResult",
     "OpApplicationResult",
     "OpLeaderboardRow",
     "OpNotApplicable",

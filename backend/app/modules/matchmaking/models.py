@@ -75,7 +75,8 @@ class QueueEntry(Base):
             # ``matched`` fecha a espera sem encerrar a linha (não tem motivo de
             # fechamento). Linhas ``cancelled``/``expired`` antigas podem ficar
             # com motivo nulo no backfill; quando o motivo existe, o instante
-            # precisa existir junto.
+            # precisa existir junto. ``format_deactivated`` fecha as buscas
+            # abertas quando o esporte/formato sai do catálogo.
             "("
             "status IN ('waiting', 'matched')"
             " AND close_reason IS NULL AND closed_at IS NULL"
@@ -84,7 +85,8 @@ class QueueEntry(Base):
             " AND ("
             "close_reason IS NULL"
             " OR ("
-            "close_reason IN ('user_leave', 'replaced', 'expired')"
+            "close_reason IN "
+            "('user_leave', 'replaced', 'expired', 'format_deactivated')"
             " AND closed_at IS NOT NULL"
             ")"
             ")"

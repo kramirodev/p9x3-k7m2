@@ -95,7 +95,7 @@ etapa (§6). Os 9 eventos P0 são:
 |---|---|---|---|
 | `queue_joined` | entrada criada como `waiting` | `entry_id`, `format_id`, `mode`, `level`, `court_preference`, `radius_km`, `region_bucket` | `entry_id:joined` |
 | `queue_updated` | par preservado com nível/quadra alterados | `entry_id`, `changed[]` (`level`, `court_preference`) | `entry_id:updated:<hash>` |
-| `queue_cancelled` | `waiting → cancelled` | `entry_id`, `reason` (`user_leave` ou `replaced`) | `entry_id:cancelled` |
+| `queue_cancelled` | `waiting → cancelled` | `entry_id`, `reason` (`user_leave`, `replaced` ou `format_deactivated`) | `entry_id:cancelled` |
 | `queue_expired` | `waiting → expired` | `entry_id`, `waited_seconds` | `entry_id:expired` |
 | `queue_matched` | `waiting → matched` | `entry_id`, `match_id` (se houver), `lobby_id`/`closed_lobby_id`, `via` (`new_lobby` ou `closed_lobby`), `waited_seconds` | `entry_id:matched` |
 | `lobby_created` | lobby de matchmaking criado | `lobby_id`, `format_id`, `mode`, `size`, `origin=matchmaking` | `lobby_id:created` |
@@ -118,6 +118,10 @@ fluxo de matchmaking; o ciclo do lobby fechado entra no bloco C (§6).
 - **Ciclo do lobby:** `queue_matched` por entrada → `lobby_created` → `match_created` uma vez.
 - **Cancelamento do lobby:** `lobby_cancelled` e, para cada entrada `matched` daquele lobby,
   `queue_match_invalidated`.
+- **Desativação de esporte/formato (Q-94):** `queue_cancelled` (`reason=format_deactivated`)
+  uma vez por entrada `waiting` do formato (ou de todos os formatos do esporte), na mesma
+  transação da desativação. Entradas `matched` e lobbies/partidas formados não mudam.
+  Reexecutar a desativação não reemite o evento.
 
 ### 3.2 Regras
 
@@ -133,9 +137,9 @@ fluxo de matchmaking; o ciclo do lobby fechado entra no bloco C (§6).
   deixa de listá-la e o funil recebe `queue_match_invalidated`.
 - **`queue_updated`** só existe para par preservado; não é um novo `queue_joined`.
 - **Dependência de schema:** `queue_cancelled.reason` e `queue_expired` auditáveis exigem
-  `queue_entries.closed_at` + `close_reason` (`user_leave`, `replaced`, `expired`), migração
-  aprovada em 08/12 e ainda ausente no `main` (`07d1182`). A migração entra depois da
-  `e3f4a5b6c7d8` para não criar dois heads.
+  `queue_entries.closed_at` + `close_reason` (`user_leave`, `replaced`, `expired`,
+  `format_deactivated`). A migração `4cb9a1d2e3f4` (Q-94) amplia o CHECK para o motivo de
+  desativação do catálogo.
 
 ---
 

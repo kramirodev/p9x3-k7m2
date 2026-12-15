@@ -1,25 +1,12 @@
-import {
-  DEFAULT_CARD_THEME_ID,
-  isCardThemeId,
-  isThemeId,
-  SOLID_CARD_THEME_ID,
-  themeById,
-  type CardThemeId,
-} from '../ui/themes.ts';
+import { DEFAULT_CARD_THEME_ID, resolveCardThemeId, type CardThemeId } from '../ui/themes.ts';
 
 /**
- * `theme_id` do perfil → card do aparelho. Só arte do catálogo ou `sem-arte`
- * viram card; `claro`/`escuro` são legado do tema do app e valores fora do
- * catálogo retornam `null` (o chamador escolhe o fallback).
+ * `theme_id` do perfil → card do aparelho. Só existe o card padrão; qualquer
+ * id antigo/removido (`sem-arte`, artes, `claro`/`escuro`, desconhecido) ou
+ * `null` cai nele.
  */
-export function cardThemeIdFor(stored: string | null | undefined): CardThemeId | null {
-  if (stored === SOLID_CARD_THEME_ID) {
-    return stored;
-  }
-  if (isThemeId(stored) && stored !== 'claro' && stored !== 'escuro') {
-    return stored;
-  }
-  return null;
+export function cardThemeIdFor(stored: string | null | undefined): CardThemeId {
+  return resolveCardThemeId(stored);
 }
 
 export type CardThemeSource = {
@@ -30,28 +17,13 @@ export type CardThemeSource = {
 };
 
 /**
- * Fonte do card renderizado: servidor > cache.
- * - servidor ainda sem resposta: o cache acelera a abertura offline;
- * - `null`: o jogador não escolheu card → padrão;
- * - arte conhecida/`sem-arte`: a escolha do servidor;
- * - id desconhecido (build novo ou valor legado): fallback do catálogo, sem
- *   sobrescrever o valor guardado no servidor.
+ * Fonte do card renderizado: servidor e cache (mesmo antigo) sempre resolvem
+ * para o card padrão. A assinatura é mantida para os testes da política de
+ * fallback; nenhum id escolhido é aceito ou propagado.
  */
 export function resolveCardTheme({
-  serverThemeId,
-  cachedCardThemeId,
+  serverThemeId: _serverThemeId,
+  cachedCardThemeId: _cachedCardThemeId,
 }: CardThemeSource): CardThemeId {
-  if (serverThemeId === undefined) {
-    return isCardThemeId(cachedCardThemeId) ? cachedCardThemeId : DEFAULT_CARD_THEME_ID;
-  }
-
-  const serverCard = cardThemeIdFor(serverThemeId);
-  if (serverCard) {
-    return serverCard;
-  }
-  if (serverThemeId === null) {
-    return DEFAULT_CARD_THEME_ID;
-  }
-  // `themeById` é tolerante: id fora do catálogo cai no primeiro tema (claro).
-  return themeById(serverThemeId).id;
+  return DEFAULT_CARD_THEME_ID;
 }

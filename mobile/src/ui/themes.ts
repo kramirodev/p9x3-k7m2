@@ -12,18 +12,19 @@ export type ThemeId =
   | 'ceu-vermelho'
   | 'ceu-claro';
 
+/** Card padrão e único card de perfil disponível no app. */
+export const DEFAULT_CARD_THEME_ID = 'noite-quadra' as const;
+
+/** Preferência do card do perfil: só existe o card padrão. */
+export type CardThemeId = typeof DEFAULT_CARD_THEME_ID;
+
 /**
- * Id do card sem arte: fundo sólido, sem imagem. Não entra em `themes` (o
- * catálogo de artes), mas é um `theme_id` válido no servidor — o backend
- * aceita qualquer id no padrão `^[a-z0-9][a-z0-9-]{0,39}$`.
+ * Resolve qualquer `theme_id` (nulo, cache antigo, arte removida, tema do app
+ * ou valor desconhecido) para o único card disponível.
  */
-export const SOLID_CARD_THEME_ID = 'sem-arte';
-
-/** Preferência do card: uma arte do catálogo ou o fundo sólido. */
-export type CardThemeId = ThemeId | typeof SOLID_CARD_THEME_ID;
-
-/** Card usado quando o servidor responde `theme_id` nulo (sem escolha). */
-export const DEFAULT_CARD_THEME_ID: CardThemeId = 'noite-quadra';
+export function resolveCardThemeId(_id: string | null | undefined): CardThemeId {
+  return DEFAULT_CARD_THEME_ID;
+}
 
 export type Theme = {
   id: ThemeId;
@@ -287,28 +288,17 @@ export function isThemeId(value: unknown): value is ThemeId {
   return typeof value === 'string' && themes.some((theme) => theme.id === value);
 }
 
-/** Aceita as artes do catálogo e o id local do card sem arte. */
+/** Só o card padrão é um card de perfil válido; artes removidas não são. */
 export function isCardThemeId(value: unknown): value is CardThemeId {
-  return value === SOLID_CARD_THEME_ID || isThemeId(value);
-}
-
-/** Nome do card sem arte no rodapé do cartão. */
-export const SOLID_CARD_THEME_NAME = 'Sem arte';
-
-/** `true` quando o card usa fundo sólido em vez de uma arte. */
-export function isSolidCardTheme(value: string | null | undefined): boolean {
-  return value === SOLID_CARD_THEME_ID;
+  return value === DEFAULT_CARD_THEME_ID;
 }
 
 /**
- * Nome legível do tema do card (inclui o card sem arte). `null`/ausente usa o
- * card padrão; id desconhecido cai no fallback de `themeById`.
+ * Nome legível do card do perfil. Qualquer id legado/removido cai no card
+ * padrão, então o rodapé nunca anuncia um tema que deixou de existir.
  */
 export function cardThemeName(id: string | null | undefined): string {
-  if (isSolidCardTheme(id)) {
-    return SOLID_CARD_THEME_NAME;
-  }
-  return themeById(id || DEFAULT_CARD_THEME_ID).name;
+  return themeById(resolveCardThemeId(id)).name;
 }
 
 /** Fallback tolerante: id desconhecido cai no tema claro. */

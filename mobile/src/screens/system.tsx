@@ -42,7 +42,6 @@ import {
 } from '../ui/kit';
 import { formatDateShort } from '../ui/datetime';
 import { Text } from '../ui/text';
-import { CardThemePicker } from '../ui/CardThemePicker';
 import type { ScreenDef } from './types';
 
 type SettingsItem = {
@@ -274,19 +273,6 @@ function Customization() {
             </SegBtn>
           </Seg>
         </View>
-      </Card>
-      <Card>
-        <Txt variant="h3">Card do perfil</Txt>
-        <Txt variant="tiny" style={{ marginTop: 4 }}>
-          Muda as cores do card do seu perfil e do card compartilhável.
-        </Txt>
-        <View style={{ marginTop: 12 }}>
-          <CardThemePicker />
-        </View>
-        <Txt variant="tiny" style={{ marginTop: 10 }}>
-          O card é salvo na sua conta e aparece no perfil que outros jogadores veem. Sem conexão,
-          ele fica em cache neste aparelho e é enviado de novo ao abrir o app.
-        </Txt>
       </Card>
       <Card>
         <Txt variant="h3">Densidade dos cartões</Txt>

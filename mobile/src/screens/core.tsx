@@ -115,7 +115,6 @@ import { Text } from '../ui/text';
 import { duration, easing, useReducedMotion } from '../ui/motion';
 import { tierLabel } from '../ui/TierEmblem';
 import { CardShareSheet, StoryShareCard } from '../ui/CardShareSheet';
-import { CardThemePicker } from '../ui/CardThemePicker';
 import { ProfileCard, type ProfileCardData } from '../ui/ProfileCard';
 import { PlayerAvatar } from '../ui/PlayerAvatar';
 import { AvatarSheet } from '../ui/AvatarSheet';
@@ -2212,7 +2211,7 @@ function seasonLabelFor(date: Date = new Date()): string {
 
 function ProfileMe() {
   const nav = useNav();
-  const { palette, cardThemeId } = useTheme();
+  const { palette } = useTheme();
   const {
     profile,
     progress,
@@ -2352,14 +2351,7 @@ function ProfileMe() {
               backgroundColor: palette.bg,
             }}
           >
-            <ProfileCard
-              data={cardData}
-              variant="shared"
-              imageMode
-              width={360}
-              height={450}
-              themeId={cardThemeId}
-            />
+            <ProfileCard data={cardData} variant="shared" imageMode width={360} height={450} />
           </View>
           <View
             ref={storyTarget}
@@ -2389,7 +2381,6 @@ function ProfileMe() {
           <ProfileCard
             data={cardData}
             variant="own"
-            themeId={cardThemeId}
             onPress={() => nav.go('profile-edit')}
             onPressLabel="Editar perfil"
             onPressBadges={() => nav.go('badges')}
@@ -2560,7 +2551,6 @@ function ProfileMe() {
 
 function ProfileOther() {
   const nav = useNav();
-  const { cardThemeId: ownCardThemeId } = useTheme();
   const {
     profile,
     clan,
@@ -2709,9 +2699,6 @@ function ProfileOther() {
     catalog: visualCatalog,
     avatarUrl: isSelf ? (avatar?.avatar_url ?? null) : (player?.avatar_url ?? null),
   };
-  // O cartão do perfil usa a arte escolhida em "Card do perfil" (cardThemeId),
-  // nunca o tema claro/escuro do app. O olhinho é a prévia do próprio cartão.
-  const cardThemeId = isSelf ? ownCardThemeId : publicCard.themeId;
   const openEditor = () => {
     const target = avatarTargetFor('me');
     if (target) {
@@ -2780,7 +2767,6 @@ function ProfileOther() {
       <ProfileCard
         data={cardData}
         variant="shared"
-        themeId={cardThemeId}
         avatarLabel={isSelf ? 'Editar perfil' : undefined}
         onPressAvatar={isSelf ? openEditor : undefined}
       />
@@ -2978,18 +2964,6 @@ function ProfileEdit() {
               Editar insígnias
             </Btn>
           </View>
-        </Card>
-        <Card>
-          <Txt variant="h3">Card do perfil</Txt>
-          <Txt variant="tiny" style={{ marginTop: 4 }}>
-            Muda a arte e as cores do seu card e do compartilhável.
-          </Txt>
-          <View style={{ marginTop: 12 }}>
-            <CardThemePicker />
-          </View>
-          <Txt variant="tiny" style={{ marginTop: 8 }}>
-            A escolha do card é salva na hora.
-          </Txt>
         </Card>
         <Card>
           <Txt variant="h3">Esporte principal</Txt>

@@ -25,10 +25,12 @@ import type {
   ModerationAction,
   ModerationReport,
   MyClanRequest,
-  MyRating,
   Notification,
   PlayerRelation,
   PlayerSearchResult,
+  Ranking as RankingData,
+  RankingEntry,
+  Sport,
   SportFormat,
 } from '../api/types';
 import { useApp } from '../state/app';
@@ -71,6 +73,24 @@ import {
   visibleOutgoing,
 } from '../state/socialOverlay';
 import { eloFromProgress, rankingEntryDisplay } from '../state/elo';
+import {
+  DEFAULT_RANKING_FILTERS,
+  RANKING_ELO_OPTIONS,
+  RANKING_POSITION_OPTIONS,
+  activeRankingFilterCount,
+  clearRankingFilters,
+  hasMoreRankingEntries,
+  hasRankingMembershipFilters,
+  isDefaultRankingFilters,
+  meCardModel,
+  normalizeRankingFilters,
+  rankingEntryMetaLabel,
+  rankingFilterSummary,
+  rankingPlayerStatsLabel,
+  rankingRequestParams,
+  toggleRankingValue,
+  type RankingFilters,
+} from '../state/rankingFilters';
 import { friendChatPreview } from '../state/friendChat';
 import { notificationRouteFor } from '../state/notificationRoutes';
 import {
@@ -126,7 +146,7 @@ import {
   TextBtn,
   Txt,
 } from '../ui/kit';
-import { divisionLabel, dateOnly, formatTime, number, shortDateTime } from '../ui/datetime';
+import { dateOnly, formatTime, number, shortDateTime } from '../ui/datetime';
 import { Text } from '../ui/text';
 import type { ScreenDef, ScreenProps } from './types';
 
@@ -4874,33 +4894,236 @@ function ClanRanking() {
   );
 }
 
+function RankingFilterFooter({
+  draft,
+  onApply,
+}: {
+  draft: RankingFilters;
+  onApply: (filters: RankingFilters) => void;
+}) {
+  const close = useSheetClose();
+  const applying = useRef(false);
+  return (
+    <BtnRow>
+      <Btn tone="ghost" onPress={() => close()}>
+        Voltar
+      </Btn>
+      <Btn
+        tone="primary"
+        onPress={() => {
+          if (applying.current) {
+            return;
+          }
+          applying.current = true;
+          close(() => onApply(normalizeRankingFilters(draft)));
+        }}
+      >
+        Aplicar filtros
+      </Btn>
+    </BtnRow>
+  );
+}
+
+function RankingFilterForm({
+  visible,
+  filters,
+  catalog,
+  catalogBusy,
+  catalogFailed,
+  onRetryCatalog,
+  onApply,
+  onClose,
+}: {
+  visible: boolean;
+  filters: RankingFilters;
+  catalog: Sport[];
+  catalogBusy: boolean;
+  catalogFailed: boolean;
+  onRetryCatalog: () => void;
+  onApply: (filters: RankingFilters) => void;
+  onClose: () => void;
+}) {
+  const [draft, setDraft] = useState<RankingFilters>(() => normalizeRankingFilters(filters));
+  const sports = useMemo(() => {
+    const seen = new Set<string>();
+    return catalog.filter((sport) => {
+      if (!sport.slug || seen.has(sport.slug)) {
+        return false;
+      }
+      seen.add(sport.slug);
+      return true;
+    });
+  }, [catalog]);
+
+  return (
+    <BottomSheetFrame
+      visible={visible}
+      onClose={onClose}
+      title="Filtrar ranking"
+      subtitle="Elo, posição e esporte combinam entre si."
+      accessibilityLabel="Filtrar ranking"
+      footer={<RankingFilterFooter draft={draft} onApply={onApply} />}
+    >
+      <View style={{ gap: 16 }}>
+        <Field label="Elo">
+          <ChipRow>
+            {RANKING_ELO_OPTIONS.map((option) => {
+              const on = draft.elo.includes(option.value);
+              return (
+                <Chip
+                  key={option.value}
+                  on={on}
+                  onPress={() =>
+                    setDraft((current) => ({
+                      ...current,
+                      elo: toggleRankingValue(current.elo, option.value),
+                    }))
+                  }
+                  accessibilityLabel={`Elo ${option.label}, ${on ? 'selecionado' : 'não selecionado'}`}
+                >
+                  {option.label}
+                </Chip>
+              );
+            })}
+          </ChipRow>
+        </Field>
+        <Field label="Posição">
+          <ChipRow>
+            {RANKING_POSITION_OPTIONS.map((option) => (
+              <Chip
+                key={option.key}
+                on={draft.position === option.key}
+                onPress={() => setDraft((current) => ({ ...current, position: option.key }))}
+                accessibilityLabel={`Posição ${option.label}`}
+              >
+                {option.label}
+              </Chip>
+            ))}
+          </ChipRow>
+          <Txt variant="tiny">A posição é recalculada dentro do elo e dos esportes escolhidos.</Txt>
+        </Field>
+        <Field label="Esporte">
+          {catalogFailed ? (
+            <View style={{ gap: 4 }}>
+              <Txt variant="tiny">Não foi possível carregar os esportes.</Txt>
+              <TextBtn onPress={onRetryCatalog}>Tentar novamente</TextBtn>
+            </View>
+          ) : catalogBusy ? (
+            <Txt variant="tiny">Carregando esportes…</Txt>
+          ) : sports.length === 0 ? (
+            <Txt variant="tiny">Nenhum esporte disponível.</Txt>
+          ) : (
+            <ChipRow>
+              <Chip
+                on={draft.sports.length === 0}
+                onPress={() => setDraft((current) => ({ ...current, sports: [] }))}
+                accessibilityLabel="Todos os esportes"
+              >
+                Todos
+              </Chip>
+              {sports.map((sport) => {
+                const on = draft.sports.includes(sport.slug);
+                return (
+                  <Chip
+                    key={sport.slug}
+                    on={on}
+                    onPress={() =>
+                      setDraft((current) => ({
+                        ...current,
+                        sports: toggleRankingValue(current.sports, sport.slug),
+                      }))
+                    }
+                    accessibilityLabel={`${sport.name}, ${on ? 'selecionado' : 'não selecionado'}`}
+                  >
+                    {sport.name}
+                  </Chip>
+                );
+              })}
+            </ChipRow>
+          )}
+        </Field>
+        <TextBtn
+          muted
+          onPress={() => setDraft(clearRankingFilters())}
+          disabled={isDefaultRankingFilters(draft)}
+        >
+          Limpar seleção
+        </TextBtn>
+      </View>
+    </BottomSheetFrame>
+  );
+}
+
+function RankingFilterSheet({
+  visible,
+  filters,
+  catalog,
+  catalogBusy,
+  catalogFailed,
+  onRetryCatalog,
+  onApply,
+  onClose,
+}: {
+  visible: boolean;
+  filters: RankingFilters;
+  catalog: Sport[];
+  catalogBusy: boolean;
+  catalogFailed: boolean;
+  onRetryCatalog: () => void;
+  onApply: (filters: RankingFilters) => void;
+  onClose: () => void;
+}) {
+  // Remonta ao abrir: o rascunho sempre nasce do estado aplicado.
+  return (
+    <RankingFilterForm
+      key={visible ? 'open' : 'closed'}
+      visible={visible}
+      filters={filters}
+      catalog={catalog}
+      catalogBusy={catalogBusy}
+      catalogFailed={catalogFailed}
+      onRetryCatalog={onRetryCatalog}
+      onApply={onApply}
+      onClose={onClose}
+    />
+  );
+}
+
+const RANKING_PAGE_SIZE = 20;
+
+type RankingPlayerResult = {
+  key: string;
+  status: 'ready' | 'error';
+  entries: RankingEntry[];
+  total: number;
+  me: RankingEntry | null;
+  scope: RankingData['scope'] | null;
+};
+
+let rankingFiltersCache: RankingFilters = DEFAULT_RANKING_FILTERS;
+
+function rankingEntryRowKey(item: RankingEntry): string {
+  return `${item.user_id}|${item.position}|${item.format_id}|${item.sport_slug}`;
+}
+
 function Ranking() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { session, primaryFormatId, loadRating, clan, visualCatalog, avatar } = useApp();
+  const { session, primaryFormatId, clan, visualCatalog, avatar, catalog } = useApp();
   const token = session?.accessToken ?? null;
   const { formats, busy: catalogBusy, failed: catalogFailed, retry } = useFormatOptions();
   const [selected, setSelected] = useState<string | null>(null);
   const [tab, setTab] = useState<'Jogadores' | 'Clãs'>('Jogadores');
-  const [result, setResult] = useState<{
+  const [filters, setFiltersState] = useState<RankingFilters>(() =>
+    normalizeRankingFilters(rankingFiltersCache),
+  );
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [result, setResult] = useState<RankingPlayerResult | null>(null);
+  // Preso à chave da consulta: trocar filtro/retry zera o estado de "carregar
+  // mais" sem setState dentro do effect.
+  const [loadMoreState, setLoadMoreState] = useState<{
     key: string;
-    status: 'ready' | 'error';
-    entries?: {
-      position: number;
-      name: string;
-      division: string;
-      divisionCode?: string;
-      divisionProgress?: number | null;
-      matches: number;
-      avatarUrl?: string | null;
-      userId?: string;
-      op: number;
-      elo: string | null;
-      subdivision: number | null;
-      inLegend: boolean;
-    }[];
-    myRating?: MyRating | null;
-    ratingError?: boolean;
+    status: 'loading' | 'error';
   } | null>(null);
   const [clanResult, setClanResult] = useState<{
     key: string;
@@ -4912,6 +5135,14 @@ function Ranking() {
   // (antes, trocar de aba durante a carga deixava o ranking preso no skeleton).
   const playerSeq = useRef(0);
   const clanSeq = useRef(0);
+  const loadMoreLock = useRef(false);
+
+  const applyFilters = useCallback((next: RankingFilters) => {
+    const normalized = normalizeRankingFilters(next);
+    rankingFiltersCache = normalized;
+    setFiltersState(normalized);
+  }, []);
+  const clearFilters = useCallback(() => applyFilters(clearRankingFilters()), [applyFilters]);
 
   const formatId = useMemo(() => {
     if (selected && formats.some((format) => format.id === selected)) {
@@ -4923,76 +5154,123 @@ function Ranking() {
     return formats[0]?.id ?? null;
   }, [formats, primaryFormatId, selected]);
 
-  const requestKey = `${formatId ?? 'none'}|${retryTick}`;
-  const status: 'idle' | 'loading' | 'ready' | 'error' = !formatId
+  // Ranking de jogadores: global por elo/OP, sem format_id; os filtros
+  // (elo/esporte/posição) só mudam a chave da consulta.
+  const filtersKey = JSON.stringify(filters);
+  const requestKey = `${filtersKey}|${retryTick}`;
+  const resultReady = result?.key === requestKey;
+  const playerStatus: 'idle' | 'loading' | 'ready' | 'error' = !token
     ? 'idle'
-    : result?.key === requestKey
-      ? result.status
+    : resultReady
+      ? result!.status
       : 'loading';
-  const entries = result?.key === requestKey ? (result.entries ?? []) : [];
-  const myRating = result?.key === requestKey ? (result.myRating ?? null) : null;
-  const ratingError = result?.key === requestKey ? !!result.ratingError : false;
-  const myElo = eloFromProgress(
-    myRating?.division ?? null,
-    myRating?.progress ?? null,
-    !!myRating?.provisional,
+  const entries = resultReady ? result!.entries : [];
+  const total = resultReady ? result!.total : 0;
+  const me = resultReady ? result!.me : null;
+  const scope = resultReady ? result!.scope : null;
+  const activeCount = activeRankingFilterCount(filters);
+  const loadMoreBusy = loadMoreState?.key === requestKey && loadMoreState.status === 'loading';
+  const loadMoreError = loadMoreState?.key === requestKey && loadMoreState.status === 'error';
+  const summary = rankingFilterSummary(
+    filters,
+    (slug) => catalog.find((sport) => sport.slug === slug)?.name,
   );
-  // Elo canônico do servidor no cartão "Você"; o legado só cobre colocação.
-  const myServerElo = rankingEntryDisplay({
-    op: myRating?.op,
-    elo: myRating?.elo,
-    subdivision: myRating?.subdivision,
-    inLegend: myRating?.in_legend,
+  const meServerElo = rankingEntryDisplay({
+    op: me?.op,
+    elo: me?.elo,
+    subdivision: me?.subdivision,
+    inLegend: me?.in_legend,
+  });
+  const meLegacyElo =
+    me && !meServerElo.eloLabel ? eloFromProgress(me.division, me.progress ?? null).label : null;
+  const meModel = meCardModel({
+    me,
+    eloLabel: meServerElo.eloLabel ?? meLegacyElo,
+    filterActive: hasRankingMembershipFilters(filters),
+    ratingError: playerStatus === 'error',
+    loading: playerStatus === 'loading' || playerStatus === 'idle',
   });
 
   useEffect(() => {
-    if (!token || !formatId) {
+    if (!token) {
       return;
     }
     const run = ++playerSeq.current;
-    Promise.all([
-      api.ratings.ranking(token, formatId, 20),
-      loadRating(formatId)
-        .then((value) => ({ ok: true as const, value }))
-        .catch(() => ({ ok: false as const, value: null })),
-    ])
-      .then(([ranking, mine]) => {
+    loadMoreLock.current = false;
+    api.ratings
+      .ranking(token, rankingRequestParams(filters, { limit: RANKING_PAGE_SIZE, offset: 0 }))
+      .then((response) => {
         if (run !== playerSeq.current) {
           return;
         }
         setResult({
           key: requestKey,
           status: 'ready',
-          entries: ranking.entries.map((item) => ({
-            position: item.position,
-            name: item.display_name ?? 'Jogador',
-            division: divisionLabel(item.division),
-            divisionCode: item.division,
-            divisionProgress: item.progress ?? null,
-            matches: item.matches_played,
-            avatarUrl: avatarUrlForUser({
-              userId: item.user_id,
-              avatarUrl: item.avatar_url,
-              selfUserId: session?.userId,
-              selfAvatarUrl: avatar?.avatar_url,
-            }),
-            userId: item.user_id,
-            op: item.op,
-            elo: item.elo,
-            subdivision: item.subdivision,
-            inLegend: item.in_legend,
-          })),
-          myRating: mine.value,
-          ratingError: !mine.ok,
+          entries: response.entries,
+          total: response.total,
+          me: response.me,
+          scope: response.scope,
         });
       })
       .catch(() => {
         if (run !== playerSeq.current) {
           return;
         }
-        setResult({ key: requestKey, status: 'error' });
+        setResult({
+          key: requestKey,
+          status: 'error',
+          entries: [],
+          total: 0,
+          me: null,
+          scope: null,
+        });
       });
-  }, [token, formatId, requestKey, loadRating, session?.userId, avatar?.avatar_url]);
+  }, [token, requestKey, filters]);
+
+  const loadMore = () => {
+    if (!token || loadMoreLock.current || !resultReady || result!.status !== 'ready') {
+      return;
+    }
+    if (!hasMoreRankingEntries(result!.entries.length, result!.total)) {
+      return;
+    }
+    const run = playerSeq.current;
+    const offset = result!.entries.length;
+    loadMoreLock.current = true;
+    setLoadMoreState({ key: requestKey, status: 'loading' });
+    api.ratings
+      .ranking(token, rankingRequestParams(filters, { limit: RANKING_PAGE_SIZE, offset }))
+      .then((response) => {
+        if (run !== playerSeq.current) {
+          return;
+        }
+        setResult((current) => {
+          if (!current || current.key !== requestKey || current.status !== 'ready') {
+            return current;
+          }
+          const seen = new Set(current.entries.map(rankingEntryRowKey));
+          const appended = response.entries.filter((item) => !seen.has(rankingEntryRowKey(item)));
+          return {
+            ...current,
+            entries: [...current.entries, ...appended],
+            total: response.total,
+            me: response.me ?? current.me,
+            scope: response.scope,
+          };
+        });
+        setLoadMoreState(null);
+      })
+      .catch(() => {
+        if (run === playerSeq.current) {
+          setLoadMoreState({ key: requestKey, status: 'error' });
+        }
+      })
+      .finally(() => {
+        if (run === playerSeq.current) {
+          loadMoreLock.current = false;
+        }
+      });
+  };
 
   const clanRequestKey = `${formatId ?? 'none'}|${retryTick}`;
   const clanStatus: 'idle' | 'loading' | 'ready' | 'error' =
@@ -5024,7 +5302,6 @@ function Ranking() {
       });
   }, [tab, token, formatId, clanRequestKey]);
 
-  const hasMatches = (myRating?.matches_played ?? 0) > 0;
   const formatName = formats.find((format) => format.id === formatId)?.name ?? 'Formato';
   const clanEntries = clanResult?.key === clanRequestKey ? (clanResult.data?.entries ?? []) : [];
   const myClanEntry = clan ? clanEntries.find((item) => item.clan_id === clan.id) : undefined;
@@ -5032,7 +5309,7 @@ function Ranking() {
   const seasonCode = `T${Math.floor(new Date().getMonth() / 3) + 1}`;
 
   return (
-    <Page brandHeader rightNode={<Muted>{formatName}</Muted>}>
+    <Page brandHeader rightNode={<Muted>{tab === 'Clãs' ? formatName : 'Global'}</Muted>}>
       <View style={{ marginTop: -2 }}>
         <View style={{ minHeight: 148, justifyContent: 'center' }}>
           <View style={{ width: '68%', zIndex: 2, gap: 6 }}>
@@ -5100,18 +5377,14 @@ function Ranking() {
                   fontVariant: ['tabular-nums'],
                 }}
               >
-                {myRating?.position != null ? `#${myRating.position}` : '—'}
+                {meModel.positionText}
               </Text>
               <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: '800', color: palette.ink }}>
-                {`${myRating?.matches_played ?? 0} partidas`}
+                {meModel.matchesText}
               </Text>
             </View>
-            <Text numberOfLines={1} style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
-              {ratingError
-                ? 'Posição indisponível'
-                : hasMatches
-                  ? `${myServerElo.eloLabel ?? myElo.label}`
-                  : 'Sem partidas neste formato'}
+            <Text numberOfLines={2} style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
+              {meModel.detailText}
             </Text>
           </View>
 
@@ -5167,25 +5440,27 @@ function Ranking() {
         </View>
       </View>
 
-      {formats.length > 1 ? (
-        <ChipRow>
-          {formats.map((format) => (
-            <Chip
-              key={format.id}
-              on={format.id === formatId}
-              onPress={() => setSelected(format.id)}
-              accessibilityLabel={`Ranking de ${format.name}`}
-            >
-              {format.name}
-            </Chip>
-          ))}
-        </ChipRow>
-      ) : catalogBusy ? (
-        <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
-          Carregando formatos…
-        </Text>
-      ) : catalogFailed ? (
-        <TextBtn onPress={() => void retry()}>Tentar carregar formatos</TextBtn>
+      {tab === 'Clãs' ? (
+        formats.length > 1 ? (
+          <ChipRow>
+            {formats.map((format) => (
+              <Chip
+                key={format.id}
+                on={format.id === formatId}
+                onPress={() => setSelected(format.id)}
+                accessibilityLabel={`Ranking de ${format.name}`}
+              >
+                {format.name}
+              </Chip>
+            ))}
+          </ChipRow>
+        ) : catalogBusy ? (
+          <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
+            Carregando formatos…
+          </Text>
+        ) : catalogFailed ? (
+          <TextBtn onPress={() => void retry()}>Tentar carregar formatos</TextBtn>
+        ) : null
       ) : null}
 
       <View
@@ -5232,155 +5507,219 @@ function Ranking() {
       </View>
 
       {tab === 'Jogadores' ? (
-        status === 'loading' ? (
-          <LoadingState label="Carregando ranking." variant="list" />
-        ) : status === 'error' ? (
-          <StateScreen
-            icon="wifi-off"
-            title="Ranking indisponível"
-            text="Não foi possível buscar o ranking deste formato."
-            actions={
-              <Btn tone="primary" onPress={() => setRetryTick((value) => value + 1)}>
-                Tentar novamente
+        <>
+          <View style={{ gap: 8 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <Btn tone="ghost" small icon="filter" onPress={() => setFiltersOpen(true)}>
+                {activeCount > 0 ? `Filtros (${activeCount})` : 'Filtros'}
               </Btn>
-            }
-          />
-        ) : entries.length === 0 ? (
-          <EmptyState
-            title="Ranking vazio"
-            text="Jogadores aparecem aqui depois das primeiras partidas ranqueadas neste formato."
-            actions={
-              <Btn tone="primary" onPress={() => nav.go('queue', { mode: 'ranked' })}>
-                Buscar partida ranqueada
-              </Btn>
-            }
-          />
-        ) : (
-          <View style={{ borderBottomWidth: 1, borderBottomColor: palette.line }}>
-            {entries.map((item) => {
-              const selfId = session?.userId ?? null;
-              const mine =
-                selfId != null ? item.userId === selfId : myRating?.position === item.position;
-              const elo = eloFromProgress(
-                item.divisionCode ?? item.division,
-                item.divisionProgress ?? null,
-              );
-              const serverElo = rankingEntryDisplay({
-                op: item.op,
-                elo: item.elo,
-                subdivision: item.subdivision,
-                inLegend: item.inLegend,
-              });
-              const eloLabel = serverElo.eloLabel ?? elo.label;
-              // Linha clicável: abre o perfil público do jogador quando o
-              // servidor mandou o id. Sem id, a linha continua informativa.
-              const openProfile = item.userId
-                ? () =>
-                    mine
-                      ? nav.go('profile-me')
-                      : nav.go('profile-other', { userId: item.userId, name: item.name })
-                : undefined;
-              const rowStyle = (pressed: boolean) =>
-                ({
-                  paddingVertical: 12,
-                  paddingHorizontal: mine ? 12 : 0,
-                  marginHorizontal: mine ? -12 : 0,
-                  borderTopWidth: 1,
-                  borderTopColor: palette.line,
-                  borderLeftWidth: mine ? 4 : 0,
-                  borderLeftColor: mine ? palette.ink : 'transparent',
-                  backgroundColor: mine ? palette.surface2 : 'transparent',
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                  opacity: pressed ? 0.72 : 1,
-                }) as const;
-              return (
-                <Pressable
-                  key={item.position}
-                  onPress={openProfile}
-                  disabled={!openProfile}
-                  accessibilityRole={openProfile ? 'button' : undefined}
-                  accessibilityLabel={
-                    openProfile
-                      ? `Abrir perfil de ${item.name}, posição ${item.position}`
-                      : undefined
-                  }
-                  style={({ pressed }) => rowStyle(pressed && !!openProfile)}
-                >
-                  <View
-                    style={{
+              {activeCount > 0 ? (
+                <TextBtn muted onPress={clearFilters}>
+                  Limpar
+                </TextBtn>
+              ) : null}
+            </View>
+            {activeCount > 0 && summary ? (
+              <Txt variant="tiny" numberOfLines={2}>
+                {summary}
+              </Txt>
+            ) : null}
+          </View>
+          {playerStatus === 'loading' || playerStatus === 'idle' ? (
+            <LoadingState label="Carregando ranking." variant="list" />
+          ) : playerStatus === 'error' ? (
+            <StateScreen
+              icon="wifi-off"
+              title="Ranking indisponível"
+              text="Não foi possível buscar o ranking global."
+              actions={
+                <Btn tone="primary" onPress={() => setRetryTick((value) => value + 1)}>
+                  Tentar novamente
+                </Btn>
+              }
+            />
+          ) : entries.length === 0 ? (
+            <EmptyState
+              title={activeCount > 0 ? 'Nenhum jogador com esses filtros' : 'Ranking vazio'}
+              text={
+                activeCount > 0
+                  ? 'Nenhum jogador atende à combinação de elo, posição e esporte escolhida.'
+                  : 'Jogadores aparecem aqui depois das primeiras partidas ranqueadas.'
+              }
+              actions={
+                activeCount > 0 ? (
+                  <Btn tone="primary" onPress={clearFilters}>
+                    Limpar filtros
+                  </Btn>
+                ) : (
+                  <Btn tone="primary" onPress={() => nav.go('queue', { mode: 'ranked' })}>
+                    Buscar partida ranqueada
+                  </Btn>
+                )
+              }
+            />
+          ) : (
+            <>
+              {scope?.legacy_fallback ? (
+                <Notice tone="blue" icon="info">
+                  Temporada sem ranking global: exibindo a colocação legada deste formato.
+                </Notice>
+              ) : null}
+              <View style={{ borderBottomWidth: 1, borderBottomColor: palette.line }}>
+                {entries.map((item) => {
+                  const selfId = session?.userId ?? null;
+                  const mine = selfId != null && item.user_id === selfId;
+                  const name = item.display_name ?? 'Jogador';
+                  const legacyElo = eloFromProgress(item.division, item.progress ?? null);
+                  const serverElo = rankingEntryDisplay({
+                    op: item.op,
+                    elo: item.elo,
+                    subdivision: item.subdivision,
+                    inLegend: item.in_legend,
+                  });
+                  const eloLabel = serverElo.eloLabel ?? legacyElo.label;
+                  const metaLabel = rankingEntryMetaLabel(
+                    eloLabel,
+                    item.sport_name,
+                    item.format_name,
+                  );
+                  const statsLabel = rankingPlayerStatsLabel(item.matches_played, item.winrate);
+                  const avatarUrl = avatarUrlForUser({
+                    userId: item.user_id,
+                    avatarUrl: item.avatar_url,
+                    selfUserId: session?.userId,
+                    selfAvatarUrl: avatar?.avatar_url,
+                  });
+                  const openProfile = mine
+                    ? () => nav.go('profile-me')
+                    : () => nav.go('profile-other', { userId: item.user_id, name });
+                  const rowStyle = (pressed: boolean) =>
+                    ({
+                      paddingVertical: 12,
+                      paddingHorizontal: mine ? 12 : 0,
+                      marginHorizontal: mine ? -12 : 0,
+                      borderTopWidth: 1,
+                      borderTopColor: palette.line,
+                      borderLeftWidth: mine ? 4 : 0,
+                      borderLeftColor: mine ? palette.ink : 'transparent',
+                      backgroundColor: mine ? palette.surface2 : 'transparent',
                       flexDirection: 'row',
                       alignItems: 'center',
+                      justifyContent: 'space-between',
                       gap: 12,
-                      flex: 1,
-                      minWidth: 0,
-                    }}
-                  >
-                    <Text
-                      style={{
-                        width: 34,
-                        fontFamily: displayFamily,
-                        fontSize: 20,
-                        lineHeight: 22,
-                        color: mine ? palette.ink : palette.muted,
-                        fontVariant: ['tabular-nums'],
-                      }}
+                      opacity: pressed ? 0.72 : 1,
+                    }) as const;
+                  return (
+                    <Pressable
+                      key={rankingEntryRowKey(item)}
+                      onPress={openProfile}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Abrir perfil de ${name}, posição ${item.position}, ${eloLabel}`}
+                      style={({ pressed }) => rowStyle(pressed)}
                     >
-                      {`#${String(item.position).padStart(2, '0')}`}
-                    </Text>
-                    <PlayerAvatar
-                      size={34}
-                      avatarUrl={item.avatarUrl}
-                      identity={identityFromSeed(item.userId ?? item.name)}
-                      catalog={visualCatalog}
-                    />
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text
-                        numberOfLines={1}
+                      <View
                         style={{
-                          fontSize: 14.5,
-                          lineHeight: 20,
-                          fontWeight: '800',
-                          color: palette.ink,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 12,
+                          flex: 1,
+                          minWidth: 0,
                         }}
                       >
-                        {mine ? `${item.name} (Você)` : item.name}
-                      </Text>
-                      <Text
-                        style={{
-                          fontSize: 12.5,
-                          lineHeight: 17,
-                          color: palette.muted,
-                          fontVariant: ['tabular-nums'],
-                        }}
-                      >
-                        {`${eloLabel} · ${item.matches} partidas`}
-                      </Text>
-                      {elo.barPercent != null ? (
-                        <View style={{ marginTop: 4 }}>
-                          <Progress value={elo.barPercent} height={3} trackColor={palette.line} />
+                        <Text
+                          style={{
+                            width: 34,
+                            fontFamily: displayFamily,
+                            fontSize: 20,
+                            lineHeight: 22,
+                            color: mine ? palette.ink : palette.muted,
+                            fontVariant: ['tabular-nums'],
+                          }}
+                        >
+                          {`#${String(item.position).padStart(2, '0')}`}
+                        </Text>
+                        <PlayerAvatar
+                          size={34}
+                          avatarUrl={avatarUrl}
+                          identity={identityFromSeed(item.user_id)}
+                          catalog={visualCatalog}
+                        />
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text
+                            numberOfLines={1}
+                            style={{
+                              fontSize: 14.5,
+                              lineHeight: 20,
+                              fontWeight: '800',
+                              color: palette.ink,
+                            }}
+                          >
+                            {mine ? `${name} (Você)` : name}
+                          </Text>
+                          <Text
+                            numberOfLines={2}
+                            style={{
+                              fontSize: 12.5,
+                              lineHeight: 17,
+                              color: palette.muted,
+                            }}
+                          >
+                            {metaLabel}
+                          </Text>
+                          <Text
+                            numberOfLines={1}
+                            style={{
+                              fontSize: 12,
+                              lineHeight: 16,
+                              color: palette.muted,
+                              fontVariant: ['tabular-nums'],
+                            }}
+                          >
+                            {statsLabel}
+                          </Text>
+                          {legacyElo.barPercent != null ? (
+                            <View style={{ marginTop: 4 }}>
+                              <Progress
+                                value={legacyElo.barPercent}
+                                height={3}
+                                trackColor={palette.line}
+                              />
+                            </View>
+                          ) : null}
                         </View>
-                      ) : null}
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            lineHeight: 16,
+                            fontWeight: '700',
+                            color: palette.muted,
+                            fontVariant: ['tabular-nums'],
+                          }}
+                        >
+                          {serverElo.opLabel ?? '—'}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {hasMoreRankingEntries(entries.length, total) ? (
+                <View style={{ paddingTop: 8 }}>
+                  {loadMoreError ? (
+                    <View style={{ gap: 4 }}>
+                      <Txt variant="tiny">Não foi possível carregar mais jogadores.</Txt>
+                      <TextBtn onPress={loadMore}>Tentar novamente</TextBtn>
                     </View>
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        lineHeight: 16,
-                        fontWeight: '700',
-                        color: palette.muted,
-                        fontVariant: ['tabular-nums'],
-                      }}
-                    >
-                      {serverElo.opLabel ?? `${item.matches} jogos`}
-                    </Text>
-                  </View>
-                </Pressable>
-              );
-            })}
-          </View>
-        )
+                  ) : (
+                    <Btn tone="ghost" onPress={loadMore} busy={loadMoreBusy}>
+                      {`Carregar mais (${entries.length} de ${number(total)})`}
+                    </Btn>
+                  )}
+                </View>
+              ) : null}
+            </>
+          )}
+        </>
       ) : clanStatus === 'loading' ? (
         <LoadingState label="Carregando ranking de clãs." variant="list" />
       ) : clanStatus === 'error' ? (
@@ -5492,6 +5831,17 @@ function Ranking() {
           })}
         </View>
       )}
+
+      <RankingFilterSheet
+        visible={filtersOpen}
+        filters={filters}
+        catalog={catalog}
+        catalogBusy={catalogBusy}
+        catalogFailed={catalogFailed}
+        onRetryCatalog={() => void retry()}
+        onApply={applyFilters}
+        onClose={() => setFiltersOpen(false)}
+      />
     </Page>
   );
 }
