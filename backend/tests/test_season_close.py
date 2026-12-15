@@ -63,6 +63,19 @@ def test_next_season_has_its_own_track(db_session: Session) -> None:
         .where(SeasonTrackLevel.season_id == following.id)
         .order_by(SeasonTrackLevel.level)
     ).all()
-    # A partir de 2027-Q1 a trilha é curta: 8 níveis de 300 XP.
-    assert len(levels) == 8
-    assert [level.xp_required for level in levels] == [300 * level for level in range(1, 9)]
+    # A partir de 2027-Q1 a trilha é curta: 11 níveis, limiares proporcionais
+    # fechando em 2.400 XP (Q-88).
+    assert len(levels) == 11
+    assert [level.xp_required for level in levels] == [
+        218,
+        436,
+        655,
+        873,
+        1091,
+        1309,
+        1527,
+        1745,
+        1964,
+        2182,
+        2400,
+    ]

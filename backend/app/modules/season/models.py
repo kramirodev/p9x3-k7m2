@@ -84,9 +84,10 @@ class SeasonRules(Base):
     """Parâmetros de progressão da temporada (trilha curta e teto diário).
 
     ``total_xp`` é o XP do último nível e ``levels_count`` é o número de degraus;
-    o XP por nível é ``total_xp // levels_count`` (2.400 / 8 = 300). Temporadas
-    sem linha usam a trilha legada: 30 níveis, 150 XP por nível e teto de 1.000
-    por dia. A linha é criada por temporada, nunca compartilhada.
+    os limiares são proporcionais até fechar em ``total_xp`` (11 níveis e 2.400
+    XP: 218, 436, 655, ..., 2400). Temporadas sem linha usam a trilha legada:
+    30 níveis, 150 XP por nível e teto de 1.000 por dia. A linha é criada por
+    temporada, nunca compartilhada.
     """
 
     __tablename__ = "season_rules"
@@ -178,7 +179,7 @@ class SeasonItem(Base):
     __tablename__ = "season_items"
     __table_args__ = (
         CheckConstraint(
-            "category IN ('accessory','emote','lobby_animation','entry_icon','badge')",
+            "category IN ('accessory','emote','lobby_animation','entry_icon','badge','card')",
             name="category_valid",
         ),
     )
@@ -217,7 +218,8 @@ class SeasonTrackLevel(Base):
     free_tickets: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default=text("0")
     )
-    # Chaves de Lobby concedidas ao reivindicar o nível com passe ativo.
+    # Chaves de Lobby concedidas no claim: na trilha nova, níveis ``free`` dão
+    # chave sem passe; níveis ``pass`` exigem passe. Na legada, chave exige passe.
     lobby_keys: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default=text("0")
     )

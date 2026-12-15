@@ -25,7 +25,7 @@ from app.modules.season.service import (
     effective_streak,
     get_progress,
     level_for,
-    progress_rules,
+    level_thresholds,
     quarter_bounds,
     rules_for,
     tier_for,
@@ -134,11 +134,10 @@ def build_public_card(
     if season is not None:
         progress = get_progress(session, user_id, season)
         rules = rules_for(session, season)
-        xp_per_level, max_level = progress_rules(rules)
+        thresholds = level_thresholds(rules)
         level = level_for(
             progress.xp_total if progress is not None else 0,
-            xp_per_level=xp_per_level,
-            max_level=max_level,
+            thresholds=thresholds,
         )
         tier = tier_for(level, rules=rules)
 

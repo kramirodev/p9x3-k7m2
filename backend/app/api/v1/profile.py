@@ -40,6 +40,7 @@ from app.modules.profile.service import (
     ProfileService,
     ProfileSnapshot,
     RegionRequired,
+    ThemeLocked,
     normalize_profile_theme_id,
 )
 
@@ -104,6 +105,9 @@ class ProfileResponse(BaseModel):
     avatar_url: str | None
     bio: str | None
     theme_id: str | None
+    # Cards de perfil conquistados (theme_id, ordem canônica, sem o padrão).
+    # Campo aditivo para o seletor de cards do app.
+    owned_theme_ids: list[str] = Field(default_factory=list)
     # Esporte/elo principal exibido no perfil. Efetivo: já inclui o fallback
     # para o primeiro formato do jogador quando não há escolha gravada.
     main_format_id: UUID | None
@@ -264,6 +268,7 @@ def profile_response(session: Session, snapshot: ProfileSnapshot) -> ProfileResp
         avatar_url=avatar_url_for(session, snapshot.user_id),
         bio=snapshot.bio,
         theme_id=normalize_profile_theme_id(snapshot.theme_id),
+        owned_theme_ids=list(snapshot.owned_theme_ids),
         main_format_id=main_format_id,
         main_sport_slug=main_sport_slug,
         main_sport_name=main_sport_name,
@@ -457,10 +462,12 @@ def update_my_theme(
     session: Annotated[Session, Depends(get_session)],
     service: Annotated[ProfileService, Depends(get_profile_service)],
 ) -> ThemeView:
-    """Define o card do perfil: só o card padrão ou ``null`` (sem escolha)."""
+    """Define o card do perfil: padrão/``null`` ou card conquistado pelo jogador."""
 
     try:
         snapshot = service.set_theme(current.user_id, payload.theme_id)
+    except ThemeLocked:
+        raise _error(status.HTTP_400_BAD_REQUEST, "theme_locked") from None
     except InvalidProfile:
         raise _error(status.HTTP_400_BAD_REQUEST, "invalid_theme") from None
     session.commit()
