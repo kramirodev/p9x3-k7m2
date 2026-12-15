@@ -4,14 +4,20 @@
  * Módulo puro (sem React Native): recebe o tamanho da janela e os insets da
  * safe area e devolve todas as medidas usadas pelo componente, para que o
  * posicionamento do wordmark, do recorte da arte, do scrim e do bloco de CTA
- * possam ser verificados em testes Node (360x640, moto g7 play 360x756,
- * 360x800+ e insets variados).
+ * possam ser verificados em testes Node (360x640, moto g7 play 360x756, S8
+ * 360x740, 360x800+ e insets variados).
  *
  * Regras:
- * - o wordmark JOGA fica no canto superior esquerdo útil (inset + gutter),
- *   alinhado ao mesmo gutter dos textos/botões;
- * - a arte sobe mais em telas pequenas e o scrim começa logo abaixo do
- *   wordmark, ficando opaco antes da borda inferior da arte e cobrindo o CTA;
+ * - o Shell (`App.tsx`) já aplica `paddingTop: insets.top` no container raiz.
+ *   O Welcome começa abaixo dessa faixa: a altura útil local é
+ *   `height - insets.top` e o wordmark fica em `top = 8` local (inset aplicado
+ *   uma única vez), alinhado ao gutter 20 dos textos/botões;
+ * - o wordmark é "JOGA." (ponto vermelho como período, na linha de base);
+ * - a arte sobe um pouco em relação ao original (6% a 10%) sem cortar as
+ *   letras grandes JOGA (o topo da arte é majoritariamente faixa escura);
+ * - o scrim fica só na parte inferior, começando transparente pouco acima do
+ *   bloco de CTA e ficando forte apenas sobre o título/rodapé; o topo e o meio
+ *   da arte permanecem sem véu;
  * - a tipografia/espaçamentos encolhem um pouco apenas em alturas úteis
  *   pequenas; em telas maiores permanecem os valores originais.
  */
@@ -22,29 +28,45 @@ export const WELCOME_ART_RATIO = 1376 / 768;
 /** Gutter lateral único do Welcome (mesmo `space.screenX` do restante do app). */
 export const WELCOME_GUTTER = 20;
 
-/** Folga entre o topo útil e o wordmark. */
+/** Folga entre o topo útil (já abaixo da status bar via Shell) e o wordmark. */
 export const WELCOME_LOGO_TOP_GAP = 8;
 
 /** Folga mínima entre a base do wordmark e o topo do bloco de conteúdo. */
 export const WELCOME_LOGO_CONTENT_GAP = 16;
 
+/** Wordmark oficial da tela: JOGA seguido de ponto final vermelho. */
+export const WELCOME_WORDMARK_BASE = 'JOGA';
+export const WELCOME_WORDMARK_PERIOD = '.';
+export const WELCOME_WORDMARK = `${WELCOME_WORDMARK_BASE}${WELCOME_WORDMARK_PERIOD}`;
+
 /** Respiro mínimo quando o inset inferior não é informado (fallback legado). */
 const FALLBACK_BOTTOM_INSET = 24;
+
+/** Distância (em fração da altura útil) entre o início do scrim e o topo do CTA. */
+const SCRIM_LEAD_FRACTION = 0.12;
+const SCRIM_LEAD_MIN = 48;
+const SCRIM_LEAD_MAX = 96;
 
 export type WelcomeScrimStop = {
   offset: number;
   opacity: number;
 };
 
-/** Stops do gradiente do scrim (offset 0 = topo do scrim, 1 = base da tela). */
+/**
+ * Stops do gradiente do scrim (offset 0 = topo do scrim, 1 = base da tela).
+ * O topo do bloco de CTA cai entre ~0.13 e ~0.18 do scrim, onde o alpha já
+ * passa de 0.65; acima disso a subida é suave (0 -> 0.10 -> 0.66) para não
+ * criar véu sobre a arte. Opaco a partir de 0.5, antes da base da imagem.
+ */
 export const WELCOME_SCRIM_STOPS: readonly WelcomeScrimStop[] = [
   { offset: 0, opacity: 0 },
-  { offset: 0.1, opacity: 0.5 },
-  { offset: 0.2, opacity: 0.8 },
-  { offset: 0.35, opacity: 0.92 },
+  { offset: 0.05, opacity: 0.1 },
+  { offset: 0.125, opacity: 0.66 },
+  { offset: 0.215, opacity: 0.84 },
+  { offset: 0.35, opacity: 0.94 },
   { offset: 0.5, opacity: 1 },
   { offset: 1, opacity: 1 },
-] as const;
+];
 
 /** Onde, no gradiente, o scrim já está totalmente opaco (stop 0.5). */
 export const WELCOME_SCRIM_OPAQUE_OFFSET = 0.5;
@@ -57,8 +79,11 @@ export type WelcomeInsets = {
 };
 
 export type WelcomeLayoutInput = {
+  /** Largura da janela (`useWindowDimensions`). */
   width: number;
+  /** Altura da janela (`useWindowDimensions`), incluindo a faixa da status bar. */
   height: number;
+  /** Insets da safe area da janela inteira (`useSafeAreaInsets`). */
   insets: WelcomeInsets;
   /** true quando os dois botões de cadastro (e-mail + telefone) aparecem. */
   secondaryButton?: boolean;
@@ -66,20 +91,23 @@ export type WelcomeLayoutInput = {
 
 export type WelcomeLayout = {
   width: number;
+  /** Altura do container local do Welcome (janela menos o paddingTop do Shell). */
   height: number;
+  windowHeight: number;
   usableHeight: number;
   compact: number;
   artRise: number;
   gutter: number;
   contentWidth: number;
   logo: {
+    /** Posição local ao container do Welcome (o Shell já aplicou insets.top). */
     left: number;
     top: number;
+    /** Posição física a partir do topo da tela (insets.top + top). */
+    screenTop: number;
     fontSize: number;
     lineHeight: number;
     letterSpacing: number;
-    dotSize: number;
-    dotGap: number;
     bottom: number;
   };
   art: {
@@ -89,6 +117,8 @@ export type WelcomeLayout = {
     height: number;
     shiftUp: number;
     shiftFraction: number;
+    /** Fração do topo da arte escondida acima do container (0 = nada cortado). */
+    topCropFraction: number;
   };
   artBottom: number;
   scrim: {
@@ -96,6 +126,8 @@ export type WelcomeLayout = {
     height: number;
     stops: readonly WelcomeScrimStop[];
     opaqueOffset: number;
+    /** Y local em que o scrim já está 100% opaco. */
+    opaqueY: number;
   };
   content: {
     paddingTop: number;
@@ -163,53 +195,51 @@ export function welcomeLayout({
   secondaryButton = true,
 }: WelcomeLayoutInput): WelcomeLayout {
   const safeWidth = Math.max(0, width);
-  const safeHeight = Math.max(0, height);
+  const windowHeight = Math.max(0, height);
   const insetTop = Math.max(0, insets.top);
   const insetLeft = Math.max(0, insets.left);
   const insetRight = Math.max(0, insets.right);
   const insetBottom = insets.bottom > 0 ? insets.bottom : FALLBACK_BOTTOM_INSET;
-  const usableHeight = Math.max(0, safeHeight - insetTop - insetBottom);
+
+  // O Shell aplica paddingTop: insets.top no container raiz; o Welcome já
+  // começa abaixo da status bar e não deve somar insets.top de novo.
+  const safeHeight = Math.max(0, windowHeight - insetTop);
+  const usableHeight = Math.max(0, safeHeight - insetBottom);
 
   const gutter = WELCOME_GUTTER;
   const contentWidth = Math.max(0, safeWidth - insetLeft - insetRight - gutter * 2);
 
   // Tipografia: compacta em alturas úteis <= 600, original a partir de 700.
   const compact = clamp((usableHeight - 600) / 100, 0, 1);
-  // Arte: sobe mais em telas pequenas (19%) e menos em telas grandes (8%).
-  const artRise = clamp((usableHeight - 640) / 120, 0, 1);
-  const artShiftFraction = lerp(0.19, 0.08, artRise);
+  // Arte: sobe um pouco mais que o original (10% em telas pequenas, 6% em
+  // grandes), sem cortar as letras grandes JOGA (que começam a ~15% do topo).
+  const artRise = clamp((usableHeight - 600) / 160, 0, 1);
+  const artShiftFraction = lerp(0.1, 0.06, artRise);
 
   const logoTracking = 0.8;
   const logo = {
     left: insetLeft + gutter,
-    top: insetTop + WELCOME_LOGO_TOP_GAP,
+    top: WELCOME_LOGO_TOP_GAP,
+    screenTop: insetTop + WELCOME_LOGO_TOP_GAP,
     fontSize: 30,
     lineHeight: 32,
     letterSpacing: logoTracking,
-    dotSize: 8,
-    dotGap: 7,
-    bottom: insetTop + WELCOME_LOGO_TOP_GAP + 32,
+    bottom: WELCOME_LOGO_TOP_GAP + 32,
   };
 
   const artRatio = WELCOME_ART_RATIO;
   const artWidth = Math.max(safeWidth, safeHeight / artRatio);
   const artHeight = artWidth * artRatio;
   const artShiftUp = round(artHeight * artShiftFraction);
+  const artTop = (safeHeight - artHeight) / 2 - artShiftUp;
   const art = {
     left: (safeWidth - artWidth) / 2,
-    top: (safeHeight - artHeight) / 2 - artShiftUp,
+    top: artTop,
     width: artWidth,
     height: artHeight,
     shiftUp: artShiftUp,
     shiftFraction: artShiftFraction,
-  };
-
-  const scrimTop = Math.min(logoBottomForScrim(logo.bottom), Math.round(safeHeight * 0.4));
-  const scrim = {
-    top: scrimTop,
-    height: Math.max(0, safeHeight - scrimTop),
-    stops: WELCOME_SCRIM_STOPS,
-    opaqueOffset: WELCOME_SCRIM_OPAQUE_OFFSET,
+    topCropFraction: clamp(-artTop / artHeight, 0, 1),
   };
   const artBottom = art.top + art.height;
 
@@ -276,9 +306,26 @@ export function welcomeLayout({
   const paddingBottom = insetBottom + round(lerp(14, 16, compact));
   const contentTop = safeHeight - paddingBottom - heightEstimate;
 
+  // Scrim só na parte de baixo: começa um pouco acima do bloco de CTA, com
+  // alpha 0, e fica forte já no topo do título; o topo/meio da arte fica limpo.
+  const lead = clamp(round(usableHeight * SCRIM_LEAD_FRACTION), SCRIM_LEAD_MIN, SCRIM_LEAD_MAX);
+  const scrimTop = Math.min(
+    Math.max(contentTop - lead, logo.bottom + 8),
+    Math.max(0, safeHeight - 1),
+  );
+  const scrimHeight = Math.max(0, safeHeight - scrimTop);
+  const scrim = {
+    top: scrimTop,
+    height: scrimHeight,
+    stops: WELCOME_SCRIM_STOPS,
+    opaqueOffset: WELCOME_SCRIM_OPAQUE_OFFSET,
+    opaqueY: scrimTop + scrimHeight * WELCOME_SCRIM_OPAQUE_OFFSET,
+  };
+
   return {
     width: safeWidth,
     height: safeHeight,
+    windowHeight,
     usableHeight,
     compact,
     artRise,
@@ -309,8 +356,4 @@ export function welcomeLayout({
       secondaryButton,
     },
   };
-}
-
-function logoBottomForScrim(logoBottom: number): number {
-  return round(logoBottom + 10);
 }
