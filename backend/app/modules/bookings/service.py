@@ -54,7 +54,9 @@ from app.modules.pricing.service import (
 )
 from app.modules.pricing.service import PricingBandError as PricingError
 from app.modules.profile.models import SportFormat
+from app.modules.profile.service import resolve_main_format_id
 from app.modules.ratings.trust import TrustService
+from app.modules.season.models import XpEvent
 from app.modules.season.service import (
     SeasonNotFound,
     active_season,
@@ -1000,6 +1002,14 @@ class BookingService:
             return
         week = week_start(now)
         for participant in participants:
+            # Idempotência por reserva/jogador: o XP de partida é a chave única
+            # do evento. Se já existe, esta reserva já creditou XP e missões.
+            match_key = f"match:{booking.id}:{participant.user_id}"
+            already_awarded = self.session.scalar(
+                select(XpEvent.id).where(XpEvent.idempotency_key == match_key).limit(1)
+            )
+            if already_awarded is not None:
+                continue
             award_match_xp(
                 self.session,
                 user_id=participant.user_id,
@@ -1011,24 +1021,63 @@ class BookingService:
                 user_id=participant.user_id,
                 season=season,
                 week=week,
-                code="play_one",
+                code="play_two",
                 now=now,
             )
-            if self._is_first_visit(participant.user_id, booking.venue_space_id, booking.id):
+            first_visit = self._is_first_visit(
+                participant.user_id, booking.venue_space_id, booking.id
+            )
+            if first_visit:
                 award_new_venue_xp(
                     self.session,
                     user_id=participant.user_id,
                     season=season,
                     space_id=booking.venue_space_id,
                 )
+            # Exploração: quadra nova OU partida casual em esporte diferente
+            # do principal. As duas condições na mesma partida contam uma vez
+            # (uma única chamada por reserva/jogador).
+            if first_visit or self._is_casual_different_sport(booking, participant.user_id):
                 record_mission(
                     self.session,
                     user_id=participant.user_id,
                     season=season,
                     week=week,
-                    code="new_venue",
+                    code="explore",
                     now=now,
                 )
+
+    def _is_casual_booking(self, booking: Booking) -> bool:
+        """Lobby fechado é sempre casual; lobby de matchmaking segue ``mode``."""
+
+        if booking.closed_lobby_id is not None:
+            return True
+        if booking.lobby_id is None:
+            return False
+        lobby = self.session.get(Lobby, booking.lobby_id)
+        return lobby is not None and lobby.mode == "casual"
+
+    def _is_casual_different_sport(self, booking: Booking, user_id: uuid.UUID) -> bool:
+        """Partida casual cujo esporte difere do esporte principal do jogador.
+
+        O esporte principal usa ``resolve_main_format_id`` (formato escolhido
+        ainda ativo ou primeiro formato ativo do perfil, em ordem estável). Sem
+        esporte principal definido, esta via não conclui a missão de exploração
+        (a quadra nova continua valendo).
+        """
+
+        if not self._is_casual_booking(booking):
+            return False
+        match_format = self._booking_format(booking)
+        if match_format is None:
+            return False
+        main_format_id = resolve_main_format_id(self.session, user_id)
+        if main_format_id is None:
+            return False
+        main_format = self.session.get(SportFormat, main_format_id)
+        if main_format is None:
+            return False
+        return match_format.sport_id != main_format.sport_id
 
     def _is_first_visit(
         self, user_id: uuid.UUID, space_id: uuid.UUID, booking_id: uuid.UUID
