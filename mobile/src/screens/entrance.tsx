@@ -18,7 +18,12 @@ import { authConfig } from '../auth/config';
 import { createPasskey, getPasskey, passkeyAvailable } from '../passkey';
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
-import { welcomeLayout, type WelcomeLayout } from '../state/loginLayout';
+import {
+  WELCOME_WORDMARK_BASE,
+  WELCOME_WORDMARK_PERIOD,
+  welcomeLayout,
+  type WelcomeLayout,
+} from '../state/loginLayout';
 import { AddWindowSheet } from '../ui/AddWindowSheet';
 import { PlayerAvatar } from '../ui/PlayerAvatar';
 import {
@@ -123,9 +128,10 @@ function PhoneMethodUnavailable() {
 }
 
 /**
- * Scrim próprio do Welcome: começa logo abaixo do wordmark e fica opaco antes
- * da borda inferior da arte (que sobe em telas pequenas), mantendo contraste
- * do CTA e sem costura visível entre a imagem e o fundo.
+ * Scrim próprio do Welcome: fica só na parte inferior, começando transparente
+ * pouco acima do bloco de CTA e ficando forte apenas sobre o título/rodapé.
+ * O topo e o meio da arte ficam sem véu, e o scrim fica opaco antes da borda
+ * inferior da imagem para não deixar costura.
  */
 function WelcomeScrim({ layout, color }: { layout: WelcomeLayout; color: string }) {
   const gradientId = `welcome-scrim-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
@@ -170,8 +176,8 @@ function Welcome() {
   const { palette, dark } = useTheme();
   const { width, height } = useWindowDimensions();
   const secondaryButton = authConfig.emailEnabled && authConfig.phoneEnabled;
-  // Geometria responsiva (wordmark no canto superior esquerdo útil, arte mais
-  // alta em telas pequenas, scrim cobrindo o CTA) isolada para teste em Node.
+  // Geometria responsiva isolada para teste em Node. O helper desconta o
+  // insets.top uma única vez porque o Shell já aplica paddingTop: statusInset.
   const layout = welcomeLayout({ width, height, insets, secondaryButton });
   const { logo, art, content } = layout;
   const scrimColor = dark ? palette.bg : authPhoto.scrim;
@@ -202,9 +208,6 @@ function Welcome() {
           position: 'absolute',
           top: logo.top,
           left: logo.left,
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: logo.dotGap,
         }}
       >
         <Text
@@ -219,16 +222,9 @@ function Welcome() {
             includeFontPadding: false,
           }}
         >
-          JOGA
+          {WELCOME_WORDMARK_BASE}
+          <Text style={{ color: palette.lime }}>{WELCOME_WORDMARK_PERIOD}</Text>
         </Text>
-        <View
-          style={{
-            width: logo.dotSize,
-            height: logo.dotSize,
-            borderRadius: logo.dotSize / 2,
-            backgroundColor: palette.lime,
-          }}
-        />
       </View>
       <View
         style={{
