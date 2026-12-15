@@ -5,6 +5,8 @@ import { api, ApiError } from '../api/client';
 import type { EmailCredential, Tokens } from '../api/types';
 import { authConfig } from '../auth/config';
 import { getInstallationId } from '../installation';
+import { PRIVACY_NOTICE_SHORT } from '../legal/documents';
+import { LEGAL_CONSENT_COPY, LEGAL_DOC_ORDER, LEGAL_LINK_LABELS } from '../legal/presentation';
 import { createPasskey, passkeyAvailable } from '../passkey';
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
@@ -244,11 +246,12 @@ function PasswordHint({ password }: { password: string }) {
 
 function EmailEntry() {
   const nav = useNav();
-  const { palette } = useTheme();
   const { auth, setAuth } = useApp();
   const [email, setEmail] = useState(auth.email);
-  // Consentimento começa desmarcado: o app não aceita termos pelo jogador.
-  const [accepted, setAccepted] = useState(false);
+  // Aceite, ciência e maioridade começam desmarcados: o app não aceita pelo jogador.
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [acknowledgedPrivacy, setAcknowledgedPrivacy] = useState(false);
+  const [adult, setAdult] = useState(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<EmailErrorInfo | null>(null);
   const [cooldownUntil, setCooldownUntil] = useState(0);
@@ -261,8 +264,12 @@ function EmailEntry() {
       setFeedback({ message: 'Informe seu e-mail.', unavailable: false });
       return;
     }
-    if (!accepted) {
-      setFeedback({ message: 'Aceite os termos para continuar.', unavailable: false });
+    if (!acceptedTerms || !acknowledgedPrivacy || !adult) {
+      setFeedback({
+        message:
+          'Aceite os Termos de uso, declare ciência da Política de privacidade e confirme que tem 18 anos ou mais.',
+        unavailable: false,
+      });
       return;
     }
     setBusy(true);
@@ -328,13 +335,23 @@ function EmailEntry() {
           placeholder="voce@exemplo.com"
         />
       </Field>
-      <Check checked={accepted} onChange={setAccepted}>
-        Aceito os <Text style={{ fontWeight: '800', color: palette.ink }}>Termos de uso</Text> e a{' '}
-        <Text style={{ fontWeight: '800', color: palette.ink }}>Política de privacidade</Text>.
+      <Notice tone="blue" icon="shield">
+        {PRIVACY_NOTICE_SHORT}
+      </Notice>
+      <Check checked={acceptedTerms} onChange={setAcceptedTerms}>
+        {LEGAL_CONSENT_COPY.terms}
       </Check>
-      <TextBtn muted onPress={() => nav.go('terms', { readOnly: 1 })}>
-        Ler termos de uso e política de privacidade
-      </TextBtn>
+      <Check checked={acknowledgedPrivacy} onChange={setAcknowledgedPrivacy}>
+        {LEGAL_CONSENT_COPY.privacy}
+      </Check>
+      <Check checked={adult} onChange={setAdult}>
+        {LEGAL_CONSENT_COPY.age}
+      </Check>
+      {LEGAL_DOC_ORDER.map((doc) => (
+        <TextBtn key={doc} muted onPress={() => nav.go('terms', { doc })}>
+          {LEGAL_LINK_LABELS[doc]}
+        </TextBtn>
+      ))}
       {feedback ? (
         <Notice tone="red" icon="alert">
           {feedback.message}

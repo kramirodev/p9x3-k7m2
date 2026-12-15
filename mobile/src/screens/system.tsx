@@ -4,6 +4,7 @@ import { AccessibilityInfo, Platform, Share, View } from 'react-native';
 import { api, ApiError } from '../api/client';
 import type { CpfStatus, Device, Passkey } from '../api/types';
 import { authConfig } from '../auth/config';
+import { LEGAL_EFFECTIVE_DATE, LEGAL_VERSION } from '../legal/documents';
 import { createPasskey, passkeyAvailable } from '../passkey';
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
@@ -868,8 +869,8 @@ function LgpdDelete() {
         />
       </Field>
       <Notice tone="blue" icon="chat">
-        A exclusão automática ainda não está disponível no app. Envie o pedido pelo suporte para
-        preservar o contraditório e os prazos legais.
+        A exclusão automática ainda não está disponível no app. Envie o pedido pelo canal de
+        suporte, atualmente em implantação, para preservar o contraditório e os prazos legais.
       </Notice>
       <Btn tone="danger" go="support" disabled={!canDelete}>
         Solicitar exclusão pelo suporte
@@ -1061,55 +1062,36 @@ function PrivacyData() {
 function TermsPrivacy() {
   const nav = useNav();
   const { palette } = useTheme();
-  const [terms, setTerms] = useState<{ id: string; version: string } | null>(null);
-  const [termsReady, setTermsReady] = useState(false);
-  useEffect(() => {
-    let active = true;
-    api.legal
-      .currentTerms()
-      .then((result) => {
-        if (active) {
-          setTerms(result.terms);
-        }
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (active) {
-          setTermsReady(true);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
   const items = [
     {
       icon: 'info' as const,
       title: 'Termos de uso',
-      sub: termsReady
-        ? terms
-          ? `Versão ${terms.version} aprovada`
-          : 'Nenhuma versão aprovada publicada'
-        : 'Consultando a versão vigente…',
-      readOnly: true,
+      sub: `Versão vigente v${LEGAL_VERSION}`,
+      doc: 'terms' as const,
     },
     {
       icon: 'shield' as const,
       title: 'Política de privacidade',
-      sub: 'LGPD, localização e retenção',
-      readOnly: true,
+      sub: 'LGPD, localização, compartilhamento e retenção',
+      doc: 'privacy' as const,
+    },
+    {
+      icon: 'shield' as const,
+      title: 'Aviso de privacidade',
+      sub: 'Resumo simples para o primeiro acesso',
+      doc: 'notice' as const,
     },
     {
       icon: 'clock' as const,
       title: 'Política de cancelamento',
-      sub: 'Prazos, faltas e devolução',
-      readOnly: false,
+      sub: 'Prazos, faltas e devolução (ver Termos, item 7)',
+      doc: 'terms' as const,
     },
     {
       icon: 'wallet' as const,
       title: 'Política de ingressos',
-      sub: 'Validade, consumo e devolução',
-      readOnly: false,
+      sub: 'Validade, consumo e devolução (ver Termos, item 8)',
+      doc: 'terms' as const,
     },
   ];
   return (
@@ -1119,13 +1101,7 @@ function TermsPrivacy() {
           <ListRow
             key={item.title}
             last={index === items.length - 1}
-            onPress={() => {
-              if (item.readOnly) {
-                nav.go('terms', { readOnly: 1 });
-                return;
-              }
-              nav.toast('Conteúdo disponível pelo suporte.');
-            }}
+            onPress={() => nav.go('terms', { doc: item.doc })}
           >
             <ListIcon icon={item.icon} />
             <View style={{ flex: 1 }}>
@@ -1139,8 +1115,8 @@ function TermsPrivacy() {
         ))}
       </CardList>
       <Notice tone="blue" icon="info">
-        A versão vigente é a publicada. Quando uma nova versão exige aceite, a compra de crédito
-        mostra o texto antes de abrir o Pix.
+        Versão vigente v{LEGAL_VERSION}, com vigência em {LEGAL_EFFECTIVE_DATE}. Os documentos
+        completos ficam disponíveis neste aplicativo, inclusive offline.
       </Notice>
     </Page>
   );

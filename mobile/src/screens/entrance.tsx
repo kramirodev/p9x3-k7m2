@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ElementRef } from 'react';
+import { useId, useMemo, useRef, useState, type ElementRef } from 'react';
 import {
   Platform,
   Image,
@@ -13,8 +13,19 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { api, ApiError } from '../api/client';
-import type { TermsVersion } from '../api/types';
 import { authConfig } from '../auth/config';
+import { PRIVACY_NOTICE_SHORT } from '../legal/documents';
+import {
+  LEGAL_CONSENT_COPY,
+  LEGAL_DOC_ORDER,
+  LEGAL_DOCS,
+  LEGAL_EFFECTIVE_LABEL,
+  LEGAL_LINK_LABELS,
+  LEGAL_VERSION_LABEL,
+  parseLegalDocument,
+  selectLegalDocument,
+  type LegalBlock,
+} from '../legal/presentation';
 import { createPasskey, getPasskey, passkeyAvailable } from '../passkey';
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
@@ -734,16 +745,19 @@ function OnboardingThree() {
 
 function SignupPhone() {
   const nav = useNav();
-  const { palette } = useTheme();
   const { auth, setAuth } = useApp();
   const [phone, setPhone] = useState('');
-  // Consentimento começa desmarcado: o app não aceita termos pelo jogador.
-  const [accepted, setAccepted] = useState(false);
+  // Aceite, ciência e maioridade começam desmarcados: o app não aceita pelo jogador.
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [acknowledgedPrivacy, setAcknowledgedPrivacy] = useState(false);
+  const [adult, setAdult] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const request = async () => {
-    if (!accepted) {
-      nav.toast('Aceite os termos para continuar.');
+    if (!acceptedTerms || !acknowledgedPrivacy || !adult) {
+      nav.toast(
+        'Aceite os Termos de uso, declare ciência da Política de privacidade e confirme que tem 18 anos ou mais.',
+      );
       return;
     }
     setBusy(true);
@@ -786,13 +800,23 @@ function SignupPhone() {
           +55
         </InputPrefix>
       </Field>
-      <Check checked={accepted} onChange={setAccepted}>
-        Aceito os <Text style={{ fontWeight: '800', color: palette.ink }}>Termos de uso</Text> e a{' '}
-        <Text style={{ fontWeight: '800', color: palette.ink }}>Política de privacidade</Text>.
+      <Notice tone="blue" icon="shield">
+        {PRIVACY_NOTICE_SHORT}
+      </Notice>
+      <Check checked={acceptedTerms} onChange={setAcceptedTerms}>
+        {LEGAL_CONSENT_COPY.terms}
       </Check>
-      <TextBtn go="terms" muted>
-        Ler termos de uso e política de privacidade
-      </TextBtn>
+      <Check checked={acknowledgedPrivacy} onChange={setAcknowledgedPrivacy}>
+        {LEGAL_CONSENT_COPY.privacy}
+      </Check>
+      <Check checked={adult} onChange={setAdult}>
+        {LEGAL_CONSENT_COPY.age}
+      </Check>
+      {LEGAL_DOC_ORDER.map((doc) => (
+        <TextBtn key={doc} muted onPress={() => nav.go('terms', { doc })}>
+          {LEGAL_LINK_LABELS[doc]}
+        </TextBtn>
+      ))}
       <Btn tone="primary" onPress={request} disabled={busy}>
         {busy ? 'Enviando…' : 'Receber código'}
       </Btn>
@@ -1207,49 +1231,158 @@ function Recovery() {
   );
 }
 
+function LegalDocumentBody({ blocks }: { blocks: LegalBlock[] }) {
+  const { palette } = useTheme();
+  return (
+    <View style={{ marginTop: 10, gap: 10 }}>
+      {blocks.map((block) => {
+        if (block.kind === 'title') {
+          return (
+            <Text
+              key={block.id}
+              accessibilityRole="header"
+              style={{ fontSize: 16, lineHeight: 21, fontWeight: '900', color: palette.ink }}
+            >
+              {block.text}
+            </Text>
+          );
+        }
+        if (block.kind === 'heading') {
+          return (
+            <Text
+              key={block.id}
+              accessibilityRole="header"
+              style={{
+                marginTop: 6,
+                fontSize: 14,
+                lineHeight: 19,
+                fontWeight: '800',
+                color: palette.ink,
+              }}
+            >
+              {block.text}
+            </Text>
+          );
+        }
+        if (block.kind === 'meta') {
+          return (
+            <Text key={block.id} style={{ fontSize: 12.5, lineHeight: 18, color: palette.muted }}>
+              {block.text}
+            </Text>
+          );
+        }
+        if (block.kind === 'bullet') {
+          return (
+            <View
+              key={block.id}
+              style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingLeft: 2 }}
+            >
+              <Text style={{ fontSize: 13.5, lineHeight: 20, color: palette.ink }}>•</Text>
+              <Text style={{ flex: 1, fontSize: 13.5, lineHeight: 20, color: palette.ink }}>
+                {block.text}
+              </Text>
+            </View>
+          );
+        }
+        if (block.kind === 'item') {
+          return (
+            <Text
+              key={block.id}
+              style={{
+                fontSize: 13.5,
+                lineHeight: 20,
+                color: palette.ink,
+                paddingLeft: 8,
+              }}
+            >
+              {block.text}
+            </Text>
+          );
+        }
+        if (block.kind === 'table-head') {
+          return (
+            <View
+              key={block.id}
+              style={{
+                paddingBottom: 6,
+                borderBottomWidth: 1,
+                borderBottomColor: palette.lineStrong,
+              }}
+            >
+              {(block.cells ?? []).map((cell, index) => (
+                <Text
+                  key={index}
+                  style={{ fontSize: 12.5, lineHeight: 18, fontWeight: '800', color: palette.ink }}
+                >
+                  {cell}
+                </Text>
+              ))}
+            </View>
+          );
+        }
+        if (block.kind === 'table-row') {
+          return (
+            <View
+              key={block.id}
+              style={{
+                gap: 2,
+                paddingVertical: 6,
+                borderBottomWidth: 1,
+                borderBottomColor: palette.line,
+              }}
+            >
+              {(block.cells ?? []).map((cell, index) => (
+                <Text
+                  key={index}
+                  style={{
+                    fontSize: index === 0 ? 13 : 12.5,
+                    lineHeight: 18,
+                    fontWeight: index === 0 ? '800' : '400',
+                    color: palette.ink,
+                  }}
+                >
+                  {cell}
+                </Text>
+              ))}
+            </View>
+          );
+        }
+        return (
+          <Text key={block.id} style={{ fontSize: 13.5, lineHeight: 20, color: palette.ink }}>
+            {block.text}
+          </Text>
+        );
+      })}
+    </View>
+  );
+}
+
 function Terms() {
   const nav = useNav();
   const { setAuth } = useApp();
   const { palette } = useTheme();
-  const readOnly = nav.params.readOnly === 1;
-  const [terms, setTerms] = useState<TermsVersion | null>(null);
-  const [termsReady, setTermsReady] = useState(!readOnly);
-  // Aceite explícito: os dois consentimentos obrigatórios começam desmarcados.
+  const docParam = nav.params.doc;
+  const readOnly = nav.params.readOnly === 1 || docParam !== undefined;
+  const reader = LEGAL_DOCS[selectLegalDocument(docParam)];
+  const blocks = useMemo(() => parseLegalDocument(reader.content), [reader.content]);
+  // Aceite, ciência e maioridade começam desmarcados: o app não aceita pelo jogador.
   const [acceptedTerms, setAcceptedTerms] = useState(false);
-  const [acceptedPrivacy, setAcceptedPrivacy] = useState(false);
-  useEffect(() => {
-    if (!readOnly) {
-      return;
-    }
-    let active = true;
-    api.legal
-      .currentTerms()
-      .then((result) => {
-        if (active) {
-          setTerms(result.terms);
-        }
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (active) {
-          setTermsReady(true);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [readOnly]);
+  const [acknowledgedPrivacy, setAcknowledgedPrivacy] = useState(false);
+  const [adult, setAdult] = useState(false);
   const items = [
     ['O JOGA intermedeia a reserva', 'A quadra é a fornecedora; o ingresso é crédito de serviço.'],
     [
       'Cancelamento tem prazo',
-      'Antes do prazo, o valor volta em ingressos; depois, falta sem aviso.',
+      'As regras de prazo, substituição e ausência aparecem no app e nos Termos.',
     ],
     [
-      'Devolução é em ingressos',
-      'O saldo volta para seus ingressos quando a reserva não se completa.',
+      'Devolução segue o meio de pagamento',
+      'O valor pode voltar em ingressos ou pelo meio de pagamento, conforme o caso e a lei.',
     ],
-    ['Sem fotos de pessoas', 'Identidade por ícones; fotos só de quadras.'],
+    [
+      'Sem fotos livres de pessoas',
+      'Identidade por ícones; fotos de quadras são de estabelecimentos.',
+    ],
   ];
   return (
     <Page
@@ -1258,7 +1391,7 @@ function Terms() {
         readOnly ? undefined : (
           <Btn
             tone="primary"
-            disabled={!acceptedTerms || !acceptedPrivacy}
+            disabled={!acceptedTerms || !acknowledgedPrivacy || !adult}
             onPress={() => {
               setAuth({ purpose: 'registration' });
               nav.replace(authConfig.signupMethod === 'phone' ? 'signup-phone' : 'signup-email');
@@ -1269,88 +1402,90 @@ function Terms() {
         )
       }
     >
-      <AuthHead
-        step={readOnly ? 'Documento vigente' : 'Antes de começar'}
-        title={readOnly ? 'Termos e privacidade' : 'Termos de uso'}
-        subtitle={
-          readOnly
-            ? 'Texto publicado pela plataforma e aceito na criação da conta.'
-            : 'Leia o resumo e aceite os dois consentimentos obrigatórios para continuar.'
-        }
-      />
-      {readOnly && termsReady ? (
-        terms ? (
+      {readOnly ? (
+        <>
+          <AuthHead
+            step="Documento vigente"
+            title={reader.title}
+            subtitle={`Versão ${LEGAL_VERSION_LABEL} · ${LEGAL_EFFECTIVE_LABEL}`}
+          />
           <Card>
             <Row between>
-              <Txt variant="h3">Termos de uso</Txt>
-              <Badge tone="blue">v{terms.version}</Badge>
+              <Txt variant="h3">{reader.title}</Txt>
+              <Badge tone="blue">{LEGAL_VERSION_LABEL}</Badge>
             </Row>
-            <Text
-              style={{
-                marginTop: 8,
-                fontSize: 13,
-                lineHeight: 20,
-                color: palette.ink,
-              }}
-            >
-              {terms.content}
-            </Text>
+            <Txt variant="tiny" style={{ marginTop: 4 }}>
+              {LEGAL_EFFECTIVE_LABEL}
+            </Txt>
+            <LegalDocumentBody blocks={blocks} />
           </Card>
-        ) : (
-          <Notice tone="orange" icon="info">
-            Nenhuma versão dos Termos foi publicada ainda. Quando existir, o texto vigente aparece
-            aqui e a compra de crédito exige o aceite.
-          </Notice>
-        )
-      ) : null}
-      <Card>
-        <Txt variant="h3">O que você precisa saber</Txt>
-        <View style={{ marginTop: 6 }}>
-          {items.map(([title, sub], index) => (
-            <View
-              key={title}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'flex-start',
-                gap: 10,
-                paddingVertical: 11,
-                borderBottomWidth: index === items.length - 1 ? 0 : 1,
-                borderBottomColor: palette.line,
-              }}
-            >
-              <View
-                style={{
-                  width: 8,
-                  height: 8,
-                  borderRadius: 4,
-                  backgroundColor: palette.green,
-                  marginTop: 6,
-                }}
-              />
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>{title}</Text>
-                <Text style={{ fontSize: 13, color: palette.muted, marginTop: 2 }}>{sub}</Text>
-              </View>
-            </View>
+          {LEGAL_DOC_ORDER.map((doc) => (
+            <Btn key={doc} tone="ghost" onPress={() => nav.replace('terms', { doc })}>
+              {LEGAL_DOCS[doc].title}
+            </Btn>
           ))}
-        </View>
-      </Card>
-      {readOnly ? (
-        <Btn tone="primary" back>
-          Entendi
-        </Btn>
+          <Btn tone="primary" back>
+            Voltar
+          </Btn>
+        </>
       ) : (
         <>
+          <AuthHead
+            step="Antes de começar"
+            title="Termos de uso"
+            subtitle="Leia o resumo e confirme os itens obrigatórios para continuar."
+          />
+          <Notice tone="blue" icon="shield">
+            {PRIVACY_NOTICE_SHORT}
+          </Notice>
+          <Card>
+            <Txt variant="h3">O que você precisa saber</Txt>
+            <View style={{ marginTop: 6 }}>
+              {items.map(([title, sub], index) => (
+                <View
+                  key={title}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'flex-start',
+                    gap: 10,
+                    paddingVertical: 11,
+                    borderBottomWidth: index === items.length - 1 ? 0 : 1,
+                    borderBottomColor: palette.line,
+                  }}
+                >
+                  <View
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: 4,
+                      backgroundColor: palette.green,
+                      marginTop: 6,
+                    }}
+                  />
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+                      {title}
+                    </Text>
+                    <Text style={{ fontSize: 13, color: palette.muted, marginTop: 2 }}>{sub}</Text>
+                  </View>
+                </View>
+              ))}
+            </View>
+          </Card>
           <Check checked={acceptedTerms} onChange={setAcceptedTerms}>
-            Li e aceito os Termos de uso.
+            {LEGAL_CONSENT_COPY.terms}
           </Check>
-          <Check checked={acceptedPrivacy} onChange={setAcceptedPrivacy}>
-            Li a Política de privacidade e o tratamento de localização.
+          <Check checked={acknowledgedPrivacy} onChange={setAcknowledgedPrivacy}>
+            {LEGAL_CONSENT_COPY.privacy}
           </Check>
-          <Check>Aceito receber notificações de prazos e partidas.</Check>
-          <TextBtn go="terms-privacy" muted>
-            Ler termos completos
-          </TextBtn>
+          <Check checked={adult} onChange={setAdult}>
+            {LEGAL_CONSENT_COPY.age}
+          </Check>
+          {LEGAL_DOC_ORDER.map((doc) => (
+            <TextBtn key={doc} muted onPress={() => nav.go('terms', { doc })}>
+              {LEGAL_LINK_LABELS[doc]}
+            </TextBtn>
+          ))}
         </>
       )}
     </Page>
