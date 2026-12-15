@@ -38,6 +38,19 @@ export function shouldPush(
 }
 
 /**
+ * Seleção de aba: a aba escolhida (atual ou vinda de outra) sempre volta para
+ * a raiz `[root]`, sem reter telas antigas daquela aba. As demais pilhas ficam
+ * intactas.
+ */
+export function resetTabStack<K extends string>(
+  stacks: Record<K, StackEntry[]>,
+  tab: K,
+  root: string,
+): Record<K, StackEntry[]> {
+  return { ...stacks, [tab]: [createStackEntry(root)] };
+}
+
+/**
  * Cadeia de `parent` até a raiz, em ordem de empilhamento.
  *
  * Usada quando uma tela é aberta por rota global (deep link, notificação,

@@ -26,6 +26,7 @@ import { TutorialOverlay } from './src/ui/TutorialOverlay';
 import {
   createStackEntry,
   parentChain,
+  resetTabStack,
   sameParams,
   shouldPush,
   type StackEntry,
@@ -1282,15 +1283,10 @@ function Shell() {
         });
       },
       tabTo: (next) => {
-        if (next === tab) {
-          setTabStacks((previous) => ({
-            ...previous,
-            [tab]: [createStackEntry(TAB_ROOT[tab])],
-          }));
-          beginTransition('enter', 'tab');
-          return;
-        }
+        // Pilha por aba: selecionar qualquer aba (a atual ou outra) reseta
+        // aquela aba para a raiz; o voltar do Android não retém telas antigas.
         setTab(next);
+        setTabStacks((previous) => resetTabStack(previous, next, TAB_ROOT[next]));
         beginTransition('enter', 'tab');
       },
       openModal: (id, onConfirm) => setModal({ id, onConfirm }),
