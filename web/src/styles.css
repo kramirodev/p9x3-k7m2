@@ -412,10 +412,7 @@ pre {
 }
 
 .sidebar-brand__dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
+  color: var(--accent);
 }
 
 .sidebar-brand__tag {
@@ -3493,10 +3490,7 @@ dl.dialog-summary dd.dialog-summary__amount {
 }
 
 .login-brand__dot {
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 50%;
-  background: var(--accent);
+  color: var(--accent);
 }
 
 .login-brand__pill {

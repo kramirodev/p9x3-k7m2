@@ -334,8 +334,12 @@ export function LoginPage() {
         <span className="login-editorial__scrim" aria-hidden="true" />
 
         <div className="login-brand">
-          <span className="login-brand__word">JOGA</span>
-          <span className="login-brand__dot" aria-hidden="true" />
+          <span className="login-brand__word">
+            JOGA
+            <span className="login-brand__dot" aria-hidden="true">
+              .
+            </span>
+          </span>
           <span className="login-brand__pill">Painel de Gestão</span>
         </div>
 
