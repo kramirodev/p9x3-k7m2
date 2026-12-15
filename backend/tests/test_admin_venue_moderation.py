@@ -24,7 +24,7 @@ from app.modules.profile.models import SportFormat
 from app.modules.venues.models import VenueAvailability, VenueSpace, VenueSport
 from tests.helpers_results import make_format, make_token, make_user
 
-START = datetime(2026, 12, 15, 18, 0, tzinfo=UTC)
+START = (datetime.now(UTC) + timedelta(days=2)).replace(hour=18, minute=0, second=0, microsecond=0)
 SLOT = timedelta(minutes=60)
 
 
