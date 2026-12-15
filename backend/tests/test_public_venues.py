@@ -21,7 +21,7 @@ from app.modules.profile.cep import PostalCodeLocation
 from app.modules.venues.models import VenueSpace
 from tests.helpers_results import make_format, make_token, make_user
 
-START = datetime(2026, 12, 15, 20, 0, tzinfo=UTC)
+START = (datetime.now(UTC) + timedelta(days=2)).replace(hour=20, minute=0, second=0, microsecond=0)
 END = START + timedelta(minutes=60)
 
 
