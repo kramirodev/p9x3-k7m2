@@ -974,30 +974,32 @@ function EmailLogin() {
           {feedback.message}
         </Notice>
       ) : null}
-      <TextBtn muted go="forgot-password">
-        Esqueci minha senha
-      </TextBtn>
-      <TextBtn
-        muted
-        onPress={() => {
-          setAuth({ purpose: 'registration' });
-          nav.go('signup-email');
-        }}
-      >
-        Criar conta
-      </TextBtn>
-      <Row between style={{ marginTop: 4 }}>
-        <Txt variant="tiny" color="soft">
-          Sua senha não fica salva no aparelho.
-        </Txt>
-        <TextBtn muted go="login">
-          Usar passkey
+      <View>
+        <TextBtn dense muted go="forgot-password">
+          Esqueci minha senha
         </TextBtn>
-      </Row>
-      <View style={{ height: 1 }} />
-      <TextBtn muted go="support">
-        Falar com suporte
-      </TextBtn>
+        <TextBtn
+          dense
+          muted
+          onPress={() => {
+            setAuth({ purpose: 'registration' });
+            nav.go('signup-email');
+          }}
+        >
+          Criar conta
+        </TextBtn>
+        <Row between gap={8}>
+          <Txt variant="tiny" color="soft" style={{ flex: 1 }}>
+            Sua senha não fica salva no aparelho.
+          </Txt>
+          <TextBtn dense muted go="login">
+            Usar passkey
+          </TextBtn>
+        </Row>
+        <TextBtn dense muted go="support">
+          Falar com suporte
+        </TextBtn>
+      </View>
     </Page>
   );
 }
