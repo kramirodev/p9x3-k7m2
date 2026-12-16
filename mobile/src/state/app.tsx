@@ -2610,7 +2610,14 @@ export function AppProvider({ children }: PropsWithChildren) {
   );
 
   const primaryFormatId = useMemo(() => {
+    // O esporte principal é o `main_format_id` efetivo do servidor (que já
+    // inclui o fallback para o primeiro formato); sem ele, usa o primeiro
+    // formato do jogador.
     if (profile?.sports.length) {
+      const mainId = profile.main_format_id ?? null;
+      if (mainId && profile.sports.some((sport) => sport.format_id === mainId)) {
+        return mainId;
+      }
       return profile.sports[0].format_id;
     }
     for (const sport of catalog) {

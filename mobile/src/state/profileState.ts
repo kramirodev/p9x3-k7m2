@@ -6,8 +6,68 @@
  * devolve (`profile.tag`, `clan`, `relation`) para texto e ações da tela.
  */
 
-import type { Badge, PublicPlayer, VisualIdentity } from '../api/types';
+import type { Badge, Profile, PublicPlayer, VisualIdentity } from '../api/types';
 import { resolveCardThemeId } from '../ui/themes.ts';
+
+/**
+ * Nome do esporte + formato para acompanhar o elo, sem repetir o nome do
+ * esporte quando o formato já o contém ("Futevôlei" + "Futevôlei 2x2" vira
+ * "Futevôlei 2x2"; "Futevôlei" + "2x2" vira "Futevôlei 2x2").
+ */
+export function formatSportLabel(
+  sportName: string | null | undefined,
+  formatName: string | null | undefined,
+): string | null {
+  const sport = (sportName ?? '').trim();
+  const format = (formatName ?? '').trim();
+  if (!sport && !format) {
+    return null;
+  }
+  if (!sport) {
+    return format;
+  }
+  if (!format) {
+    return sport;
+  }
+  const sportLower = sport.toLowerCase();
+  const formatLower = format.toLowerCase();
+  if (formatLower === sportLower) {
+    return format;
+  }
+  if (formatLower.includes(sportLower)) {
+    return format;
+  }
+  if (sportLower.includes(formatLower)) {
+    return sport;
+  }
+  return `${sport} ${format}`;
+}
+
+/**
+ * Esporte + formato do elo principal a partir do perfil do servidor. Usa os
+ * rótulos efetivos de `main_*`; sem eles, procura o formato principal em
+ * `profile.sports` (ou o primeiro formato do jogador).
+ */
+export function profileMainSportLabel(
+  profile:
+    | Pick<Profile, 'main_format_id' | 'main_sport_name' | 'main_format_name' | 'sports'>
+    | null
+    | undefined,
+  fallbackFormatId?: string | null,
+): string | null {
+  if (!profile) {
+    return null;
+  }
+  const fromMain = formatSportLabel(profile.main_sport_name, profile.main_format_name);
+  if (fromMain) {
+    return fromMain;
+  }
+  const targetId = profile.main_format_id ?? fallbackFormatId ?? null;
+  const sports = profile.sports ?? [];
+  const match =
+    (targetId ? sports.find((sport) => sport.format_id === targetId) : undefined) ?? sports[0];
+  return match ? formatSportLabel(match.sport_name, match.format_name) : null;
+}
 
 export type PublicProfileStatus =
   'self' | 'friend' | 'incoming_request' | 'outgoing_request' | 'public';
@@ -124,6 +184,10 @@ export type PublicCardFields = {
   badges: string[];
   visual: Partial<VisualIdentity> | null;
   themeId: string | null;
+  /** Posição global, quando o contrato público passar a expor; ausente = null. */
+  position: number | null;
+  /** Esporte + formato do elo público, quando o servidor expor; ausente = null. */
+  sportLabel: string | null;
 };
 
 const EMPTY_PUBLIC_CARD: PublicCardFields = {
@@ -137,6 +201,8 @@ const EMPTY_PUBLIC_CARD: PublicCardFields = {
   badges: [],
   visual: null,
   themeId: null,
+  position: null,
+  sportLabel: null,
 };
 
 /**
@@ -159,6 +225,9 @@ export function publicCardFields(player: PublicPlayer | null | undefined): Publi
     badges: (card.badges ?? []).slice(0, 3).map((badge) => badge.name),
     visual: card.visual ?? null,
     themeId: card.theme_id == null ? null : resolveCardThemeId(card.theme_id),
+    position:
+      card.position != null && Number.isFinite(card.position) ? Math.trunc(card.position) : null,
+    sportLabel: formatSportLabel(card.sport_name, card.format_name),
   };
 }
 

@@ -61,6 +61,9 @@ export function BottomSheetFrame({
   footer,
   maxHeightRatio = 0.92,
   accessibilityLabel,
+  paddingHorizontal = 16,
+  showCloseButton = false,
+  footerBottomExtra = 10,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -71,6 +74,12 @@ export function BottomSheetFrame({
   /** Fração máxima da altura da janela ocupada pelo sheet. */
   maxHeightRatio?: number;
   accessibilityLabel?: string;
+  /** Gutter interno do sheet (cabeçalho, corpo e rodapé). */
+  paddingHorizontal?: number;
+  /** Botão "×" no cabeçalho; padrão desligado para não mudar outros sheets. */
+  showCloseButton?: boolean;
+  /** Respiro extra acima do inset inferior no rodapé. */
+  footerBottomExtra?: number;
 }) {
   const { palette } = useTheme();
   const reduceMotion = useReducedMotion();
@@ -115,7 +124,9 @@ export function BottomSheetFrame({
     };
   }, [visible]);
 
-  const bottomGap = keyboardVisible ? 12 : Math.max(insets.bottom, 10) + 10;
+  const bottomGap = keyboardVisible
+    ? 12
+    : Math.max(insets.bottom, 10) + Math.max(0, footerBottomExtra);
 
   const close: CloseFn = (after) => {
     if (closing.current) {
@@ -201,21 +212,53 @@ export function BottomSheetFrame({
                 }}
               />
               {title ? (
-                <View style={{ paddingHorizontal: 16, gap: 6, paddingBottom: 4 }}>
-                  <Text
-                    accessibilityRole="header"
-                    numberOfLines={2}
-                    style={{
-                      fontSize: 20,
-                      lineHeight: 22,
-                      fontWeight: '900',
-                      letterSpacing: -0.2,
-                      textTransform: 'uppercase',
-                      color: palette.ink,
-                    }}
-                  >
-                    {title}
-                  </Text>
+                <View style={{ paddingHorizontal, gap: 6, paddingBottom: 4 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
+                    <Text
+                      accessibilityRole="header"
+                      numberOfLines={2}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        fontSize: 20,
+                        lineHeight: 22,
+                        fontWeight: '900',
+                        letterSpacing: -0.2,
+                        textTransform: 'uppercase',
+                        color: palette.ink,
+                      }}
+                    >
+                      {title}
+                    </Text>
+                    {showCloseButton ? (
+                      <Pressable
+                        onPress={() => close()}
+                        accessibilityRole="button"
+                        accessibilityLabel="Fechar"
+                        hitSlop={10}
+                        style={{
+                          width: 36,
+                          height: 36,
+                          borderRadius: 18,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          backgroundColor: palette.surface2,
+                        }}
+                      >
+                        <Text
+                          maxFontSizeMultiplier={1}
+                          style={{
+                            fontSize: 18,
+                            lineHeight: 20,
+                            fontWeight: '800',
+                            color: palette.ink,
+                          }}
+                        >
+                          ×
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
                   {subtitle ? (
                     <Text style={{ fontSize: 13, lineHeight: 19, color: palette.muted }}>
                       {subtitle}
@@ -230,7 +273,7 @@ export function BottomSheetFrame({
                   showsVerticalScrollIndicator={false}
                   style={{ flexShrink: 1 }}
                   contentContainerStyle={{
-                    paddingHorizontal: 16,
+                    paddingHorizontal,
                     paddingTop: 10,
                     // Sem footer, o último item do scroll é o que encosta na barra
                     // do sistema e precisa reservar o inset.
@@ -243,7 +286,7 @@ export function BottomSheetFrame({
               {footer ? (
                 <View
                   style={{
-                    paddingHorizontal: 16,
+                    paddingHorizontal,
                     paddingTop: 8,
                     paddingBottom: bottomGap,
                   }}

@@ -37,9 +37,22 @@ export function profileCardSeasonBadge(seasonLabel: string | null | undefined): 
   return match ? `TEMPORADA ${match[1]}` : clean.toUpperCase();
 }
 
-/** Rodapé do card: nome do tema atual, inclusive `sem-arte`. */
+/** Rodapé do card: nome do card atual; o padrão aparece como "PADRÃO". */
 export function profileCardThemeLabel(themeId: string | null | undefined): string {
   return cardThemeName(themeId).toUpperCase();
+}
+
+/**
+ * Rótulo do bloco do elo com o esporte/formato do elo, quando o servidor
+ * fornece: "SEU ELO · FUTEVÔLEI 2x2" (ou "ELO" no perfil observado).
+ */
+export function profileCardEloLabel(input: {
+  isSelf?: boolean | null;
+  sportLabel?: string | null;
+}): string {
+  const base = input.isSelf === false ? 'ELO' : 'SEU ELO';
+  const sport = (input.sportLabel ?? '').trim();
+  return sport ? `${base} · ${sport.toUpperCase()}` : base;
 }
 
 /**

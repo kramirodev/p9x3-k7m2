@@ -5,6 +5,7 @@ import { dark, light } from './theme.ts';
 import {
   CARD_THEME_IDS,
   CARD_THEMES,
+  cardThemeArtwork,
   cardThemeById,
   cardThemeErrorState,
   cardThemeForItemCode,
@@ -18,6 +19,7 @@ import {
   isThemeId,
   normalizeOwnedThemeIds,
   resolveAppliedCardTheme,
+  resolveCardThemeAppearance,
   resolveCardThemeId,
   selectableCardThemeIds,
   SEASON_CARD_THEME_IDS,
@@ -124,7 +126,7 @@ test('cards de perfil: padrão + seis cards da temporada na ordem canônica', ()
   assert.equal(DEFAULT_CARD_THEME_ID, 'noite-quadra');
   const names = Object.fromEntries(CARD_THEMES.map((card) => [card.id, card.name]));
   assert.deepEqual(names, {
-    'noite-quadra': 'Noite na quadra',
+    'noite-quadra': 'Padrão',
     basquete: 'Basquete',
     'praia-sunset': 'Praia sunset',
     futebol: 'Futebol',
@@ -150,10 +152,20 @@ test('cards de perfil: padrão + seis cards da temporada na ordem canônica', ()
   assert.equal(defaultCard.itemCode, null);
 });
 
-test('cada card tem arte própria e paleta completa com contraste legível', () => {
-  const arts = CARD_THEMES.map((card) => card.art);
+test('cada card tem paleta completa; o padrão não tem arte e os da temporada têm arte própria', () => {
+  const defaultCard = cardThemeById(DEFAULT_CARD_THEME_ID);
+  assert.equal(cardThemeArtwork(defaultCard), null);
+  const season = CARD_THEMES.filter((card) => card.id !== DEFAULT_CARD_THEME_ID);
+  for (const card of season) {
+    assert.equal(cardThemeArtwork(card), card.art);
+  }
+  const arts = season.map((card) => card.art);
+  assert.equal(
+    arts.every((art) => typeof art === 'string' && art.length > 0),
+    true,
+  );
   assert.equal(new Set(arts).size, arts.length);
-  assert.equal(new Set(arts).size, 7);
+  assert.equal(new Set(arts).size, 6);
   for (const card of CARD_THEMES) {
     assert.equal(typeof card.name, 'string');
     assert.ok(card.name.length > 0, `${card.id} sem nome`);
@@ -195,9 +207,33 @@ test('cada card tem arte própria e paleta completa com contraste legível', () 
     );
   }
   assert.equal(cardThemeById('ceu-branco').dark, false);
-  for (const id of ['noite-quadra', 'basquete', 'praia-sunset', 'futebol', 'volei', 'ceu-preto']) {
+  for (const id of ['basquete', 'praia-sunset', 'futebol', 'volei', 'ceu-preto']) {
     assert.equal(cardThemeById(id).dark, true, `${id} deveria ser escuro`);
   }
+});
+
+test('card padrão usa a paleta claro/escuro do app e nunca arte; temporada mantém a própria', () => {
+  const lightAppearance = resolveCardThemeAppearance(DEFAULT_CARD_THEME_ID, {
+    palette: light,
+    dark: false,
+  });
+  assert.equal(lightAppearance.isDefault, true);
+  assert.equal(lightAppearance.art, null);
+  assert.equal(lightAppearance.palette, light);
+  assert.equal(lightAppearance.dark, false);
+  const darkAppearance = resolveCardThemeAppearance(null, { palette: dark, dark: true });
+  assert.equal(darkAppearance.card.id, DEFAULT_CARD_THEME_ID);
+  assert.equal(darkAppearance.art, null);
+  assert.equal(darkAppearance.palette, dark);
+  assert.equal(darkAppearance.dark, true);
+  const seasonAppearance = resolveCardThemeAppearance('ceu-branco', {
+    palette: dark,
+    dark: true,
+  });
+  assert.equal(seasonAppearance.isDefault, false);
+  assert.equal(seasonAppearance.art, 'ceu-branco');
+  assert.equal(seasonAppearance.dark, false);
+  assert.equal(seasonAppearance.palette.bg, cardThemeById('ceu-branco').palette.bg);
 });
 
 test('themeById cai no claro quando o id é desconhecido', () => {
@@ -231,7 +267,9 @@ test('isCardThemeId aceita padrão + seis cards e recusa legados/desconhecidos',
 });
 
 test('cardThemeById e cardThemeName caem no padrão para qualquer id antigo', () => {
-  assert.equal(cardThemeName(DEFAULT_CARD_THEME_ID), 'Noite na quadra');
+  assert.equal(cardThemeName(DEFAULT_CARD_THEME_ID), 'Padrão');
+  assert.equal(cardThemeById(DEFAULT_CARD_THEME_ID).id, DEFAULT_CARD_THEME_ID);
+  assert.equal(cardThemeArtwork(cardThemeById(DEFAULT_CARD_THEME_ID)), null);
   assert.equal(cardThemeById('basquete').art, 'basquete');
   assert.equal(cardThemeById('basquete').name, 'Basquete');
   assert.equal(cardThemeName('ceu-branco'), 'Céu branco');

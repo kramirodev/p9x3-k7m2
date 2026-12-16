@@ -6,6 +6,7 @@ import {
   profileCardBadgeSummary,
   profileCardChrome,
   profileCardEloBlock,
+  profileCardEloLabel,
   profileCardHeightForWidth,
   profileCardMetrics,
   profileCardPositionLabel,
@@ -50,20 +51,35 @@ test('card mantém 4:5 em 1080 e em telas pequenas', () => {
   assert.equal(profileCardHeightForWidth(320), 400);
 });
 
-test('rodapé do card usa o nome pt-BR do card e cai no padrão para temas antigos', () => {
-  assert.equal(profileCardThemeLabel('noite-quadra'), 'NOITE NA QUADRA');
+test('rodapé do card usa o nome pt-BR do card e cai em PADRÃO para temas antigos', () => {
+  assert.equal(profileCardThemeLabel('noite-quadra'), 'PADRÃO');
   assert.equal(profileCardThemeLabel('basquete'), 'BASQUETE');
   assert.equal(profileCardThemeLabel('praia-sunset'), 'PRAIA SUNSET');
   assert.equal(profileCardThemeLabel('futebol'), 'FUTEBOL');
   assert.equal(profileCardThemeLabel('ceu-branco'), 'CÉU BRANCO');
   assert.equal(profileCardThemeLabel('volei'), 'VÔLEI');
   assert.equal(profileCardThemeLabel('ceu-preto'), 'CÉU PRETO');
-  assert.equal(profileCardThemeLabel('sem-arte'), 'NOITE NA QUADRA');
-  assert.equal(profileCardThemeLabel('golden-hour'), 'NOITE NA QUADRA');
-  assert.equal(profileCardThemeLabel('ceu-claro'), 'NOITE NA QUADRA');
-  assert.equal(profileCardThemeLabel('claro'), 'NOITE NA QUADRA');
-  assert.equal(profileCardThemeLabel(null), 'NOITE NA QUADRA');
-  assert.equal(profileCardThemeLabel(undefined), 'NOITE NA QUADRA');
+  assert.equal(profileCardThemeLabel('sem-arte'), 'PADRÃO');
+  assert.equal(profileCardThemeLabel('golden-hour'), 'PADRÃO');
+  assert.equal(profileCardThemeLabel('ceu-claro'), 'PADRÃO');
+  assert.equal(profileCardThemeLabel('claro'), 'PADRÃO');
+  assert.equal(profileCardThemeLabel(null), 'PADRÃO');
+  assert.equal(profileCardThemeLabel(undefined), 'PADRÃO');
+});
+
+test('rótulo do elo inclui o esporte/formato quando o servidor fornece', () => {
+  assert.equal(profileCardEloLabel({ isSelf: true }), 'SEU ELO');
+  assert.equal(profileCardEloLabel({ isSelf: false }), 'ELO');
+  assert.equal(profileCardEloLabel({ isSelf: true, sportLabel: null }), 'SEU ELO');
+  assert.equal(profileCardEloLabel({ isSelf: true, sportLabel: '  ' }), 'SEU ELO');
+  assert.equal(
+    profileCardEloLabel({ isSelf: true, sportLabel: 'Futevôlei 2x2' }),
+    'SEU ELO · FUTEVÔLEI 2X2',
+  );
+  assert.equal(
+    profileCardEloLabel({ isSelf: false, sportLabel: 'Vôlei de praia' }),
+    'ELO · VÔLEI DE PRAIA',
+  );
 });
 
 test('topo mostra TEMPORADA N sem inventar temporada', () => {

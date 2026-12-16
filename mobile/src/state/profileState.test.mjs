@@ -6,9 +6,11 @@ import {
   canRequestFriendship,
   equippedBadgeNames,
   equippedBadges,
+  formatSportLabel,
   friendSearchPrefill,
   normalizeProfileTag,
   profileClanName,
+  profileMainSportLabel,
   profileTagForCard,
   profileTagLabel,
   publicCardFields,
@@ -86,6 +88,8 @@ test('snapshot público sem card não inventa dados do cartão', () => {
     badges: [],
     visual: null,
     themeId: null,
+    position: null,
+    sportLabel: null,
   });
   assert.deepEqual(
     publicCardFields({
@@ -106,6 +110,8 @@ test('snapshot público sem card não inventa dados do cartão', () => {
       badges: [],
       visual: null,
       themeId: null,
+      position: null,
+      sportLabel: null,
     },
   );
 });
@@ -146,7 +152,93 @@ test('snapshot público mapeia o card e limita insígnias a três', () => {
     badges: ['Fundadora', 'Primeira vitória', 'Clã'],
     visual: null,
     themeId: 'noite-quadra',
+    position: null,
+    sportLabel: null,
   });
+});
+
+test('snapshot público usa posição e esporte/elo quando o servidor expõe; ausente fica nulo', () => {
+  const baseCard = {
+    theme_id: null,
+    visual: null,
+    tier: null,
+    level: null,
+    qualifier: null,
+    season_label: null,
+    record: null,
+    win_streak: 0,
+    badges: [],
+  };
+  const withExtras = publicCardFields({
+    user_id: 'u1',
+    display_name: 'Ana',
+    tag: '#AB12',
+    relation: 'none',
+    clan: null,
+    card: {
+      ...baseCard,
+      position: 12.9,
+      sport_name: 'Futevôlei',
+      format_name: '2x2',
+    },
+  });
+  assert.equal(withExtras.position, 12);
+  assert.equal(withExtras.sportLabel, 'Futevôlei 2x2');
+  const withoutExtras = publicCardFields({
+    user_id: 'u1',
+    display_name: 'Ana',
+    tag: '#AB12',
+    relation: 'none',
+    clan: null,
+    card: { ...baseCard, position: null },
+  });
+  assert.equal(withoutExtras.position, null);
+  assert.equal(withoutExtras.sportLabel, null);
+});
+
+test('rótulo de esporte + formato não duplica o nome do esporte', () => {
+  assert.equal(formatSportLabel('Futevôlei', '2x2'), 'Futevôlei 2x2');
+  assert.equal(formatSportLabel('Futevôlei', 'Futevôlei 2x2'), 'Futevôlei 2x2');
+  assert.equal(formatSportLabel('Vôlei', 'Vôlei de praia 2x2'), 'Vôlei de praia 2x2');
+  assert.equal(formatSportLabel('Basquete', 'Basquete'), 'Basquete');
+  assert.equal(formatSportLabel(null, '2x2'), '2x2');
+  assert.equal(formatSportLabel('Futevôlei', null), 'Futevôlei');
+  assert.equal(formatSportLabel(' ', ' '), null);
+});
+
+test('esporte principal vem de main_* ou do formato principal em profile.sports', () => {
+  const sports = [
+    {
+      format_id: 'f1',
+      sport_slug: 'futevolei',
+      sport_name: 'Futevôlei',
+      format_name: '2x2',
+      level: 'intermediate',
+      court_preference: 'ANY',
+    },
+    {
+      format_id: 'f2',
+      sport_slug: 'volei',
+      sport_name: 'Vôlei',
+      format_name: 'Vôlei de praia 2x2',
+      level: 'advanced',
+      court_preference: 'ANY',
+    },
+  ];
+  assert.equal(
+    profileMainSportLabel({
+      main_format_id: 'f2',
+      main_sport_name: 'Vôlei',
+      main_format_name: 'Vôlei de praia 2x2',
+      sports,
+    }),
+    'Vôlei de praia 2x2',
+  );
+  assert.equal(profileMainSportLabel({ main_format_id: 'f1', sports }), 'Futevôlei 2x2');
+  assert.equal(profileMainSportLabel({ sports }), 'Futevôlei 2x2');
+  assert.equal(profileMainSportLabel({ sports }, 'f2'), 'Vôlei de praia 2x2');
+  assert.equal(profileMainSportLabel(null), null);
+  assert.equal(profileMainSportLabel({ sports: [] }), null);
 });
 
 test('card público de temporada preserva o card canônico do servidor', () => {
