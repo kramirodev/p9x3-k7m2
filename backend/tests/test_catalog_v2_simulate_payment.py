@@ -103,7 +103,7 @@ def test_simulate_approves_and_activates_the_season_pass(
     assert body["season_pass"]["starts_at"] is not None
     assert body["season_pass"]["ends_at"] is not None
     assert body["payment"]["status"] == "paid"
-    assert body["payment"]["amount_cents"] == 4_250
+    assert body["payment"]["amount_cents"] == 2_499
 
     db_session.expire_all()
     season_pass = db_session.get(CatalogV2SeasonPass, pass_id)

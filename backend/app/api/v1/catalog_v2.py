@@ -896,7 +896,9 @@ def buy_season_pass(
             payment_method=payload.payment_method,
             installments=payload.installments,
         )
-        description = f"JOGA · {_product_label(session, DEFAULT_SEASON_PASS_CODE)} · temporada"
+        description = (
+            f"JOGA · {_product_label(session, DEFAULT_SEASON_PASS_CODE)} · pagamento único"
+        )
         if payload.payment_method == "pix":
             open_charge(
                 session,

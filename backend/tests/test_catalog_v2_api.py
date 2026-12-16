@@ -217,12 +217,13 @@ def test_catalog_prices_come_from_the_table(client: TestClient, db_session: Sess
 
     season = body["season_pass"]
     assert season["code"] == "passe_temporada"
+    assert season["label"] == "Passe de Elite · temporada inteira"
     assert season["months"] == 3
     assert season["tickets_included"] == 0
-    assert season["pix_cents"] == 4_250
-    assert season["card_1x_cents"] == 4_497
-    assert season["card_3x_cents"] == 4_699
-    assert season["card_3x_installments_cents"] == [1_566, 1_566, 1_567]
+    assert season["pix_cents"] == 2_499
+    assert season["card_1x_cents"] == 2_645
+    assert season["card_3x_cents"] == 2_763
+    assert season["card_3x_installments_cents"] == [921, 921, 921]
     assert "season_track" in season["entitlements"]
     assert "tickets" not in season["entitlements"]
     assert body["current_subscription"] is None
@@ -388,13 +389,13 @@ def test_season_pass_3x_is_allowed_and_never_carries_card_data(
     )
     assert created.status_code == 201, created.text
     body = created.json()
-    assert body["season_pass"]["amount_cents"] == 4_699
+    assert body["season_pass"]["amount_cents"] == 2_763
     assert body["season_pass"]["installments"] == 3
     assert body["payment"]["checkout_url"].startswith("https://simulator.invalid/checkout/")
     assert len(adapter.requests) == 1
     preference = adapter.requests[0]
     assert preference.installments_max == 3
-    assert preference.amount_cents == 4_699
+    assert preference.amount_cents == 2_763
     rendered = json.dumps(asdict(preference), default=str).lower()
     for forbidden in ("card_number", "cvv", "security_code", "cardholder"):
         assert forbidden not in rendered
@@ -526,10 +527,10 @@ def test_season_pass_proportional_refund_is_idempotent(
         payment_method="pix",
         installments=1,
     )
-    assert expected.gross_cents == 2_833
-    assert expected.fee_cents == 28
+    assert expected.gross_cents == 1_666
+    assert expected.fee_cents == 16
     assert expected.tickets_deduction_cents == 0
-    assert expected.net_cents == 2_805
+    assert expected.net_cents == 1_650
 
     payload = {"reason": "jogador não vai usar o restante", "confirm": True}
     first = api.post(
@@ -542,12 +543,12 @@ def test_season_pass_proportional_refund_is_idempotent(
     assert body == {
         "status": "refunded",
         "refunded_at": body["refunded_at"],
-        "gross_cents": 2_833,
-        "fee_cents": 28,
+        "gross_cents": 1_666,
+        "fee_cents": 16,
         "deduction_cents": 0,
-        "net_cents": 2_805,
+        "net_cents": 1_650,
     }
-    assert adapter.refunds == [2_805]
+    assert adapter.refunds == [1_650]
 
     second = api.post(
         f"/api/v1/me/catalog/season-passes/{pass_id}/refund",
@@ -556,7 +557,7 @@ def test_season_pass_proportional_refund_is_idempotent(
     )
     assert second.status_code == 200, second.text
     assert second.json() == body
-    assert adapter.refunds == [2_805]
+    assert adapter.refunds == [1_650]
     refunds = db_session.scalar(
         select(func.count())
         .select_from(CatalogV2Refund)
@@ -675,11 +676,11 @@ def test_refund_quote_uses_the_same_calculation_and_has_no_side_effects(
     assert body["status"] == "quoted"
     assert body["eligible"] is True
     assert body["refund_enabled"] is True
-    assert body["gross_cents"] == 2_833
-    assert body["fee_cents"] == 28
+    assert body["gross_cents"] == 1_666
+    assert body["fee_cents"] == 16
     assert body["deduction_cents"] == 0
-    assert body["net_cents"] == 2_805
-    assert body["gross_cents"] - body["deduction_cents"] == 2_833
+    assert body["net_cents"] == 1_650
+    assert body["gross_cents"] - body["deduction_cents"] == 1_666
     assert body["unavailable_reason"] is None
 
     # Segunda leitura é estável e nenhuma linha de reembolso foi criada.
@@ -726,7 +727,7 @@ def test_refund_quote_respects_disabled_flag(client: TestClient, db_session: Ses
     assert body["eligible"] is False
     assert body["status"] == "quoted"
     assert body["unavailable_reason"] == "refund_disabled"
-    assert body["net_cents"] == 2_805
+    assert body["net_cents"] == 1_650
     assert db_session.scalar(select(func.count()).select_from(CatalogV2Refund)) == 0
 
 
@@ -761,10 +762,10 @@ def test_season_pass_outside_window_is_quoted_expired_and_post_is_refused(
     assert body["unavailable_reason"] == "refund_window_expired"
     assert body["window_ends_at"] is not None
     # Os valores continuam visíveis para transparência.
-    assert body["gross_cents"] == 2_833
-    assert body["fee_cents"] == 28
+    assert body["gross_cents"] == 1_666
+    assert body["fee_cents"] == 16
     assert body["deduction_cents"] == 0
-    assert body["net_cents"] == 2_805
+    assert body["net_cents"] == 1_650
 
     refused = api.post(
         f"/api/v1/me/catalog/season-passes/{pass_id}/refund",
@@ -866,7 +867,7 @@ def test_failed_refund_requested_inside_window_can_be_retried_after_it(
         json=payload,
     )
     assert second.status_code == 200, second.text
-    assert second.json()["net_cents"] == 2_805
+    assert second.json()["net_cents"] == 1_650
     assert len(adapter.refunds) == 2
     db_session.expire_all()
     refunds = list(db_session.scalars(select(CatalogV2Refund)).all())
@@ -902,7 +903,7 @@ def test_failed_refund_is_retried_on_the_same_row(client: TestClient, db_session
         json=payload,
     )
     assert second.status_code == 200, second.text
-    assert second.json()["net_cents"] == 2_805
+    assert second.json()["net_cents"] == 1_650
     assert len(adapter.refunds) == 2
     db_session.expire_all()
     refunds = list(db_session.scalars(select(CatalogV2Refund)).all())

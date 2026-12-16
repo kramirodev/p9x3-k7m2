@@ -68,10 +68,10 @@ def test_passe_exemplo_da_adr_1_mes_usado_e_6_tickets() -> None:
         tickets_redeemed=6,
         payment_method="pix",
     )
-    assert result.gross_cents == 2_833
-    assert result.fee_cents == 28
+    assert result.gross_cents == 1_666
+    assert result.fee_cents == 16
     assert result.tickets_deduction_cents == 1_500
-    assert result.net_cents == 1_305
+    assert result.net_cents == 150
 
 
 def test_passe_sem_ingressos_usa_somente_o_tempo_nao_usado() -> None:
@@ -82,10 +82,10 @@ def test_passe_sem_ingressos_usa_somente_o_tempo_nao_usado() -> None:
         tickets_redeemed=0,
         payment_method="pix",
     )
-    assert result.gross_cents == 2_833
-    assert result.fee_cents == 28
+    assert result.gross_cents == 1_666
+    assert result.fee_cents == 16
     assert result.tickets_deduction_cents == 0
-    assert result.net_cents == 2_805
+    assert result.net_cents == 1_650
 
 
 def test_passe_3x_usa_905_bps() -> None:
@@ -96,8 +96,8 @@ def test_passe_3x_usa_905_bps() -> None:
         installments=3,
     )
     assert result.rate_bps == 905
-    assert result.fee_cents == 256
-    assert result.net_cents == 2_577
+    assert result.fee_cents == 151
+    assert result.net_cents == 1_515
 
 
 def test_passe_12_tickets_resgatados_zera_o_reembolso() -> None:
@@ -184,7 +184,7 @@ def test_flag_ligada_libera_reembolso() -> None:
         tickets_redeemed=6,
         payment_method="pix",
     )
-    assert result.net_cents == 1_305
+    assert result.net_cents == 150
 
     assert (
         calculate_subscription_refund(

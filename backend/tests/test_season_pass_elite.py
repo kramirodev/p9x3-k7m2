@@ -87,7 +87,7 @@ def make_season_pass(
     starts_at: datetime | None = None,
     ends_at: datetime | None = None,
     status: str = "active",
-    amount_cents: int = 4_250,
+    amount_cents: int = 2_499,
 ) -> CatalogV2SeasonPass:
     product = get_active_product(session, PASS_CODE)
     assert product is not None
@@ -237,7 +237,7 @@ def test_season_pass_flag_opens_only_the_pass_flow(client: TestClient, db_sessio
     assert created.status_code == 201, created.text
     body = created.json()
     season_pass_id = body["season_pass"]["id"]
-    assert body["season_pass"]["amount_cents"] == 4_699
+    assert body["season_pass"]["amount_cents"] == 2_763
     assert body["payment"]["checkout_url"]
 
     # Lê o próprio passe e a cotação sem abrir o catálogo.
@@ -299,10 +299,11 @@ def test_season_pass_state_without_pass(client: TestClient, db_session: Session)
     assert body["status"] == "none"
     assert body["benefits"] == []
     assert body["purchase_available"] is True
-    assert body["offer"]["pix_cents"] == 4_250
-    assert body["offer"]["card_1x_cents"] == 4_497
-    assert body["offer"]["card_3x_cents"] == 4_699
-    assert body["offer"]["card_3x_installments_cents"] == [1_566, 1_566, 1_567]
+    assert body["offer"]["label"] == "Passe de Elite · temporada inteira"
+    assert body["offer"]["pix_cents"] == 2_499
+    assert body["offer"]["card_1x_cents"] == 2_645
+    assert body["offer"]["card_3x_cents"] == 2_763
+    assert body["offer"]["card_3x_installments_cents"] == [921, 921, 921]
 
 
 def test_season_pass_state_with_active_pass(client: TestClient, db_session: Session) -> None:
@@ -454,7 +455,7 @@ def test_elite_label_and_prices_come_from_catalog(client: TestClient, db_session
     seed(db_session)
     product = get_active_product(db_session, PASS_CODE)
     assert product is not None
-    assert product.label == "Passe de Elite"
+    assert product.label == "Passe de Elite · temporada inteira"
 
     pix = quote_for_product(
         db_session, product_code=PASS_CODE, payment_method="pix", installments=1
@@ -466,9 +467,9 @@ def test_elite_label_and_prices_come_from_catalog(client: TestClient, db_session
         db_session, product_code=PASS_CODE, payment_method="card", installments=3
     )
     assert (pix.amount_cents, card_1x.amount_cents, card_3x.amount_cents) == (
-        4_250,
-        4_497,
-        4_699,
+        2_499,
+        2_645,
+        2_763,
     )
 
 
