@@ -7,11 +7,6 @@
  * inteiro dentro desse vão, sem cobrir a moldura, por isso o diâmetro é menor
  * que a largura total do vão e o centro acompanha o deslocamento vertical.
  */
-
-/** Fração da largura da arte ocupada pelo vão transparente (medida nos 6 WebPs). */
-export const EMBLEM_HOLE_WIDTH_RATIO = 0.444;
-/** Centro vertical do vão em relação à altura da caixa. */
-export const EMBLEM_HOLE_CENTER_Y_RATIO = 0.515;
 /**
  * Diâmetro do círculo do avatar dentro do vão. 0,37 cabe por inteiro no
  * menor eixo do vão (altura útil ~0,394) com respiro em todos os emblemas,

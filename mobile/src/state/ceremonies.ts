@@ -903,7 +903,6 @@ export function matchFoundPlaceLabel(courtPreference: string | null | undefined)
 /* -------------------------------------------------------------------------- */
 
 export const TICKET_ANIMATION_MS = 500;
-export const TICKET_DELTA_HOLD_MS = 250;
 
 export type TicketMovement = {
   direction: 'spend' | 'gain';

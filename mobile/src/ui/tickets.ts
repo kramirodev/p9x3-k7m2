@@ -68,12 +68,6 @@ export const TICKETS_BY_BAND: Record<FormatFamily, Record<BandCode, number>> = {
   },
 };
 
-export const FORMAT_LABELS: Record<FormatFamily, string> = {
-  5: '5x5 · futebol · 10 jogadores',
-  6: '6x6 · vôlei · 12 jogadores',
-  3: '3x3 · futevôlei · 6 jogadores',
-};
-
 export function bandLabel(code: string | null | undefined): string {
   if (!code) {
     return 'Faixa a definir';
@@ -116,13 +110,4 @@ export function referenceBreakdown(tickets: number, venuePriceCents: number) {
     totalCents,
     jogaCents: Math.max(0, totalCents - venuePriceCents),
   };
-}
-
-export function fundingSourceLabel(source: string | null | undefined): string | null {
-  if (source === 'credit') return 'Crédito';
-  if (source === 'pass') return 'Cota do passe';
-  if (source === 'free_level') return 'Ingresso de nível';
-  if (source === 'admin') return 'Cortesia';
-  if (source === 'pix') return 'Pix';
-  return null;
 }

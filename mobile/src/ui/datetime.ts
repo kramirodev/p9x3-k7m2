@@ -214,11 +214,6 @@ export function dateOnly(value: string | Date): string {
   return `${item.day} ${item.month}`;
 }
 
-export function fullWeekday(value: string | Date): string {
-  const item = parts(value);
-  return item.weekday.charAt(0).toUpperCase() + item.weekday.slice(1);
-}
-
 export function longDate(value: string | Date = new Date()): string {
   const date = typeof value === 'string' ? new Date(value) : value;
   const weekday = WEEKDAYS_FULL[date.getDay()];

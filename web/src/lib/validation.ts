@@ -26,10 +26,6 @@ export function textError(value: string, rule: TextRule): string | null {
   return null;
 }
 
-export function requiredError(value: string, label: string): string | null {
-  return value.trim() ? null : `Informe ${label}.`;
-}
-
 export function emailError(value: string): string | null {
   const clean = value.trim();
   if (!clean) return "Informe o e-mail.";

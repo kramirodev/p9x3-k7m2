@@ -24,10 +24,6 @@ export const BETA_SUBSCRIPTION_DETAIL =
 
 export const BETA_SUBSCRIPTION_CTA = 'Entender';
 
-/** Explicação única de ingressos como crédito (Carteira/custo). */
-export const BETA_TICKETS_NOTICE =
-  'Ingressos são créditos: quadra pública não consome; quadra privada consome ingressos.';
-
 export const BETA_MONEY_ACTIONS = [
   'tickets-purchase',
   'checkout-pix',

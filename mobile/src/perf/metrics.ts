@@ -122,13 +122,6 @@ export function perfTotals(): { requests: number; totalMs: number } {
   return { requests: requestCount, totalMs: requestTotalMs };
 }
 
-export function resetPerfMetrics(): void {
-  requests.clear();
-  cacheMetrics.clear();
-  requestCount = 0;
-  requestTotalMs = 0;
-}
-
 export function formatPerfSummary(): string {
   const lines = [`requisições: ${requestCount} em ${Math.round(requestTotalMs)}ms`];
   for (const metric of requestMetricsSnapshot().slice(0, 20)) {

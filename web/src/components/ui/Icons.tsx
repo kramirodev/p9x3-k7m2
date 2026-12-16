@@ -124,14 +124,6 @@ export function PhotoIcon(props: IconProps) {
   );
 }
 
-export function ChevronDownIcon(props: IconProps) {
-  return (
-    <svg {...base(props)}>
-      <path d="m6 9 6 6 6-6" />
-    </svg>
-  );
-}
-
 export function ClockIcon(props: IconProps) {
   return (
     <svg {...base(props)}>
@@ -150,15 +142,6 @@ export function MapPinIcon(props: IconProps) {
   );
 }
 
-export function LogoutIcon(props: IconProps) {
-  return (
-    <svg {...base(props)}>
-      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-      <path d="m16 17 5-5-5-5M21 12H9" />
-    </svg>
-  );
-}
-
 export function RefreshIcon(props: IconProps) {
   return (
     <svg {...base(props)}>
@@ -173,14 +156,6 @@ export function SearchIcon(props: IconProps) {
     <svg {...base(props)}>
       <circle cx="11" cy="11" r="7" />
       <path d="m20 20-3.5-3.5" />
-    </svg>
-  );
-}
-
-export function MenuIcon(props: IconProps) {
-  return (
-    <svg {...base(props)}>
-      <path d="M4 7h16M4 12h16M4 17h16" />
     </svg>
   );
 }
@@ -216,14 +191,6 @@ export function PencilIcon(props: IconProps) {
     <svg {...base(props)}>
       <path d="M12 20h9" />
       <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
-    </svg>
-  );
-}
-
-export function FilterIcon(props: IconProps) {
-  return (
-    <svg {...base(props)}>
-      <path d="M4 6h16M7 12h10M10 18h4" />
     </svg>
   );
 }

@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react';
 
-import { dark, light, type Palette } from '../ui/theme';
+import { light, type Palette } from '../ui/theme';
 import type { CardThemeId, CardThemeSelectionResult, ThemeId } from '../ui/themes';
 
 export type TabKey = 'jogar' | 'partidas' | 'explorar' | 'social' | 'perfil';
@@ -102,5 +102,3 @@ export const ThemeContext = createContext<ThemeValue>({
 export function useTheme(): ThemeValue {
   return useContext(ThemeContext);
 }
-
-export const palettes = { light, dark };

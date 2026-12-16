@@ -104,12 +104,3 @@ export function reconcileOverlay(
     removedFriends: overlay.removedFriends.filter((id) => friendIds.has(id)),
   };
 }
-
-export function isEmptyOverlay(overlay: SocialOverlay): boolean {
-  return (
-    overlay.accepted.length === 0 &&
-    overlay.handledIncoming.length === 0 &&
-    overlay.handledOutgoing.length === 0 &&
-    overlay.removedFriends.length === 0
-  );
-}

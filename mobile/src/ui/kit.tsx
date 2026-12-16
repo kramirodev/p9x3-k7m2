@@ -33,7 +33,6 @@ import {
 import Svg, {
   Circle as SvgCircle,
   Path as SvgPath,
-  Polyline as SvgPolyline,
   Rect as SvgRect,
   Text as SvgText,
 } from 'react-native-svg';
@@ -443,27 +442,6 @@ export function Progress({
           transform: [{ scaleX: ratio }],
         }}
       />
-    </View>
-  );
-}
-
-export function Meter({ value, total = 5 }: { value: number; total?: number }) {
-  const { palette } = useTheme();
-  return (
-    <View style={{ flexDirection: 'row', gap: 4 }}>
-      {Array.from({ length: total }, (_, index) => (
-        <View
-          key={index}
-          style={{
-            flex: 1,
-            height: 9,
-            borderRadius: 2,
-            borderWidth: 1,
-            backgroundColor: index < value ? palette.lime : palette.progressTrack,
-            borderColor: index < value ? palette.lime : palette.line,
-          }}
-        />
-      ))}
     </View>
   );
 }
@@ -1373,11 +1351,6 @@ export function Toggle({
       </View>
     </Pressable>
   );
-}
-
-export function Divider({ style }: { style?: StyleProp<ViewStyle> }) {
-  const { palette } = useTheme();
-  return <View style={[{ height: 1.5, backgroundColor: palette.line }, style]} />;
 }
 
 export function Kv({ label, value }: { label: ReactNode; value: ReactNode }) {
@@ -2838,51 +2811,6 @@ export function Range({
   );
 }
 
-export function WelcomeCourt() {
-  return (
-    <Svg viewBox="0 0 340 150" width="100%" height={150}>
-      <SvgRect width="340" height="150" fill={courtArt.welcomeBg} />
-      <SvgRect
-        x="24"
-        y="14"
-        width="292"
-        height="100"
-        rx="5"
-        fill={courtArt.welcomeSurface}
-        stroke={courtArt.line}
-        strokeWidth={2}
-      />
-      <SvgPath d="M170 14v100M24 64h292" stroke={courtArt.line} strokeWidth={2} />
-      <SvgCircle cx="170" cy="64" r="22" fill="none" stroke={courtArt.line} strokeWidth={2} />
-      <SvgRect
-        x="24"
-        y="38"
-        width="38"
-        height="52"
-        fill="none"
-        stroke={courtArt.line}
-        strokeWidth={2}
-      />
-      <SvgRect
-        x="278"
-        y="38"
-        width="38"
-        height="52"
-        fill="none"
-        stroke={courtArt.line}
-        strokeWidth={2}
-      />
-      <SvgCircle cx="296" cy="32" r="10" fill={courtArt.accent} />
-      <SvgText x="24" y="136" fontSize="9" fontFamily="Arial" fill={courtArt.caption}>
-        QUADRA · ILUSTRAÇÃO
-      </SvgText>
-      <SvgText x="250" y="136" fontSize="9" fontFamily="Arial" fill={courtArt.caption}>
-        JOGA
-      </SvgText>
-    </Svg>
-  );
-}
-
 export function PhotoCourt({ tone = 'green' }: { tone?: 'green' | 'blue' | 'orange' }) {
   const tones: Record<'green' | 'blue' | 'orange', [string, string, string]> = {
     green: [courtArt.photoBg, courtArt.photoSurface, courtArt.photoStroke],
@@ -2982,162 +2910,6 @@ export function PhotoCap({ children, badge }: PropsWithChildren<{ badge?: ReactN
       {badge}
     </View>
   );
-}
-
-export function QrSvg({ seed = 7, size = 168 }: { seed?: number; size?: number }) {
-  let state = seed;
-  const cells: { x: number; y: number }[] = [];
-  const n = 21;
-  const cellSize = 4;
-  for (let y = 0; y < n; y += 1) {
-    for (let x = 0; x < n; x += 1) {
-      state = (state * 73 + 41) % 997;
-      const finder = (x < 7 && y < 7) || (x > 13 && y < 7) || (x < 7 && y > 13);
-      const on = finder
-        ? x === 0 ||
-          x === 6 ||
-          y === 0 ||
-          y === 6 ||
-          (x >= 2 && x <= 4 && y >= 2 && y <= 4) ||
-          (y >= 2 && y <= 4 && x >= 4 && x <= 6)
-        : state % 3 === 0;
-      if (on) {
-        cells.push({ x: x * cellSize, y: y * cellSize });
-      }
-    }
-  }
-  return (
-    <Svg width={size} height={size} viewBox="0 0 84 84">
-      <SvgRect width="84" height="84" fill={courtArt.placeholderLight} />
-      {cells.map((cell, index) => (
-        <SvgRect
-          key={index}
-          x={cell.x}
-          y={cell.y}
-          width={cellSize}
-          height={cellSize}
-          fill={courtArt.placeholderInk}
-        />
-      ))}
-    </Svg>
-  );
-}
-
-export function ChartSvg() {
-  const { palette } = useTheme();
-  return (
-    <Svg viewBox="0 0 320 120" width="100%" height={120}>
-      <SvgPath d="M8 102h304M8 76h304M8 50h304M8 24h304" stroke={palette.line} strokeWidth={1} />
-      <SvgPolyline
-        points="10,98 52,92 94,94 136,76 178,70 220,58 262,54 304,36"
-        fill="none"
-        stroke={palette.ink}
-        strokeWidth={3}
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
-      {[
-        [10, 98],
-        [94, 94],
-        [178, 70],
-        [262, 54],
-      ].map(([cx, cy], index) => (
-        <SvgCircle
-          key={index}
-          cx={cx}
-          cy={cy}
-          r={4}
-          fill={palette.lime}
-          stroke={palette.ink}
-          strokeWidth={2}
-        />
-      ))}
-      <SvgCircle cx="304" cy="36" r="5" fill={palette.ink} />
-      <SvgText x="10" y="116" fontSize="9" fill={palette.muted} fontFamily="Arial">
-        INÍCIO
-      </SvgText>
-      <SvgText x="268" y="116" fontSize="9" fill={palette.muted} fontFamily="Arial">
-        HOJE
-      </SvgText>
-    </Svg>
-  );
-}
-
-const HEAT_ROWS: [string, string[]][] = [
-  ['06', ['h1', 'h1', 'empty', 'empty', 'h1', 'h2', 'h1']],
-  ['09', ['h1', 'h2', 'h2', 'h1', 'empty', 'h2', 'h2']],
-  ['12', ['h2', 'h3', 'h3', 'h2', 'h1', 'h3', 'h3']],
-  ['18', ['h3', 'h4', 'h4', 'h3', 'h2', 'h4', 'h4']],
-  ['21', ['h4', 'h4', 'h3', 'h4', 'h3', 'h4', 'h3']],
-];
-
-export function HeatGrid() {
-  const { palette } = useTheme();
-  const color = (level: string) => {
-    if (level === 'h1') return palette.heat1;
-    if (level === 'h2') return palette.heat2;
-    if (level === 'h3') return palette.heat3;
-    if (level === 'h4') return palette.heat4;
-    return palette.surface;
-  };
-  return (
-    <View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
-        <View style={{ width: 34 }} />
-        {['S', 'T', 'Q', 'Q', 'S', 'S', 'D'].map((day, index) => (
-          <Text
-            key={`${day}-${index}`}
-            style={{
-              flex: 1,
-              textAlign: 'center',
-              fontSize: 10,
-              fontWeight: '800',
-              color: palette.muted,
-            }}
-          >
-            {day}
-          </Text>
-        ))}
-      </View>
-      {HEAT_ROWS.map(([time, cells]) => (
-        <View
-          key={time}
-          style={{ flexDirection: 'row', gap: 4, alignItems: 'center', marginBottom: 4 }}
-        >
-          <Text
-            style={{
-              width: 30,
-              textAlign: 'right',
-              fontSize: 10,
-              fontWeight: '700',
-              color: palette.muted,
-              fontVariant: ['tabular-nums'],
-            }}
-          >
-            {time}
-          </Text>
-          {cells.map((level, index) => (
-            <View
-              key={index}
-              style={{
-                flex: 1,
-                height: 26,
-                borderRadius: 4,
-                backgroundColor: color(level),
-                borderWidth: 1,
-                borderColor: level === 'empty' ? palette.line : palette.line,
-                borderStyle: level === 'empty' ? 'dashed' : 'solid',
-              }}
-            />
-          ))}
-        </View>
-      ))}
-    </View>
-  );
-}
-
-export function Spacer({ height = 4 }: { height?: number }) {
-  return <View style={{ height }} />;
 }
 
 export function styles() {

@@ -48,10 +48,8 @@ movimento ativa, o fundo fica estático.
 | `mobile/assets/favicon.png` | "J." | `#0F1214` | 196 × 196 |
 | `web/public/favicon.png` | "J." (apple-touch-icon) | `#0F1214` | 196 × 196 |
 | `web/public/favicon.svg` | "J." vetorial | `#0F1214` arredondado | viewBox próprio |
-| `mobile/assets/fonts/Selawik-Regular.ttf` | histórico; não carregado | - | TTF |
-| `mobile/assets/fonts/Selawik-SemiBold.ttf` | histórico; não carregado | - | TTF |
-| `mobile/assets/fonts/Selawik-Bold.ttf` | histórico; não carregado | - | TTF |
-| `web/public/fonts/Selawik-*.woff2` | histórico; não carregado | - | WOFF2 |
+| ~~`mobile/assets/fonts/Selawik-*.ttf`~~ | histórico; não carregado; movido para o arquivo-morto externo em 2026-12-16 (Q-107) | - | TTF |
+| ~~`web/public/fonts/Selawik-*.woff2`~~ | histórico; não carregado; movido para o arquivo-morto externo em 2026-12-16 (Q-107) | - | WOFF2 |
 
 Regras do ícone:
 
@@ -77,9 +75,10 @@ A interface usa a fonte do sistema: no app, a fonte nativa de cada plataforma
 -apple-system, "Segoe UI", Roboto, ...`.
 
 > **Reversão em 2026-11-20:** a troca para Selawik foi revertida após avaliação
-> no aparelho. Os arquivos `mobile/assets/fonts/Selawik-*` e
-> `web/public/fonts/Selawik-*` permanecem no repositório apenas como histórico
-> e licença; não são carregados nem referenciados pelo CSS.
+> no aparelho. Os binários `mobile/assets/fonts/Selawik-*` e
+> `web/public/fonts/Selawik-*` não eram carregados nem referenciados pelo CSS e
+> foram movidos para o arquivo-morto externo (`D:\joga\arquivo-morto\repo-2026-12-16`,
+> Q-107, 2026-12-16). As licenças `LICENSE-Selawik.txt` continuam no repositório.
 
 ## 5. Licenças
 
