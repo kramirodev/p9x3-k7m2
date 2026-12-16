@@ -5,9 +5,12 @@ import type { RewardClaimPayload } from './progression.ts';
  * Cerimônia de recompensa da trilha (Q-96, Tier 2): lógica pura.
  *
  * A sequência aprovada é `idle → touch → charge → snap → burst → reveal → settle`.
- * Nenhum estágio passa de 320 ms e o total fica no orçamento Tier 2 (1,2–1,6 s).
+ * Q-100: a cerimônia ganhou respiro para o olho acompanhar cada fase; o total
+ * dos sete estágios fica em ~2,8 s (2,6–3,0 s), precedido por um fade curto do
+ * backdrop (~300 ms) e uma pequena espera de entrada (~140 ms).
  * Com redução de movimento, o estado final aparece direto (sem burst nem
- * deslocamento); pular em qualquer fase cai no mesmo estado final.
+ * deslocamento) e o backdrop já nasce opaco; pular em qualquer fase cai no
+ * mesmo estado final.
  */
 export const REWARD_CEREMONY_STAGES = [
   'idle',
@@ -22,19 +25,26 @@ export const REWARD_CEREMONY_STAGES = [
 export type RewardCeremonyStage = (typeof REWARD_CEREMONY_STAGES)[number];
 
 /**
- * Durações por estágio (ms). `touch` fica em 100 ms para o retorno ser imediato;
- * `idle`/`snap` são curtos de propósito (preparação e corte seco); `burst` e
- * `reveal` carregam o momento. Soma = 1.400 ms.
+ * Durações por estágio (ms). `idle`/`touch`/`snap` seguem relativamente curtos,
+ * mas sem pressa: `charge` prepara a linha, `burst` abre os raios, `reveal`
+ * assenta o prêmio e o texto lado a lado, e `settle` fecha selo/detalhes/ações.
+ * Soma = 2.800 ms (Q-100, 2,6–3,0 s).
  */
 export const REWARD_CEREMONY_STAGE_MS: Record<RewardCeremonyStage, number> = {
-  idle: 140,
-  touch: 100,
-  charge: 240,
-  snap: 120,
-  burst: 300,
-  reveal: 300,
-  settle: 200,
+  idle: 300,
+  touch: 190,
+  charge: 480,
+  snap: 220,
+  burst: 580,
+  reveal: 570,
+  settle: 460,
 };
+
+/** Fade de opacidade do backdrop full-screen (0 → 1) antes/durante a entrada. */
+export const REWARD_CEREMONY_BACKDROP_MS = 300;
+
+/** Espera curta para o backdrop aparecer antes de a linha de preparação surgir. */
+export const REWARD_CEREMONY_BACKDROP_LEAD_MS = 140;
 
 export type RewardCeremonyStep = {
   stage: RewardCeremonyStage;

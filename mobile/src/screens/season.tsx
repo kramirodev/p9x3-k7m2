@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Pressable, View } from 'react-native';
+import { Animated, Pressable, useWindowDimensions, View } from 'react-native';
 
 import { api } from '../api/client';
 import type { Mission, Track, TrackLevel } from '../api/types';
@@ -46,7 +46,7 @@ import { Kicker, Muted, ScreenHero, SectionTitle } from '../ui/editorial';
 import { Icon } from '../ui/icons';
 import { MissionFillBar, useMissionCompletion } from '../ui/MissionCompletion';
 import { duration, easing, useAnimatedRatio, useReducedMotion } from '../ui/motion';
-import { RewardCeremony } from '../ui/RewardCeremony';
+import { RewardArt, RewardCeremony } from '../ui/RewardCeremony';
 import {
   clearPendingRewards,
   createRewardQueue,
@@ -55,6 +55,8 @@ import {
   rewardCeremonyDisplay,
   rewardClaimFromParams,
   rewardKey,
+  type RewardClaimRoute,
+  type RewardQueue,
 } from '../state/rewardCeremony';
 import {
   SEASON_PASS_PENDING_LABEL,
@@ -1393,8 +1395,38 @@ function useCeremony() {
   return { settle, seal, sealScale, details, actions, ready };
 }
 
+function RewardClaimDetail({ label, value }: { label: string; value: string }) {
+  const { palette } = useTheme();
+  return (
+    <View style={{ gap: 1 }}>
+      <Text
+        maxFontSizeMultiplier={1.2}
+        style={{ fontSize: 11, lineHeight: 15, color: palette.muted }}
+      >
+        {label}
+      </Text>
+      <Text
+        numberOfLines={2}
+        maxFontSizeMultiplier={1.2}
+        style={{
+          fontSize: 13,
+          lineHeight: 17,
+          fontWeight: '800',
+          textAlign: 'left',
+          color: palette.ink,
+        }}
+      >
+        {value}
+      </Text>
+    </View>
+  );
+}
+
 function RewardClaim() {
   const nav = useNav();
+  const { palette } = useTheme();
+  const { height, width } = useWindowDimensions();
+  const compact = height < 700 || width < 340;
   const { session, track, progress, loadSeason, loadProfile, loadWallet } = useApp();
   const paramLevel = typeof nav.params.level === 'number' ? nav.params.level : null;
   const paramXpRequired = typeof nav.params.xpRequired === 'number' ? nav.params.xpRequired : null;
@@ -1422,8 +1454,37 @@ function RewardClaim() {
       : missingXp != null && missingXp === 0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [ceremonyQueue, setCeremonyQueue] = useState<RewardQueue<RewardClaimRoute> | null>(null);
   // Trava síncrona do duplo toque: `busy` só chega ao próximo render.
   const busyRef = useRef(false);
+  const preview = useMemo(
+    () =>
+      rewardCeremonyDisplay(
+        {
+          level: level ?? 0,
+          itemName: itemName ?? 'Recompensa da temporada',
+          itemCode: trackItem?.item_code ?? null,
+          track: itemTrack,
+          freeTickets: trackItem?.free_tickets ?? 0,
+        },
+        { ticketsOnly: itemName === 'Ingressos da temporada' },
+      ),
+    [itemName, itemTrack, level, trackItem?.free_tickets, trackItem?.item_code],
+  );
+  const activeCeremony = ceremonyQueue?.active ?? null;
+  const ceremonyDisplay = useMemo(
+    () =>
+      activeCeremony
+        ? rewardCeremonyDisplay(activeCeremony, { ticketsOnly: activeCeremony.ticketsOnly })
+        : null,
+    [activeCeremony],
+  );
+
+  const closeCeremony = () => setCeremonyQueue(null);
+  const leaveToTrail = () => {
+    setCeremonyQueue(null);
+    nav.back();
+  };
 
   const claim = async () => {
     if (!canClaim || level == null || !itemName || busyRef.current) {
@@ -1440,7 +1501,7 @@ function RewardClaim() {
     }
     try {
       // O POST devolve o `TrackLevel` já concedido. A cerimônia usa essa
-      // resposta e não espera a recarga da temporada (4 GETs) para navegar.
+      // resposta e não espera a recarga da temporada (4 GETs) para abrir.
       const claimed = await api.progress.claim(session.accessToken, level);
       void loadSeason({ force: true }).catch(() => undefined);
       // Um card resgatado entra em `owned_theme_ids`; relê o perfil do servidor
@@ -1449,11 +1510,15 @@ function RewardClaim() {
       // Recompensa com ingressos: relê o saldo confirmado para a cena 6 animar
       // só no ícone/saldo quando a carteira aparecer.
       void loadWallet({ force: true }).catch(() => undefined);
-      // Só depois da confirmação do servidor a cerimônia recebe o payload real.
-      nav.replace('reward-claimed', {
+      // Só depois da confirmação do servidor o overlay recebe o payload real;
+      // a tela de resgate continua montada por baixo, sem slide de rota.
+      const route: RewardClaimRoute = {
         ...rewardClaimPayload(claimed, { level, itemName, track: itemTrack }),
         ticketsOnly: itemName === 'Ingressos da temporada',
-      });
+      };
+      setCeremonyQueue((current) =>
+        current ? enqueueReward(current, route, rewardKey) : createRewardQueue(route),
+      );
     } catch {
       // Reversão honesta: o botão volta ao normal e a tela diz o motivo.
       busyRef.current = false;
@@ -1462,94 +1527,181 @@ function RewardClaim() {
     }
   };
 
+  // O overlay fica fora dos ramos de estado: depois do POST a recarga da
+  // temporada pode marcar o nível como resgatado (`canClaim` vira falso) e a
+  // cerimônia precisa continuar montada por cima até o jogador fechar.
+  const ceremonyOverlay =
+    activeCeremony && ceremonyDisplay ? (
+      <RewardCeremony
+        key={rewardKey(activeCeremony)}
+        display={ceremonyDisplay}
+        onPrimary={
+          ceremonyDisplay.ticketsOnly
+            ? () => {
+                closeCeremony();
+                nav.replace('wallet');
+              }
+            : undefined
+        }
+        onBack={leaveToTrail}
+        onComplete={() =>
+          setCeremonyQueue((current) => (current ? promoteReward(current) : current))
+        }
+        onSkip={() =>
+          setCeremonyQueue((current) => (current ? clearPendingRewards(current) : current))
+        }
+      />
+    ) : null;
+
   if (level == null || !itemName) {
     return (
-      <Page brandHeader title="Recompensa">
-        <StateScreen
-          icon="medal"
-          title="Recompensa indisponível"
-          text="Esta recompensa não faz parte da temporada atual. Volte para a trilha e escolha um nível."
-          actions={
-            <Btn tone="primary" go="season-track">
-              Ver a trilha
-            </Btn>
-          }
-        />
-      </Page>
+      <>
+        <Page brandHeader title="Recompensa">
+          <StateScreen
+            icon="medal"
+            title="Recompensa indisponível"
+            text="Esta recompensa não faz parte da temporada atual. Volte para a trilha e escolha um nível."
+            actions={
+              <Btn tone="primary" go="season-track">
+                Ver a trilha
+              </Btn>
+            }
+          />
+        </Page>
+        {ceremonyOverlay}
+      </>
     );
   }
 
   if (!canClaim) {
     return (
-      <Page brandHeader title="Recompensa">
-        <StateScreen
-          icon="lock"
-          title={missingXp != null ? `Faltam ${number(missingXp)} XP` : 'Recompensa bloqueada'}
-          text={
-            missingXp != null
-              ? `O nível ${level} abre com ${number(xpRequired ?? 0)} XP. Jogue partidas, complete missões e visite quadras novas para chegar lá.`
-              : 'A recompensa deste nível não está liberada na sua conta.'
-          }
-          actions={
-            <>
-              <Btn tone="primary" onPress={() => nav.go('queue', { mode: 'casual' })}>
-                Jogar para ganhar XP
-              </Btn>
-              <Btn tone="ghost" back>
-                Voltar à trilha
-              </Btn>
-            </>
-          }
-        />
-        <Progress
-          value={
-            missingXp != null && xpRequired
-              ? Math.min(100, Math.round((xp / Math.max(1, xpRequired)) * 100))
-              : 0
-          }
-        />
-      </Page>
+      <>
+        <Page brandHeader title="Recompensa">
+          <StateScreen
+            icon="lock"
+            title={missingXp != null ? `Faltam ${number(missingXp)} XP` : 'Recompensa bloqueada'}
+            text={
+              missingXp != null
+                ? `O nível ${level} abre com ${number(xpRequired ?? 0)} XP. Jogue partidas, complete missões e visite quadras novas para chegar lá.`
+                : 'A recompensa deste nível não está liberada na sua conta.'
+            }
+            actions={
+              <>
+                <Btn tone="primary" onPress={() => nav.go('queue', { mode: 'casual' })}>
+                  Jogar para ganhar XP
+                </Btn>
+                <Btn tone="ghost" back>
+                  Voltar à trilha
+                </Btn>
+              </>
+            }
+          />
+          <Progress
+            value={
+              missingXp != null && xpRequired
+                ? Math.min(100, Math.round((xp / Math.max(1, xpRequired)) * 100))
+                : 0
+            }
+          />
+        </Page>
+        {ceremonyOverlay}
+      </>
     );
   }
 
+  const artSize = compact ? 92 : 112;
+  const titleSize = compact ? 26 : 33;
+
   return (
-    <Page brandHeader title="Recompensa">
-      <Card tone="lime" style={{ alignItems: 'center', padding: 22 }}>
-        <Badge tone="lime">NÍVEL {level}</Badge>
-        {cardTheme ? (
-          <View style={{ marginTop: 12 }}>
-            <CardArtThumb card={cardTheme} width={88} />
+    <>
+      <Page brandHeader title="Recompensa">
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'flex-start',
+            gap: compact ? 12 : 16,
+          }}
+        >
+          <RewardArt display={preview} size={artSize} />
+          <View
+            style={{
+              flex: 1,
+              minWidth: 0,
+              alignItems: 'flex-start',
+              gap: compact ? 6 : 8,
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <View style={{ width: 16, height: 2, backgroundColor: palette.lime }} />
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.75}
+                maxFontSizeMultiplier={1.2}
+                style={{
+                  flexShrink: 1,
+                  fontSize: 11,
+                  lineHeight: 15,
+                  fontWeight: '800',
+                  letterSpacing: 1.3,
+                  textTransform: 'uppercase',
+                  color: palette.muted,
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {`Nível ${level} · ${preview.trackLabel}`}
+              </Text>
+            </View>
+            <Text
+              numberOfLines={2}
+              adjustsFontSizeToFit
+              minimumFontScale={0.62}
+              maxFontSizeMultiplier={1.1}
+              style={{
+                fontFamily: displayFamily,
+                fontSize: titleSize,
+                lineHeight: Math.round(titleSize * 0.95),
+                letterSpacing: -0.7,
+                textTransform: 'uppercase',
+                textAlign: 'left',
+                color: palette.ink,
+                includeFontPadding: false,
+              }}
+            >
+              {itemName}
+            </Text>
+            <Text
+              maxFontSizeMultiplier={1.2}
+              style={{ fontSize: 12, lineHeight: 17, color: palette.muted }}
+            >
+              Item de temporada · {preview.trackLabel}
+            </Text>
+            <View
+              style={{
+                alignSelf: 'stretch',
+                borderTopWidth: 1,
+                borderTopColor: palette.line,
+                paddingTop: compact ? 6 : 8,
+                gap: compact ? 4 : 6,
+              }}
+            >
+              <RewardClaimDetail label="Origem" value={preview.originLabel} />
+              <RewardClaimDetail label="Estado" value="Disponível para resgate" />
+              <RewardClaimDetail label="Expira" value="Fim da temporada" />
+            </View>
           </View>
+        </View>
+        {error ? (
+          <InlineNotice tone="orange" icon="alert">
+            {error}
+          </InlineNotice>
         ) : null}
-        <Txt variant="display" style={{ fontSize: 30, marginTop: 10, marginBottom: 4 }}>
-          {itemName}
-        </Txt>
-        <Txt variant="tiny">
-          Item de temporada · {itemTrack === 'pass' ? 'Passe de Elite' : 'Grátis'}
-        </Txt>
-      </Card>
-      <Card>
-        <Kv label="Tipo" value={itemName} />
-        <Kv
-          label="Origem"
-          value={itemTrack === 'pass' ? 'Trilha do Passe de Elite' : 'Trilha gratuita'}
-        />
-        <Kv label="Estado" value="Disponível para resgate" />
-        <Kv label="Expira" value="Fim da temporada" />
-      </Card>
-      {error ? (
-        <InlineNotice tone="orange" icon="alert">
-          {error}
-        </InlineNotice>
-      ) : (
-        <Notice tone="blue" icon="info">
-          O item entra na sua conta só depois da confirmação do servidor.
-        </Notice>
-      )}
-      <Btn tone="primary" onPress={() => void claim()} busy={busy}>
-        {busy ? 'Resgatando…' : 'Resgatar recompensa'}
-      </Btn>
-    </Page>
+        <Btn tone="primary" onPress={() => void claim()} busy={busy}>
+          {busy ? 'Resgatando…' : 'Resgatar recompensa'}
+        </Btn>
+      </Page>
+      {ceremonyOverlay}
+    </>
   );
 }
 
@@ -1580,7 +1732,7 @@ function RewardClaimed() {
     <RewardCeremony
       key={rewardKey(active)}
       display={display}
-      onPrimary={() => nav.replace(display.ticketsOnly ? 'wallet' : 'inventory')}
+      onPrimary={display.ticketsOnly ? () => nav.replace('wallet') : undefined}
       onBack={() => nav.back()}
       onComplete={() => setQueue((current) => promoteReward(current))}
       onSkip={() => setQueue((current) => clearPendingRewards(current))}

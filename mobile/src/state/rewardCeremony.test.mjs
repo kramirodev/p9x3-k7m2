@@ -10,6 +10,8 @@ import {
   enqueueReward,
   initialRewardCeremonyState,
   promoteReward,
+  REWARD_CEREMONY_BACKDROP_LEAD_MS,
+  REWARD_CEREMONY_BACKDROP_MS,
   REWARD_CEREMONY_STAGE_MS,
   REWARD_CEREMONY_STAGES,
   REWARD_CEREMONY_TIMELINE,
@@ -52,21 +54,26 @@ test('cerimônia: sequência aprovada tem os sete estágios na ordem', () => {
   );
 });
 
-test('cerimônia: cada estágio cabe em 320 ms e o total fica no Tier 2 (1,2–1,6 s)', () => {
+test('cerimônia: cada estágio cabe em 600 ms e o total fica em 2,6–3,0 s (Q-100)', () => {
   let cursor = 0;
   let sum = 0;
   for (const step of REWARD_CEREMONY_TIMELINE.steps) {
     assert.equal(step.startMs, cursor);
     assert.equal(step.durationMs, REWARD_CEREMONY_STAGE_MS[step.stage]);
     assert.ok(step.durationMs > 0, `${step.stage} tem duração positiva`);
-    assert.ok(step.durationMs <= 320, `${step.stage} não passa de 320 ms`);
+    assert.ok(step.durationMs <= 600, `${step.stage} não passa de 600 ms`);
     cursor += step.durationMs;
     sum += step.durationMs;
     assert.equal(step.endMs, cursor);
   }
   assert.equal(REWARD_CEREMONY_TOTAL_MS, sum);
   assert.equal(cursor, REWARD_CEREMONY_TOTAL_MS);
-  assert.ok(REWARD_CEREMONY_TOTAL_MS >= 1200 && REWARD_CEREMONY_TOTAL_MS <= 1600);
+  assert.ok(REWARD_CEREMONY_TOTAL_MS >= 2600 && REWARD_CEREMONY_TOTAL_MS <= 3000);
+  // Backdrop aparece primeiro, com fade de ~250–350 ms e espera curta de entrada.
+  assert.ok(REWARD_CEREMONY_BACKDROP_MS >= 250 && REWARD_CEREMONY_BACKDROP_MS <= 350);
+  assert.ok(REWARD_CEREMONY_BACKDROP_LEAD_MS >= 0 && REWARD_CEREMONY_BACKDROP_LEAD_MS <= 200);
+  // O tempo total percebido (backdrop + estágios) não passa de 3,0 s.
+  assert.ok(REWARD_CEREMONY_BACKDROP_LEAD_MS + REWARD_CEREMONY_TOTAL_MS <= 3000);
 });
 
 test('cerimônia: timeline com movimento reduzido é estado final direto', () => {
