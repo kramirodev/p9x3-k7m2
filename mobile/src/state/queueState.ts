@@ -615,10 +615,6 @@ function combinationKey(formatId: string, mode: QueueMode): string {
   return `${formatId}::${mode}`;
 }
 
-export function levelKey(formatId: string, mode: QueueMode): string {
-  return combinationKey(formatId, mode);
-}
-
 /**
  * Default do nível casual: escolha local → nível da entrada confirmada no
  * servidor → nível do perfil esportivo. Sem nenhum dos três, devolve `null`:
@@ -898,16 +894,6 @@ export function nextPollDelay(failures: number, baseMs = 5_000, maxMs = 30_000):
     return baseMs;
   }
   return Math.min(maxMs, baseMs * 2 ** Math.min(failures - 1, 4));
-}
-
-export function queueCourtPreference(value: string): QueueCourtPreference {
-  if (value === 'Públicas') {
-    return 'PUBLIC_ONLY';
-  }
-  if (value === 'Particulares') {
-    return 'PRIVATE_ONLY';
-  }
-  return 'ANY';
 }
 
 /** Erros do contrato 0057 traduzidos; nunca expõe código cru ao usuário. */

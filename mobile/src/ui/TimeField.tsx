@@ -40,15 +40,6 @@ export function normalizeTime(text: string): string | null {
   return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
 }
 
-export function timeToMinutes(value: string): number | null {
-  const normalized = normalizeTime(value);
-  if (!normalized) {
-    return null;
-  }
-  const [hours, minutes] = normalized.split(':').map(Number);
-  return hours * 60 + minutes;
-}
-
 /** Prévia legível do intervalo; `null` enquanto os dois lados não forem válidos. */
 export function formatTimeRange(start: string, end: string): string | null {
   const from = normalizeTime(start);

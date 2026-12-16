@@ -48,25 +48,6 @@ export const LOBBY_TIME_FILTERS: { id: 'custom' | 'profile'; label: string }[] =
   { id: 'profile', label: 'Horário do perfil' },
 ];
 
-export const LOBBY_COURT_FILTERS: { id: LobbyCourtFilter; label: string }[] = [
-  { id: 'any', label: 'Todas as quadras' },
-  { id: 'PUBLIC', label: 'Pública' },
-  { id: 'PRIVATE', label: 'Privada' },
-];
-
-export const LOBBY_LEVEL_FILTERS: { id: LobbyLevelFilter; label: string }[] = [
-  { id: 'any', label: 'Todos os níveis' },
-  { id: 'beginner', label: 'Iniciante' },
-  { id: 'intermediate', label: 'Intermediário' },
-  { id: 'advanced', label: 'Avançado' },
-];
-
-export const LOBBY_MODE_FILTERS: { id: LobbyModeFilter; label: string }[] = [
-  { id: 'all', label: 'Todos' },
-  { id: 'AUTO', label: 'Entrar direto' },
-  { id: 'APPROVAL', label: 'Pedir entrada' },
-];
-
 export type LobbyTimeRange = { after: Date; before: Date };
 
 type DateParts = { year: number; month: number; day: number };
@@ -499,19 +480,6 @@ export function lobbyCourtLabel(courtType: string): string {
     return 'Quadra privada';
   }
   return 'Quadra';
-}
-
-export function lobbySplitLabel(split: string): string {
-  if (split === 'OWNER_100') {
-    return 'Dono paga 100%';
-  }
-  if (split === 'OWNER_50') {
-    return 'Dono paga 50%';
-  }
-  if (split === 'ALL') {
-    return 'Rateio entre todos';
-  }
-  return 'Divisão a combinar';
 }
 
 export function lobbyRequestStatusLabel(status: string): string {

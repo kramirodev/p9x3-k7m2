@@ -15,7 +15,6 @@ export const CEREMONY_BG = ceremonyTones.bg;
 export const CEREMONY_PAPER = ceremonyTones.paper;
 export const CEREMONY_MUTED = ceremonyTones.muted;
 export const CEREMONY_LINE = ceremonyTones.line;
-export const CEREMONY_RED = ceremonyTones.red;
 export const CEREMONY_RED_STRONG = ceremonyTones.redStrong;
 
 export const ceremonyDisplay = {

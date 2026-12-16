@@ -1,6 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
 
-import { DEFAULT_CARD_THEME_ID, isThemeId, type CardThemeId, type ThemeId } from '../ui/themes';
+import { isThemeId, type ThemeId } from '../ui/themes';
 
 export const THEME_KEY = 'joga.theme';
 /** Cache local do card do perfil; a fonte é `theme_id` do servidor. */
@@ -32,43 +32,12 @@ export async function saveThemeId(themeId: ThemeId): Promise<void> {
   }
 }
 
-/**
- * Cache antigo do card local (não é usado para card nem posse desde a Q-88: a
- * fonte é o perfil do servidor). Mantido apenas para limpeza/legado: devolve o
- * padrão e nunca habilita card da temporada.
- */
-export async function loadCardThemeId(): Promise<CardThemeId | null> {
-  try {
-    const raw = await SecureStore.getItemAsync(CARD_THEME_KEY);
-    return raw === null ? null : DEFAULT_CARD_THEME_ID;
-  } catch {
-    return null;
-  }
-}
-
-export async function saveCardThemeId(_themeId: CardThemeId): Promise<void> {
-  try {
-    await SecureStore.setItemAsync(CARD_THEME_KEY, DEFAULT_CARD_THEME_ID);
-  } catch {
-    // Sem cache local o card renderizado continua sendo o padrão.
-  }
-}
-
 /** O card é da conta: sair limpa o cache para não vazar a escolha anterior. */
 export async function clearCardThemeId(): Promise<void> {
   try {
     await SecureStore.deleteItemAsync(CARD_THEME_KEY);
   } catch {
     // Sem persistência o próximo login ainda recebe o card do servidor.
-  }
-}
-
-/** Leitura tolerante da pendência de envio; ausência da chave significa sincronizado. */
-export async function loadCardThemeUploadPending(): Promise<boolean> {
-  try {
-    return (await SecureStore.getItemAsync(CARD_THEME_PENDING_KEY)) === '1';
-  } catch {
-    return false;
   }
 }
 

@@ -28,7 +28,3 @@ export const authConfig = {
 } as const;
 
 export type AuthMethod = 'email' | 'phone';
-
-export function otherMethod(method: AuthMethod): AuthMethod {
-  return method === 'email' ? 'phone' : 'email';
-}

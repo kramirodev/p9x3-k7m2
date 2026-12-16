@@ -156,21 +156,12 @@ export const authPhoto = {
   onAccent: '#FFFFFF',
 };
 
-/** Texto/ícone claro sobre arte ou cartão sempre escuro. */
-export const onArtInk = '#FFFFFF';
-
 /** Splash/loader de abertura: sempre escuro, independente do tema. */
 export const loaderTones = {
   bg: '#0E0E10',
   deep: '#1A1A1F',
   stopA: '#141519',
   stopB: '#131418',
-};
-
-/** Contraste de tinta sobre as cores do catálogo de identidade. */
-export const identityContrast = {
-  dark: '#17191B',
-  light: '#F1F3F0',
 };
 
 /** Cores fixas do catálogo visual (dados do produto, não do tema). */
