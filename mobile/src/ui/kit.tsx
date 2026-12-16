@@ -62,6 +62,7 @@ import {
   useSelectionScale,
 } from './motion';
 import { shouldResetPageScroll } from './navigationMotion';
+import { SIGNUP_CONSENT } from './signupLayout';
 import { trackSkeletonRows } from './skeletonModel';
 import { Text } from './text';
 import {
@@ -587,6 +588,7 @@ export function BtnRow({ children }: PropsWithChildren) {
 export function TextBtn({
   children,
   muted,
+  dense,
   onPress,
   accessibilityLabel,
   accessibilityRole = 'button',
@@ -594,6 +596,12 @@ export function TextBtn({
 }: PropsWithChildren<
   ActionProps & {
     muted?: boolean;
+    /**
+     * Link compacto em coluna (ex.: documentos do cadastro): texto colado ao
+     * gutter (sem padding horizontal), altura menor e hitSlop vertical para
+     * manter o alvo de toque. O padrão continua sendo o botão de texto 48/56.
+     */
+    dense?: boolean;
     onPress?: () => void;
     accessibilityLabel?: string;
     accessibilityRole?: 'button' | 'link';
@@ -601,6 +609,9 @@ export function TextBtn({
 >) {
   const { palette, largeTargets } = useTheme();
   const run = useAction();
+  const denseHitSlopY = largeTargets
+    ? SIGNUP_CONSENT.link.hitSlopYLarge
+    : SIGNUP_CONSENT.link.hitSlopY;
   return (
     <Pressable
       disabled={action.disabled}
@@ -608,11 +619,21 @@ export function TextBtn({
       accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: !!action.disabled }}
-      hitSlop={{ top: 4, bottom: 4, left: 8, right: 8 }}
+      hitSlop={
+        dense
+          ? { top: denseHitSlopY, bottom: denseHitSlopY, left: 0, right: 0 }
+          : { top: 4, bottom: 4, left: 8, right: 8 }
+      }
       style={({ pressed }) => ({
-        minHeight: largeTargets ? 56 : 48,
+        minHeight: dense
+          ? largeTargets
+            ? SIGNUP_CONSENT.link.minHeightLarge
+            : SIGNUP_CONSENT.link.minHeight
+          : largeTargets
+            ? 56
+            : 48,
         justifyContent: 'center',
-        paddingHorizontal: 2,
+        paddingHorizontal: dense ? SIGNUP_CONSENT.link.paddingX : 2,
         opacity: action.disabled ? 0.38 : pressed ? 0.62 : 1,
         transform: pressed && !action.disabled ? [{ scale: scale.press }] : [],
       })}
@@ -1250,12 +1271,19 @@ export function Check({
   checked,
   onChange,
   disabled,
+  dense,
 }: PropsWithChildren<{
   checked?: boolean;
   onChange?: (value: boolean) => void;
   disabled?: boolean;
+  /**
+   * Linha compacta (formulários de cadastro): altura pelo conteúdo com padding
+   * vertical constante entre linhas e hitSlop para o alvo de toque. Sem
+   * `dense`, mantém o minHeight 48 original das demais telas.
+   */
+  dense?: boolean;
 }>) {
-  const { palette, dark } = useTheme();
+  const { palette, dark, largeTargets } = useTheme();
   const [internal, setInternal] = useState(!!checked);
   const value = checked === undefined ? internal : checked;
   return (
@@ -1272,14 +1300,29 @@ export function Check({
         }
         onChange?.(!value);
       }}
-      style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, minHeight: 48 }}
+      hitSlop={
+        dense
+          ? { top: SIGNUP_CONSENT.check.hitSlopY, bottom: SIGNUP_CONSENT.check.hitSlopY }
+          : undefined
+      }
+      style={{
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        gap: SIGNUP_CONSENT.check.boxGap,
+        minHeight: dense ? undefined : 48,
+        paddingVertical: dense
+          ? largeTargets
+            ? SIGNUP_CONSENT.check.paddingYLarge
+            : SIGNUP_CONSENT.check.paddingY
+          : 0,
+      }}
     >
       <View
         style={{
-          width: 22,
-          height: 22,
+          width: SIGNUP_CONSENT.check.boxSize,
+          height: SIGNUP_CONSENT.check.boxSize,
           flexShrink: 0,
-          marginTop: 1,
+          marginTop: dense ? -1 : 1,
           borderRadius: 3,
           borderWidth: 2,
           borderColor: value ? (dark ? palette.brand : palette.ink) : palette.lineStrong,
