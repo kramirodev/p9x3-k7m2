@@ -50,6 +50,18 @@ export const scale = {
   tabIcon: 1.06,
 } as const;
 
+/** Picos de escala da cerimônia de recompensa (Tier 2, Q-96). */
+export const ceremony = {
+  /** Pressionar/impacto no toque. */
+  press: 0.97,
+  /** Antecipação antes do estalo. */
+  anticipate: 0.96,
+  /** Estalo do snap. */
+  snap: 1.04,
+  /** Assentamento do prêmio no reveal. */
+  reveal: 1.035,
+} as const;
+
 /** Spring da tab bar: baixa velocidade e sem oscilação. */
 export const spring = {
   speed: 18,

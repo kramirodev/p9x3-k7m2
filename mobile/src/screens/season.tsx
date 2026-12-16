@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Pressable, View } from 'react-native';
 
 import { api } from '../api/client';
@@ -46,6 +46,16 @@ import { Kicker, Muted, ScreenHero, SectionTitle } from '../ui/editorial';
 import { Icon } from '../ui/icons';
 import { MissionFillBar, useMissionCompletion } from '../ui/MissionCompletion';
 import { duration, easing, useAnimatedRatio, useReducedMotion } from '../ui/motion';
+import { RewardCeremony } from '../ui/RewardCeremony';
+import {
+  clearPendingRewards,
+  createRewardQueue,
+  enqueueReward,
+  promoteReward,
+  rewardCeremonyDisplay,
+  rewardClaimFromParams,
+  rewardKey,
+} from '../state/rewardCeremony';
 import {
   SEASON_PASS_PENDING_LABEL,
   seasonPassEntryLabel,
@@ -1412,14 +1422,18 @@ function RewardClaim() {
       : missingXp != null && missingXp === 0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Trava síncrona do duplo toque: `busy` só chega ao próximo render.
+  const busyRef = useRef(false);
 
   const claim = async () => {
-    if (!canClaim || level == null || !itemName || busy) {
+    if (!canClaim || level == null || !itemName || busyRef.current) {
       return;
     }
+    busyRef.current = true;
     setBusy(true);
     setError(null);
     if (!session) {
+      busyRef.current = false;
       setBusy(false);
       setError('Entre na sua conta para resgatar a recompensa.');
       return;
@@ -1432,12 +1446,14 @@ function RewardClaim() {
       // Um card resgatado entra em `owned_theme_ids`; relê o perfil do servidor
       // para o seletor de card refletir a nova posse sem cache local.
       void loadProfile({ force: true }).catch(() => undefined);
+      // Só depois da confirmação do servidor a cerimônia recebe o payload real.
       nav.replace('reward-claimed', {
         ...rewardClaimPayload(claimed, { level, itemName, track: itemTrack }),
         ticketsOnly: itemName === 'Ingressos da temporada',
       });
     } catch {
       // Reversão honesta: o botão volta ao normal e a tela diz o motivo.
+      busyRef.current = false;
       setBusy(false);
       setError('Não foi possível resgatar agora. Nada foi cobrado nem creditado. Tente de novo.');
     }
@@ -1536,89 +1552,36 @@ function RewardClaim() {
 
 function RewardClaimed() {
   const nav = useNav();
-  const { settle, seal, sealScale, details, actions, ready } = useCeremony();
-  const level = typeof nav.params.level === 'number' ? nav.params.level : null;
-  const itemName =
-    typeof nav.params.itemName === 'string' && nav.params.itemName.length > 0
-      ? nav.params.itemName
-      : 'Recompensa da temporada';
-  const itemTrack = nav.params.track === 'pass' ? 'pass' : 'free';
-  const freeTickets = typeof nav.params.freeTickets === 'number' ? nav.params.freeTickets : 0;
-  const ticketsOnly = nav.params.ticketsOnly === true;
-  const entry =
-    freeTickets > 0 && !ticketsOnly
-      ? `${itemName} · ${freeTickets} ${freeTickets === 1 ? 'ingresso' : 'ingressos'}`
-      : freeTickets > 0
-        ? `${freeTickets} ${freeTickets === 1 ? 'ingresso' : 'ingressos'} na carteira`
-        : itemName;
+  const params = nav.params;
+  const route = useMemo(() => rewardClaimFromParams(params), [params]);
+  const routeKey = rewardKey(route);
+  const [queue, setQueue] = useState(() => createRewardQueue(route));
+  const seenKey = useRef(routeKey);
+
+  useEffect(() => {
+    if (seenKey.current === routeKey) {
+      return;
+    }
+    seenKey.current = routeKey;
+    // Um payload novo só entra na fila: a cerimônia ativa nunca é sobreposta.
+    setQueue((current) => enqueueReward(current, route, rewardKey));
+  }, [route, routeKey]);
+
+  const active = queue.active;
+  const display = useMemo(
+    () => rewardCeremonyDisplay(active, { ticketsOnly: active.ticketsOnly }),
+    [active],
+  );
+
   return (
-    <Page
-      brandHeader
-      title="Recompensa"
-      rightNode={
-        <TextBtn muted onPress={() => nav.back()}>
-          Pular
-        </TextBtn>
-      }
-    >
-      <Animated.View
-        style={{
-          opacity: settle,
-          transform: [
-            {
-              translateY: settle.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }),
-            },
-          ],
-        }}
-      >
-        <Card tone="lime" style={{ alignItems: 'center', padding: 22 }}>
-          {level != null ? <Badge tone="lime">NÍVEL {level}</Badge> : null}
-          <Animated.View
-            style={{
-              alignItems: 'center',
-              marginTop: level != null ? 10 : 0,
-              opacity: seal,
-              transform: [{ scale: sealScale }],
-            }}
-          >
-            <Txt
-              variant="display"
-              align="center"
-              style={{ fontSize: 30, lineHeight: 32, marginBottom: 4 }}
-            >
-              {itemName}
-            </Txt>
-            <Txt variant="tiny" align="center">
-              Item de temporada · {itemTrack === 'pass' ? 'Passe de Elite' : 'Grátis'}
-            </Txt>
-          </Animated.View>
-        </Card>
-      </Animated.View>
-
-      <Animated.View style={{ opacity: details, gap: 20 }}>
-        <Card>
-          <Kv label="Entrou na conta" value={entry} />
-          <Kv
-            label="Origem"
-            value={itemTrack === 'pass' ? 'Trilha do Passe de Elite' : 'Trilha gratuita'}
-          />
-          <Kv label="Onde ver" value={ticketsOnly ? 'Carteira' : 'Inventário'} />
-        </Card>
-      </Animated.View>
-
-      <Animated.View style={{ opacity: actions, gap: 8 }}>
-        <Btn
-          tone="primary"
-          onPress={() => nav.replace(ticketsOnly ? 'wallet' : 'inventory')}
-          disabled={!ready}
-        >
-          {ticketsOnly ? 'Ver na carteira' : 'Ver no inventário'}
-        </Btn>
-        <Btn tone="ghost" onPress={() => nav.back()} disabled={!ready}>
-          Voltar à trilha
-        </Btn>
-      </Animated.View>
-    </Page>
+    <RewardCeremony
+      key={rewardKey(active)}
+      display={display}
+      onPrimary={() => nav.replace(display.ticketsOnly ? 'wallet' : 'inventory')}
+      onBack={() => nav.back()}
+      onComplete={() => setQueue((current) => promoteReward(current))}
+      onSkip={() => setQueue((current) => clearPendingRewards(current))}
+    />
   );
 }
 
