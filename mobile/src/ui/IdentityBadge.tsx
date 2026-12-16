@@ -3,6 +3,7 @@ import { Image, View } from 'react-native';
 import type { VisualCatalog, VisualIdentity } from '../api/types';
 import { AVATAR_PERSON_BACKGROUND, AVATAR_PERSON_ICON } from '../state/avatar';
 
+import { emblemAvatarLayout } from './emblemGeometry';
 import { Icon } from './icons';
 import { DEFAULT_IDENTITY, itemColor, LOCAL_VISUAL_CATALOG, visualItem } from './identity';
 import type { Palette } from './theme';
@@ -48,8 +49,9 @@ export function IdentityBadge({
   const emblemKey = emblemKeyForTier(emblemTier);
   if (emblemKey) {
     // O PNG do emblema é a moldura vazada: ela ocupa a caixa inteira e o disco
-    // fica dentro do vão, com respiro uniforme em ambos os temas.
-    const inner = Math.round(size * 0.475);
+    // fica no vão central (geometria compartilhada com o PlayerAvatar), sem
+    // cobrir a moldura em nenhum tema.
+    const layout = emblemAvatarLayout(size);
     return (
       <View
         accessibilityRole="image"
@@ -57,8 +59,6 @@ export function IdentityBadge({
         style={{
           width: size,
           height: size,
-          alignItems: 'center',
-          justifyContent: 'center',
           flexShrink: 0,
         }}
       >
@@ -74,7 +74,14 @@ export function IdentityBadge({
           resizeMode="contain"
           accessibilityIgnoresInvertColors
         />
-        <IdentityBadge size={inner} identity={identity} catalog={catalog} palette={palette} />
+        <View style={{ position: 'absolute', left: layout.left, top: layout.top }}>
+          <IdentityBadge
+            size={layout.inner}
+            identity={identity}
+            catalog={catalog}
+            palette={palette}
+          />
+        </View>
       </View>
     );
   }

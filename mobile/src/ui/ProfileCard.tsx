@@ -2,7 +2,7 @@ import { Image, Pressable, View, useWindowDimensions } from 'react-native';
 
 import type { VisualCatalog, VisualIdentity } from '../api/types';
 import { useTheme } from '../state/context';
-import { eloForDivision, eloFromProgress } from '../state/elo';
+import { eloFromProgress } from '../state/elo';
 import { canEditProfileCard } from '../state/profileEdit';
 import { Card } from './kit';
 import { Icon } from './icons';
@@ -19,6 +19,7 @@ import {
   profileCardSeasonBadge,
   profileCardThemeLabel,
   PROFILE_CARD_BADGE_EMPTY_LABEL,
+  resolveProfileEmblemKey,
   PROFILE_CARD_DESIGN_HEIGHT,
   PROFILE_CARD_DESIGN_WIDTH,
   type ProfileCardVariant,
@@ -185,6 +186,7 @@ export function ProfileCard({
   const eloBlock = profileCardEloBlock({
     fallbackLabel: eloDisplay.elo ? eloDisplay.label : 'SEM COLOCAÇÃO',
     elo: data.elo,
+    qualifier: data.qualifier,
     subdivision: data.subdivision,
     op: data.op,
     inPlacement: data.inPlacement ?? provisionalFromQualifier,
@@ -192,9 +194,15 @@ export function ProfileCard({
     inLegend: data.inLegend,
   });
   const placementLabel = eloBlock.title;
-  const serverEloKey = data.inLegend === true ? 'lenda' : eloForDivision(data.elo);
-  const eloArtKey =
-    serverEloKey ?? eloDisplay.elo ?? eloKeyForTier(data.qualifier) ?? eloKeyForTier(data.tier);
+  // Emblema (avatar e bloco de elo) sempre do elo/divisão confirmados do
+  // formato principal; `inLegend` nunca transforma COROADO em LENDA.
+  const emblemKey = resolveProfileEmblemKey({
+    elo: data.elo,
+    qualifier: data.qualifier,
+    fallbackLabel: data.qualifier ?? data.tier,
+    inPlacement: data.inPlacement ?? provisionalFromQualifier,
+  });
+  const eloArtKey = emblemKey ?? eloKeyForTier(data.qualifier) ?? eloKeyForTier(data.tier);
   const tagText = data.tag && data.tag !== '—' ? `#${data.tag}` : '';
   const levelLine = data.level != null ? `Nível ${data.level}` : '';
   const clanLine = data.clanName && data.clanName !== '—' ? data.clanName : '';
@@ -237,7 +245,7 @@ export function ProfileCard({
       avatarUrl={data.avatarUrl}
       identity={data.visual}
       catalog={data.catalog}
-      emblemTier={data.qualifier ?? data.tier}
+      emblemTier={emblemKey}
     />
   );
 

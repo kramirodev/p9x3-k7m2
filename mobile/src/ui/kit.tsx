@@ -57,6 +57,7 @@ import {
   useReducedMotion,
   useSelectionScale,
 } from './motion';
+import { trackSkeletonRows } from './skeletonModel';
 import { Text } from './text';
 import {
   bodyFamilyFor,
@@ -1902,41 +1903,113 @@ export function LoadingState({
     </View>
   );
 
+  const trackBar = (width: ViewStyle['width']) => (
+    <View style={{ height: 12, width, borderRadius: 6, backgroundColor: palette.line }} />
+  );
+
+  const trackCardSkeleton = (isLeft: boolean) => (
+    <View
+      style={{
+        width: '100%',
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: palette.line,
+        backgroundColor: palette.surface2,
+        padding: 12,
+        gap: 6,
+      }}
+    >
+      <View style={{ flexDirection: 'row', justifyContent: isLeft ? 'flex-end' : 'flex-start' }}>
+        <View style={{ height: 9, width: 36, borderRadius: 5, backgroundColor: palette.line }} />
+      </View>
+      <View style={{ flexDirection: isLeft ? 'row-reverse' : 'row', alignItems: 'center', gap: 8 }}>
+        <View
+          style={{
+            width: 34,
+            height: 34,
+            borderRadius: 8,
+            backgroundColor: palette.surface3,
+          }}
+        />
+        <View style={{ flex: 1, gap: 5 }}>
+          {trackBar('82%')}
+          {trackBar('56%')}
+        </View>
+      </View>
+      <View style={{ alignItems: isLeft ? 'flex-end' : 'flex-start' }}>{trackBar('42%')}</View>
+    </View>
+  );
+
   const trackGrid = () => (
     <>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        {line('34%')}
-        {block(22, 58, 999)}
+      {hero(185)}
+      <View
+        style={{
+          borderRadius: 18,
+          borderWidth: 1,
+          borderColor: palette.line,
+          backgroundColor: palette.surface,
+          padding: 16,
+          gap: 10,
+        }}
+      >
+        <View
+          style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
+        >
+          {trackBar('34%')}
+          {trackBar('22%')}
+        </View>
+        {trackBar('64%')}
+        {block(4, '100%', 999)}
       </View>
-      {block(14)}
-      <View style={{ gap: 7 }}>
-        {Array.from({ length: 10 }, (_, index) => (
+      <View style={{ gap: 12 }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+          {trackBar('36%')}
+          {trackBar('20%')}
+        </View>
+        <View style={{ paddingVertical: 4, gap: 18 }}>
           <View
-            key={index}
+            pointerEvents="none"
             style={{
-              flexDirection: 'row',
-              justifyContent: index % 2 === 0 ? 'flex-start' : 'flex-end',
+              position: 'absolute',
+              left: '50%',
+              top: 0,
+              bottom: 0,
+              width: 2,
+              marginLeft: -1,
+              backgroundColor: palette.line,
             }}
-          >
-            <View
-              style={{
-                width: '44%',
-                height: 54,
-                borderRadius: 10,
-                borderWidth: 1.5,
-                borderColor: palette.lineSubtle,
-                backgroundColor: palette.surface,
-              }}
-            />
-          </View>
-        ))}
+          />
+          {trackSkeletonRows(10).map((row) => {
+            const isLeft = row.side === 'left';
+            const node = row.milestone ? 44 : 36;
+            return (
+              <View key={row.level} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <View style={{ flex: 1, alignItems: 'flex-end' }}>
+                  {isLeft ? trackCardSkeleton(true) : null}
+                </View>
+                <View
+                  style={{
+                    width: node,
+                    height: node,
+                    borderRadius: node / 2,
+                    borderWidth: 1,
+                    borderColor: palette.line,
+                    backgroundColor: palette.surface3,
+                  }}
+                />
+                <View style={{ flex: 1, alignItems: 'flex-start' }}>
+                  {isLeft ? null : trackCardSkeleton(false)}
+                </View>
+              </View>
+            );
+          })}
+        </View>
       </View>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        {line('30%')}
-        {line('18%')}
+      <View style={{ gap: 8 }}>
+        {trackBar('92%')}
+        {trackBar('72%')}
       </View>
-      {line('92%')}
-      {line('72%')}
     </>
   );
 

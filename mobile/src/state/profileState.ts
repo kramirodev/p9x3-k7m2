@@ -6,7 +6,7 @@
  * devolve (`profile.tag`, `clan`, `relation`) para texto e ações da tela.
  */
 
-import type { Badge, Profile, PublicPlayer, VisualIdentity } from '../api/types';
+import type { Badge, MyRating, Profile, PublicPlayer, VisualIdentity } from '../api/types';
 import { resolveCardThemeId } from '../ui/themes.ts';
 
 /**
@@ -242,4 +242,37 @@ export function equippedBadges(badges: Badge[] | null | undefined): Badge[] {
 /** Nomes das insígnias equipadas, para os três quadros do cartão. */
 export function equippedBadgeNames(badges: Badge[] | null | undefined): string[] {
   return equippedBadges(badges).map((badge) => badge.name);
+}
+
+/**
+ * Bio do próprio perfil (ou pública): só texto preenchido, sem espaços nas
+ * pontas. Ausente/vazia não vira placeholder nem card vazio.
+ */
+export function profileBioText(
+  profile: Pick<Profile, 'bio'> | { bio?: string | null } | null | undefined,
+): string {
+  return profile?.bio?.trim() ?? '';
+}
+
+/**
+ * Rating confirmado do formato principal. Ignora entrada guardada sob outra
+ * chave/formato (cache antigo ou resposta trocada): o `format_id` do próprio
+ * rating precisa bater com o formato pedido, senão o perfil fica sem elo em
+ * vez de exibir o emblema de outro formato.
+ */
+export function ratingForFormat(
+  ratings: Record<string, MyRating> | null | undefined,
+  formatId: string | null | undefined,
+): MyRating | undefined {
+  if (!formatId) {
+    return undefined;
+  }
+  const rating = ratings?.[formatId];
+  if (!rating) {
+    return undefined;
+  }
+  if (rating.format_id && rating.format_id !== formatId) {
+    return undefined;
+  }
+  return rating;
 }
