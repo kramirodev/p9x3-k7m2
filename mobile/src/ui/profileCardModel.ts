@@ -1,4 +1,4 @@
-import { ELO_LABEL, eloForDivision } from '../state/elo.ts';
+import { ELO_LABEL, eloForDivision, type EloKey } from '../state/elo.ts';
 import { cardThemeName } from './themes.ts';
 
 /**
@@ -76,6 +76,76 @@ export function profileCardPositionLabel(input: {
 const SUBDIVISION_LABELS: Record<number, string> = { 1: 'I', 2: 'II', 3: 'III', 4: 'IV' };
 const PLACEMENT_MATCHES_TOTAL = 5;
 
+function normalizedToken(value: string | null | undefined): string {
+  return (value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, ' ');
+}
+
+function isPlacementLabel(value: string | null | undefined): boolean {
+  const token = normalizedToken(value);
+  return (
+    token === 'PROVISORIO' ||
+    token === 'PROVISIONAL' ||
+    token === 'EM COLOCACAO' ||
+    token.startsWith('EM COLOCACAO ') ||
+    token.startsWith('EM COLOCACAO(')
+  );
+}
+
+export type ProfileEmblemKey = EloKey | 'em-colocacao';
+
+/**
+ * Emblema determinístico do perfil/card a partir do elo/divisão confirmados
+ * do formato principal.
+ *
+ * Não usa `in_legend` como atalho: uma flag antiga/inconsistente de outro
+ * formato ou cache não pode transformar COROADO em LENDA. LENDA só aparece
+ * quando o próprio elo/divisão resolve para `lenda`. Sem elo/divisão válidos
+ * ainda assim confirmados como colocação (provisório), usa o emblema de
+ * colocação; caso contrário devolve `null` (sem emblema inventado).
+ */
+export function resolveProfileEmblemKey(input: {
+  elo?: string | null;
+  qualifier?: string | null;
+  fallbackLabel?: string | null;
+  inPlacement?: boolean | null;
+  provisional?: boolean | null;
+}): ProfileEmblemKey | null {
+  if (input.inPlacement === true || input.provisional === true) {
+    return 'em-colocacao';
+  }
+  const fromElo = eloForDivision(input.elo);
+  if (fromElo) {
+    return fromElo;
+  }
+  const fromQualifier = eloForDivision(input.qualifier);
+  if (fromQualifier) {
+    return fromQualifier;
+  }
+  if (isPlacementLabel(input.qualifier)) {
+    return 'em-colocacao';
+  }
+  const fallback = (input.fallbackLabel ?? '').trim();
+  if (fallback) {
+    if (isPlacementLabel(fallback)) {
+      return 'em-colocacao';
+    }
+    if (normalizedToken(fallback).startsWith('SEM COLOCACAO')) {
+      return null;
+    }
+    const first = fallback.split(/[\s(]/)[0];
+    const fromLabel = eloForDivision(first);
+    if (fromLabel) {
+      return fromLabel;
+    }
+  }
+  return null;
+}
+
 export type ProfileCardEloBlock = {
   /** "COMPETIDOR III", "LENDA" ou "EM COLOCAÇÃO (N/5)". */
   title: string;
@@ -85,12 +155,16 @@ export type ProfileCardEloBlock = {
 
 /**
  * Bloco "SEU ELO": usa o estado canônico do servidor (`elo`, `subdivision`,
- * `in_legend`, `in_placement`, `op`) e só recorre ao rótulo legado quando o
- * contrato novo não veio. Nunca deriva OP de MMR/RD nem subdivisão de progresso.
+ * `in_placement`, `op`) e só recorre ao rótulo legado quando o contrato novo
+ * não veio. `in_legend` é mantido no tipo por compatibilidade, mas não decide
+ * sozinho: LENDA só quando o elo/divisão confirmados são Lenda de fato.
+ * Nunca deriva OP de MMR/RD nem subdivisão de progresso.
  */
 export function profileCardEloBlock(input: {
   fallbackLabel: string | null | undefined;
   elo: string | null | undefined;
+  /** Divisão legada do card público ("COROADO") ou rótulo do próprio perfil. */
+  qualifier?: string | null;
   subdivision: number | null | undefined;
   op: number | null | undefined;
   inPlacement: boolean | null | undefined;
@@ -105,16 +179,19 @@ export function profileCardEloBlock(input: {
         ? Math.max(0, Math.min(PLACEMENT_MATCHES_TOTAL, Math.trunc(input.placementMatchesPlayed)))
         : null;
     title = played != null ? `EM COLOCAÇÃO (${played}/5)` : 'EM COLOCAÇÃO';
-  } else if (input.inLegend === true) {
-    title = 'LENDA';
   } else {
-    const key = eloForDivision(input.elo);
-    const subdivision =
-      input.subdivision != null ? SUBDIVISION_LABELS[Math.trunc(input.subdivision)] : null;
-    if (key) {
+    const key = resolveProfileEmblemKey({
+      elo: input.elo,
+      qualifier: input.qualifier,
+      inPlacement: false,
+    });
+    if (key && key !== 'em-colocacao') {
+      const subdivision =
+        input.subdivision != null ? SUBDIVISION_LABELS[Math.trunc(input.subdivision)] : null;
       title = subdivision && key !== 'lenda' ? `${ELO_LABEL[key]} ${subdivision}` : ELO_LABEL[key];
     } else {
-      title = input.fallbackLabel?.trim() || 'SEM COLOCAÇÃO';
+      title =
+        input.fallbackLabel?.trim() || (key === 'em-colocacao' ? 'EM COLOCAÇÃO' : 'SEM COLOCAÇÃO');
     }
   }
   const op = inPlacement

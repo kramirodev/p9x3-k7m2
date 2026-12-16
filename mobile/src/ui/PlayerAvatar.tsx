@@ -7,6 +7,7 @@ import { useApp } from '../state/app';
 import { useTheme } from '../state/context';
 import { avatarDisplayMode, avatarUri } from '../state/avatar';
 import { fetchAvatarDataUri } from './avatarImage';
+import { emblemAvatarLayout } from './emblemGeometry';
 import { IdentityBadge, identityFrameColor } from './IdentityBadge';
 import { EMBLEM_ART, emblemKeyForTier } from './tierArt';
 
@@ -130,15 +131,16 @@ export function PlayerAvatar({
     const emblemKey = emblemKeyForTier(emblemTier);
     if (emblemKey) {
       // Mesma geometria do IdentityBadge: o PNG do emblema é a moldura vazada e
-      // a foto ocupa o vão central (47,5% da caixa).
-      const inner = Math.round(size * 0.475);
+      // a foto ocupa o vão central, sem cobrir a moldura.
+      const layout = emblemAvatarLayout(size);
       return (
         <View
+          accessible
+          accessibilityRole="image"
+          accessibilityLabel={`Avatar com emblema ${emblemKey.replace(/-/g, ' ')}`}
           style={{
             width: size,
             height: size,
-            alignItems: 'center',
-            justifyContent: 'center',
             flexShrink: 0,
           }}
         >
@@ -148,7 +150,9 @@ export function PlayerAvatar({
             resizeMode="contain"
             accessibilityIgnoresInvertColors
           />
-          {photo(inner)}
+          <View style={{ position: 'absolute', left: layout.left, top: layout.top }}>
+            {photo(layout.inner)}
+          </View>
         </View>
       );
     }

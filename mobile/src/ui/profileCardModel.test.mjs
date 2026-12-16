@@ -12,6 +12,7 @@ import {
   profileCardPositionLabel,
   profileCardSeasonBadge,
   profileCardThemeLabel,
+  resolveProfileEmblemKey,
 } from './profileCardModel.ts';
 
 const ownInput = {
@@ -143,9 +144,73 @@ test('bloco do elo usa o estado do servidor: elo + subdivisão e OP', () => {
     title: 'LENDA',
     op: '130',
   });
+  // Flag antiga/inconsistente de outro formato não transforma COROADO em LENDA.
   assert.deepEqual(
-    profileCardEloBlock({ ...base, elo: 'COROADO', subdivision: 1, op: 130, inLegend: true }),
-    { title: 'LENDA', op: '130' },
+    profileCardEloBlock({ ...base, elo: 'COROADO', subdivision: 3, op: 130, inLegend: true }),
+    { title: 'COROADO III', op: '130' },
+  );
+  assert.deepEqual(
+    profileCardEloBlock({ ...base, elo: 'COROADO', qualifier: 'COROADO', inLegend: true }),
+    { title: 'COROADO', op: null },
+  );
+  assert.deepEqual(
+    profileCardEloBlock({ ...base, elo: 'LENDA', subdivision: null, op: 200, inLegend: false }),
+    { title: 'LENDA', op: '200' },
+  );
+  // Card público sem `elo`: a divisão/qualificador é a fonte confirmada.
+  assert.deepEqual(
+    profileCardEloBlock({ ...base, elo: null, qualifier: 'COROADO', inLegend: true }),
+    { title: 'COROADO', op: null },
+  );
+  // Sem elo/divisão válidos, in_legend=true sozinho não vira LENDA.
+  assert.deepEqual(profileCardEloBlock({ ...base, elo: null, qualifier: null, inLegend: true }), {
+    title: 'SEM COLOCAÇÃO',
+    op: null,
+  });
+});
+
+test('emblema do perfil é determinístico pelo elo/divisão e ignora in_legend antigo', () => {
+  assert.equal(
+    resolveProfileEmblemKey({
+      elo: 'COROADO',
+      qualifier: 'COROADO',
+      inLegend: true,
+      inPlacement: false,
+    }),
+    'coroado',
+  );
+  assert.equal(
+    resolveProfileEmblemKey({
+      elo: null,
+      qualifier: 'COROADO',
+      inLegend: true,
+      inPlacement: false,
+    }),
+    'coroado',
+  );
+  assert.equal(
+    resolveProfileEmblemKey({ elo: 'LENDA', inLegend: false, inPlacement: false }),
+    'lenda',
+  );
+  assert.equal(
+    resolveProfileEmblemKey({ elo: null, qualifier: 'LENDA', inPlacement: false }),
+    'lenda',
+  );
+  assert.equal(
+    resolveProfileEmblemKey({ elo: null, qualifier: null, inLegend: true, inPlacement: false }),
+    null,
+  );
+  assert.equal(
+    resolveProfileEmblemKey({ elo: 'COROADO', qualifier: 'PROVISÓRIO', inPlacement: true }),
+    'em-colocacao',
+  );
+  assert.equal(
+    resolveProfileEmblemKey({ elo: null, qualifier: 'PROVISÓRIO', inPlacement: false }),
+    'em-colocacao',
+  );
+  assert.equal(
+    resolveProfileEmblemKey({ elo: null, qualifier: null, fallbackLabel: 'COROADO III' }),
+    'coroado',
   );
 });
 

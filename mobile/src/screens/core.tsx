@@ -24,6 +24,7 @@ import {
   canRequestFriendship,
   equippedBadgeNames,
   friendSearchPrefill,
+  profileBioText,
   profileClanName,
   profileMainSportLabel,
   profileTagForCard,
@@ -31,6 +32,7 @@ import {
   publicCardFields,
   publicProfileStatus,
   publicProfileStatusLabel,
+  ratingForFormat,
 } from '../state/profileState';
 import { initialMainFormatId, mainFormatToSubmit } from '../state/profileEdit';
 import { consumePendingQueueIntent } from '../state/queueIntent';
@@ -53,6 +55,7 @@ import {
 import { BETA_COURT_MODAL_ID } from '../state/betaCourt';
 import { useActiveInterval } from '../state/useActiveInterval';
 import { useClosedLobbyName } from '../state/useClosedLobbyName';
+import { useScreenFocus } from '../state/useScreenFocus';
 import { IdentityBadge } from '../ui/IdentityBadge';
 import { ChatEmoteBody, ChatEmotePicker } from '../ui/ChatEmotePicker';
 import { chatEmoteOptions, emoteToken } from '../ui/emote';
@@ -126,6 +129,7 @@ import {
   StoryShareCard,
 } from '../ui/CardShareSheet';
 import { CardThemePicker } from '../ui/CardThemePicker';
+import { SkeletonSwap } from '../ui/SkeletonTransition';
 import { ProfileCard, type ProfileCardData } from '../ui/ProfileCard';
 import { PlayerAvatar } from '../ui/PlayerAvatar';
 import { AvatarSheet } from '../ui/AvatarSheet';
@@ -374,289 +378,171 @@ function Home() {
       <NotificationBell />
     </View>
   );
-  if (session && !hydrated) {
-    return (
-      <Page brandHeader rightNode={bellNode}>
-        <LoadingState label="Buscando sua próxima partida." variant="home" />
-      </Page>
-    );
-  }
+  const homeLoading = Boolean(session && !hydrated);
   return (
     <Page brandHeader rightNode={bellNode}>
-      {coreCacheFailed ? (
-        <View style={{ gap: 8 }}>
-          <Notice tone="orange" icon="wifi-off">
-            Sem conexão agora. Mostrando os dados salvos neste aparelho; alguns números podem estar
-            desatualizados.
-          </Notice>
-          <Btn small block={false} tone="ghost" onPress={() => void refreshCore({ force: true })}>
-            Tentar atualizar
-          </Btn>
-        </View>
-      ) : null}
-      <ScreenHero
-        art="home"
-        artWidth={225}
-        artHeight={238}
-        title={nextMatch ? 'PRÓXIMA\nPARTIDA' : 'CHAMA,\nJOGA.'}
-        titleLines={2}
-        titleWidth="60%"
-        titleSize={62}
-        kickerTone={queueEntry ? 'brand' : 'muted'}
-        kicker={
-          queueEntry
-            ? `Fila ativa · ${formatLabelFor(queueEntry.format_id) ?? 'Partida'} · ${queueMinutes} min`
-            : start
-              ? `Agenda · ${shortDate(start)} ${timeOnly(start)}`
-              : 'Agenda · livre'
-        }
-        actions={
-          <TutorialAnchor
-            id="home-search"
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 }}
-          >
-            <Btn
-              small
-              block={false}
-              onPress={() => {
-                if (!nextMatch) {
-                  nav.go('queue', { mode: 'casual' });
-                  return;
-                }
-                if (nextMatch.state === 'PENDING_CONFIRMATION') {
-                  nav.go('lobby-t1', { matchId: nextMatch.id });
-                  return;
-                }
-                nav.go('checkin-pre', { matchId: nextMatch.id });
-              }}
-            >
-              {nextMatch ? 'Confirmar' : 'Buscar partida'}
+      <SkeletonSwap
+        loading={homeLoading}
+        skeleton={<LoadingState label="Buscando sua próxima partida." variant="home" />}
+      >
+        {coreCacheFailed ? (
+          <View style={{ gap: 8 }}>
+            <Notice tone="orange" icon="wifi-off">
+              Sem conexão agora. Mostrando os dados salvos neste aparelho; alguns números podem
+              estar desatualizados.
+            </Notice>
+            <Btn small block={false} tone="ghost" onPress={() => void refreshCore({ force: true })}>
+              Tentar atualizar
             </Btn>
-            {nextMatch ? (
+          </View>
+        ) : null}
+        <ScreenHero
+          art="home"
+          artWidth={225}
+          artHeight={238}
+          title={nextMatch ? 'PRÓXIMA\nPARTIDA' : 'CHAMA,\nJOGA.'}
+          titleLines={2}
+          titleWidth="60%"
+          titleSize={62}
+          kickerTone={queueEntry ? 'brand' : 'muted'}
+          kicker={
+            queueEntry
+              ? `Fila ativa · ${formatLabelFor(queueEntry.format_id) ?? 'Partida'} · ${queueMinutes} min`
+              : start
+                ? `Agenda · ${shortDate(start)} ${timeOnly(start)}`
+                : 'Agenda · livre'
+          }
+          actions={
+            <TutorialAnchor
+              id="home-search"
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 }}
+            >
               <Btn
                 small
                 block={false}
-                tone="ghost"
-                onPress={() => nav.go('lobby-detail', { matchId: nextMatch.id })}
+                onPress={() => {
+                  if (!nextMatch) {
+                    nav.go('queue', { mode: 'casual' });
+                    return;
+                  }
+                  if (nextMatch.state === 'PENDING_CONFIRMATION') {
+                    nav.go('lobby-t1', { matchId: nextMatch.id });
+                    return;
+                  }
+                  nav.go('checkin-pre', { matchId: nextMatch.id });
+                }}
               >
-                Detalhes
+                {nextMatch ? 'Confirmar' : 'Buscar partida'}
               </Btn>
-            ) : null}
-          </TutorialAnchor>
-        }
-      />
+              {nextMatch ? (
+                <Btn
+                  small
+                  block={false}
+                  tone="ghost"
+                  onPress={() => nav.go('lobby-detail', { matchId: nextMatch.id })}
+                >
+                  Detalhes
+                </Btn>
+              ) : null}
+            </TutorialAnchor>
+          }
+        />
 
-      {nextMatch ? (
-        <View style={{ gap: 12 }}>
-          <SectionTitle right={<Badge tone="lime">{stateLabel}</Badge>}>
-            Sua próxima partida
-          </SectionTitle>
-          <Card padding={16} onPress={() => nav.go('lobby-detail', { matchId: nextMatch.id })}>
-            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
-              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                <Text
+        {nextMatch ? (
+          <View style={{ gap: 12 }}>
+            <SectionTitle right={<Badge tone="lime">{stateLabel}</Badge>}>
+              Sua próxima partida
+            </SectionTitle>
+            <Card padding={16} onPress={() => nav.go('lobby-detail', { matchId: nextMatch.id })}>
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      lineHeight: 15,
+                      fontWeight: '800',
+                      letterSpacing: 0.4,
+                      textTransform: 'uppercase',
+                      color: palette.limeDeep,
+                    }}
+                  >
+                    {queueEntry ? (formatLabelFor(queueEntry.format_id) ?? 'Partida') : 'Partida'}
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={{ fontSize: 15, lineHeight: 21, fontWeight: '800', color: palette.ink }}
+                  >
+                    {start ? `${shortDate(start)} · ${timeOnly(start)}` : 'Partida agendada'}
+                  </Text>
+                  <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
+                    {`Check-in ${countdown(nextMatch.check_in_opens_at)}`}
+                  </Text>
+                </View>
+                <View
                   style={{
-                    fontSize: 11,
-                    lineHeight: 15,
-                    fontWeight: '800',
-                    letterSpacing: 0.4,
-                    textTransform: 'uppercase',
-                    color: palette.limeDeep,
+                    paddingHorizontal: 11,
+                    paddingVertical: 6,
+                    borderRadius: 999,
+                    backgroundColor: palette.surface,
                   }}
                 >
-                  {queueEntry ? (formatLabelFor(queueEntry.format_id) ?? 'Partida') : 'Partida'}
-                </Text>
-                <Text
-                  numberOfLines={1}
-                  style={{ fontSize: 15, lineHeight: 21, fontWeight: '800', color: palette.ink }}
-                >
-                  {start ? `${shortDate(start)} · ${timeOnly(start)}` : 'Partida agendada'}
-                </Text>
-                <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
-                  {`Check-in ${countdown(nextMatch.check_in_opens_at)}`}
-                </Text>
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      lineHeight: 14,
+                      fontWeight: '800',
+                      color: palette.ink,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    {`${totalCount} jogadores`}
+                  </Text>
+                </View>
               </View>
               <View
                 style={{
-                  paddingHorizontal: 11,
-                  paddingVertical: 6,
-                  borderRadius: 999,
-                  backgroundColor: palette.surface,
+                  marginTop: 12,
+                  paddingTop: 10,
+                  borderTopWidth: 1,
+                  borderTopColor: palette.line,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
                 }}
               >
                 <Text
                   style={{
-                    fontSize: 12,
-                    lineHeight: 14,
-                    fontWeight: '800',
+                    fontSize: 13,
+                    lineHeight: 18,
+                    fontWeight: '700',
                     color: palette.ink,
                     fontVariant: ['tabular-nums'],
                   }}
                 >
-                  {`${totalCount} jogadores`}
+                  {`${confirmedCount} / ${totalCount} confirmados`}
+                </Text>
+                <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
+                  {`Check-in às ${timeOnly(nextMatch.check_in_opens_at)}`}
                 </Text>
               </View>
-            </View>
-            <View
-              style={{
-                marginTop: 12,
-                paddingTop: 10,
-                borderTopWidth: 1,
-                borderTopColor: palette.line,
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-              }}
-            >
-              <Text
-                style={{
-                  fontSize: 13,
-                  lineHeight: 18,
-                  fontWeight: '700',
-                  color: palette.ink,
-                  fontVariant: ['tabular-nums'],
-                }}
-              >
-                {`${confirmedCount} / ${totalCount} confirmados`}
-              </Text>
-              <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
-                {`Check-in às ${timeOnly(nextMatch.check_in_opens_at)}`}
-              </Text>
-            </View>
-          </Card>
-        </View>
-      ) : (
-        <Card padding={20} style={{ gap: 10 }}>
-          <Badge>Sem partida agendada</Badge>
-          <Text style={{ fontSize: 15, lineHeight: 21, fontWeight: '800', color: palette.ink }}>
-            Nenhuma partida marcada para hoje.
-          </Text>
-          <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
-            Entre na fila ou escolha uma quadra aberta perto de você.
-          </Text>
-        </Card>
-      )}
-
-      <Card padding={16} style={{ gap: 10 }}>
-        <Row between top gap={12}>
-          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-            <Text
-              style={{
-                fontSize: 11,
-                lineHeight: 15,
-                fontWeight: '800',
-                letterSpacing: 0.4,
-                textTransform: 'uppercase',
-                color: palette.limeDeep,
-              }}
-            >
-              Sua trilha
-            </Text>
-            <Text style={{ fontSize: 15, lineHeight: 21, fontWeight: '800', color: palette.ink }}>
-              {levelText}
-            </Text>
-            {levelProgress != null && trail.nextLevel != null ? (
-              <View style={{ gap: 5, marginTop: 2 }}>
-                <Progress value={levelProgress} height={4} trackColor={palette.lineStrong} />
-                <Text
-                  style={{
-                    fontSize: 12,
-                    lineHeight: 16,
-                    color: palette.muted,
-                    fontVariant: ['tabular-nums'],
-                  }}
-                >
-                  {trail.xpToNext != null
-                    ? `Faltam ${number(trail.xpToNext)} XP para o nível ${trail.nextLevel}`
-                    : `Próximo nível: ${trail.nextLevel}`}
-                </Text>
-              </View>
-            ) : null}
-            <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
-              {trail.reward
-                ? `${trail.rewardAvailable ? 'Recompensa disponível' : 'Próxima recompensa'}: ${trail.reward}`
-                : trail.complete
-                  ? 'Temporada completa'
-                  : 'Veja sua próxima recompensa'}
-            </Text>
+            </Card>
           </View>
-          <Btn small block={false} onPress={() => nav.go('season-track')}>
-            Abrir trilha
-          </Btn>
-        </Row>
-        <TextBtn muted onPress={() => nav.reset('season')}>
-          Temporada e Passe →
-        </TextBtn>
-      </Card>
-
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={{ marginHorizontal: -20 }}
-        contentContainerStyle={{ paddingHorizontal: 20, gap: 8 }}
-      >
-        {[
-          { icon: 'cal' as const, label: 'Partidas', go: 'matches' },
-          { icon: 'search' as const, label: 'Esportes', go: 'queue' },
-          { icon: 'pin' as const, label: 'Quadras', go: 'venues' },
-          { icon: 'clan' as const, label: 'Clã', go: 'clan' },
-          { icon: 'trophy' as const, label: 'Ranking', go: 'ranking' },
-        ].map((item) => (
-          <Pressable
-            key={item.label}
-            onPress={() => nav.go(item.go)}
-            accessibilityRole="button"
-            style={({ pressed }) => ({
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 7,
-              paddingHorizontal: 14,
-              paddingVertical: 10,
-              borderRadius: 999,
-              backgroundColor: palette.surface2,
-              opacity: pressed ? 0.85 : 1,
-            })}
-          >
-            <Icon name={item.icon} size={15} color={palette.limeDeep} />
-            <Text style={{ fontSize: 13, lineHeight: 15, fontWeight: '600', color: palette.ink }}>
-              {item.label}
+        ) : (
+          <Card padding={20} style={{ gap: 10 }}>
+            <Badge>Sem partida agendada</Badge>
+            <Text style={{ fontSize: 15, lineHeight: 21, fontWeight: '800', color: palette.ink }}>
+              Nenhuma partida marcada para hoje.
             </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
+            <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
+              Entre na fila ou escolha uma quadra aberta perto de você.
+            </Text>
+          </Card>
+        )}
 
-      <View style={{ borderTopWidth: 1, borderTopColor: palette.line }}>
-        <Pressable
-          onPress={() => nav.go('missions')}
-          accessibilityRole="button"
-          accessibilityLiveRegion={missionActive ? 'polite' : 'none'}
-          accessibilityLabel={
-            displayedMission
-              ? missionActive
-                ? missionCeremonyAnnouncement(displayedMission.code, displayedMission.xp_reward)
-                : `Missão semanal: ${missionTitle(displayedMission.code)}. ${
-                    displayedMission.completed ? 'Concluída. ' : ''
-                  }${Math.min(displayedMission.progress, displayedMission.target)} de ${
-                    displayedMission.target
-                  }. +${displayedMission.xp_reward} XP.`
-              : 'Missão semanal. Nenhuma missão ativa.'
-          }
-          style={({ pressed }) => ({
-            paddingVertical: 14,
-            gap: 10,
-            opacity: pressed ? 0.8 : 1,
-          })}
-        >
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 16,
-            }}
-          >
-            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+        <Card padding={16} style={{ gap: 10 }}>
+          <Row between top gap={12}>
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
               <Text
                 style={{
                   fontSize: 11,
@@ -667,100 +553,217 @@ function Home() {
                   color: palette.limeDeep,
                 }}
               >
-                Missão semanal
+                Sua trilha
               </Text>
-              <Text
-                numberOfLines={2}
-                style={{ fontSize: 15, lineHeight: 21, fontWeight: '700', color: palette.ink }}
-              >
-                {displayedMission ? missionTitle(displayedMission.code) : 'Nenhuma missão ativa'}
+              <Text style={{ fontSize: 15, lineHeight: 21, fontWeight: '800', color: palette.ink }}>
+                {levelText}
               </Text>
-            </View>
-            {displayedMission ? (
-              <View style={{ alignItems: 'flex-end' }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                  {displayedMission.completed ? (
-                    <Icon name="check" size={13} color={palette.limeDeep} />
-                  ) : null}
+              {levelProgress != null && trail.nextLevel != null ? (
+                <View style={{ gap: 5, marginTop: 2 }}>
+                  <Progress value={levelProgress} height={4} trackColor={palette.lineStrong} />
                   <Text
                     style={{
-                      fontSize: 13,
-                      lineHeight: 17,
-                      fontWeight: '800',
-                      color: palette.ink,
+                      fontSize: 12,
+                      lineHeight: 16,
+                      color: palette.muted,
                       fontVariant: ['tabular-nums'],
                     }}
                   >
-                    {`${Math.min(displayedMission.progress, displayedMission.target)} / ${displayedMission.target}`}
+                    {trail.xpToNext != null
+                      ? `Faltam ${number(trail.xpToNext)} XP para o nível ${trail.nextLevel}`
+                      : `Próximo nível: ${trail.nextLevel}`}
                   </Text>
                 </View>
-                <Text
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.8}
-                  style={
-                    missionActive
-                      ? {
-                          fontSize: 24,
-                          lineHeight: 26,
-                          fontFamily: displayFamily,
-                          color: palette.limeDeep,
-                          fontVariant: ['tabular-nums'],
-                        }
-                      : {
-                          fontSize: 12,
-                          lineHeight: 16,
-                          color: displayedMission.completed ? palette.limeDeep : palette.muted,
-                          fontWeight: displayedMission.completed ? '800' : '400',
-                          fontVariant: ['tabular-nums'],
-                        }
-                  }
-                >
-                  {`+${missionActive ? missionXp : displayedMission.xp_reward} XP`}
-                </Text>
-              </View>
-            ) : null}
-          </View>
-          {displayedMission ? <MissionFillBar value={missionFill} height={6} /> : null}
-        </Pressable>
-        <Pressable
-          onPress={() => nav.go('season')}
-          accessibilityRole="button"
-          style={({ pressed }) => ({
-            paddingVertical: 14,
-            borderTopWidth: 1,
-            borderTopColor: palette.line,
-            gap: 8,
-            opacity: pressed ? 0.8 : 1,
-          })}
+              ) : null}
+              <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
+                {trail.reward
+                  ? `${trail.rewardAvailable ? 'Recompensa disponível' : 'Próxima recompensa'}: ${trail.reward}`
+                  : trail.complete
+                    ? 'Temporada completa'
+                    : 'Veja sua próxima recompensa'}
+              </Text>
+            </View>
+            <Btn small block={false} onPress={() => nav.go('season-track')}>
+              Abrir trilha
+            </Btn>
+          </Row>
+          <TextBtn muted onPress={() => nav.reset('season')}>
+            Temporada e Passe →
+          </TextBtn>
+        </Card>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={{ marginHorizontal: -20 }}
+          contentContainerStyle={{ paddingHorizontal: 20, gap: 8 }}
         >
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-            }}
+          {[
+            { icon: 'cal' as const, label: 'Partidas', go: 'matches' },
+            { icon: 'search' as const, label: 'Esportes', go: 'queue' },
+            { icon: 'pin' as const, label: 'Quadras', go: 'venues' },
+            { icon: 'clan' as const, label: 'Clã', go: 'clan' },
+            { icon: 'trophy' as const, label: 'Ranking', go: 'ranking' },
+          ].map((item) => (
+            <Pressable
+              key={item.label}
+              onPress={() => nav.go(item.go)}
+              accessibilityRole="button"
+              style={({ pressed }) => ({
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 7,
+                paddingHorizontal: 14,
+                paddingVertical: 10,
+                borderRadius: 999,
+                backgroundColor: palette.surface2,
+                opacity: pressed ? 0.85 : 1,
+              })}
+            >
+              <Icon name={item.icon} size={15} color={palette.limeDeep} />
+              <Text style={{ fontSize: 13, lineHeight: 15, fontWeight: '600', color: palette.ink }}>
+                {item.label}
+              </Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+
+        <View style={{ borderTopWidth: 1, borderTopColor: palette.line }}>
+          <Pressable
+            onPress={() => nav.go('missions')}
+            accessibilityRole="button"
+            accessibilityLiveRegion={missionActive ? 'polite' : 'none'}
+            accessibilityLabel={
+              displayedMission
+                ? missionActive
+                  ? missionCeremonyAnnouncement(displayedMission.code, displayedMission.xp_reward)
+                  : `Missão semanal: ${missionTitle(displayedMission.code)}. ${
+                      displayedMission.completed ? 'Concluída. ' : ''
+                    }${Math.min(displayedMission.progress, displayedMission.target)} de ${
+                      displayedMission.target
+                    }. +${displayedMission.xp_reward} XP.`
+                : 'Missão semanal. Nenhuma missão ativa.'
+            }
+            style={({ pressed }) => ({
+              paddingVertical: 14,
+              gap: 10,
+              opacity: pressed ? 0.8 : 1,
+            })}
           >
-            <Text style={{ fontSize: 14, lineHeight: 19, fontWeight: '800', color: palette.ink }}>
-              {`Temporada ${progress?.season.code?.slice(-2) ?? '04'} · ${levelText}`}
-            </Text>
-            <Text
+            <View
               style={{
-                fontSize: 12,
-                lineHeight: 16,
-                color: palette.muted,
-                fontVariant: ['tabular-nums'],
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 16,
               }}
             >
-              {`${number(xp)} / ${number(maxLevelXp)} XP`}
-            </Text>
-          </View>
-          <Progress value={percent} />
-        </Pressable>
-      </View>
+              <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                <Text
+                  style={{
+                    fontSize: 11,
+                    lineHeight: 15,
+                    fontWeight: '800',
+                    letterSpacing: 0.4,
+                    textTransform: 'uppercase',
+                    color: palette.limeDeep,
+                  }}
+                >
+                  Missão semanal
+                </Text>
+                <Text
+                  numberOfLines={2}
+                  style={{ fontSize: 15, lineHeight: 21, fontWeight: '700', color: palette.ink }}
+                >
+                  {displayedMission ? missionTitle(displayedMission.code) : 'Nenhuma missão ativa'}
+                </Text>
+              </View>
+              {displayedMission ? (
+                <View style={{ alignItems: 'flex-end' }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                    {displayedMission.completed ? (
+                      <Icon name="check" size={13} color={palette.limeDeep} />
+                    ) : null}
+                    <Text
+                      style={{
+                        fontSize: 13,
+                        lineHeight: 17,
+                        fontWeight: '800',
+                        color: palette.ink,
+                        fontVariant: ['tabular-nums'],
+                      }}
+                    >
+                      {`${Math.min(displayedMission.progress, displayedMission.target)} / ${displayedMission.target}`}
+                    </Text>
+                  </View>
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.8}
+                    style={
+                      missionActive
+                        ? {
+                            fontSize: 24,
+                            lineHeight: 26,
+                            fontFamily: displayFamily,
+                            color: palette.limeDeep,
+                            fontVariant: ['tabular-nums'],
+                          }
+                        : {
+                            fontSize: 12,
+                            lineHeight: 16,
+                            color: displayedMission.completed ? palette.limeDeep : palette.muted,
+                            fontWeight: displayedMission.completed ? '800' : '400',
+                            fontVariant: ['tabular-nums'],
+                          }
+                    }
+                  >
+                    {`+${missionActive ? missionXp : displayedMission.xp_reward} XP`}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+            {displayedMission ? <MissionFillBar value={missionFill} height={6} /> : null}
+          </Pressable>
+          <Pressable
+            onPress={() => nav.go('season')}
+            accessibilityRole="button"
+            style={({ pressed }) => ({
+              paddingVertical: 14,
+              borderTopWidth: 1,
+              borderTopColor: palette.line,
+              gap: 8,
+              opacity: pressed ? 0.8 : 1,
+            })}
+          >
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <Text style={{ fontSize: 14, lineHeight: 19, fontWeight: '800', color: palette.ink }}>
+                {`Temporada ${progress?.season.code?.slice(-2) ?? '04'} · ${levelText}`}
+              </Text>
+              <Text
+                style={{
+                  fontSize: 12,
+                  lineHeight: 16,
+                  color: palette.muted,
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {`${number(xp)} / ${number(maxLevelXp)} XP`}
+              </Text>
+            </View>
+            <Progress value={percent} />
+          </Pressable>
+        </View>
 
-      <Kicker tone="muted">{`${daysLeft} dias restantes · ${tier}`}</Kicker>
+        <Kicker tone="muted">{`${daysLeft} dias restantes · ${tier}`}</Kicker>
+      </SkeletonSwap>
     </Page>
   );
 }
@@ -2532,6 +2535,7 @@ function ProfileMe() {
     clan,
     primaryFormatId,
     loadRating,
+    loadProfile,
     onboarding,
     loadStats,
     loadSeason,
@@ -2547,9 +2551,19 @@ function ProfileMe() {
   const [globalPosition, setGlobalPosition] = useState<number | null>(null);
   const captureTarget = useRef<ComponentRef<typeof View>>(null);
   const storyTarget = useRef<ComponentRef<typeof View>>(null);
-  const formatId = primaryFormatId;
+  // Só usa o formato principal depois da hidratação (bootstrap fresco):
+  // perfil antigo em cache sem `main_format_id` não guia o elo/emblema.
+  const formatId = hydrated ? primaryFormatId : null;
   const token = session?.accessToken ?? null;
   const userId = session?.userId ?? null;
+  // A aba de perfil pode montar já focada (troca de aba): o mount precisa
+  // buscar o perfil fresco, e o foco cobre a volta de Editar perfil/outras telas.
+  useEffect(() => {
+    void loadProfile({ force: true }).catch(() => undefined);
+  }, [loadProfile]);
+  useScreenFocus('profile-me', () => {
+    void loadProfile({ force: true }).catch(() => undefined);
+  });
   useEffect(() => {
     if (formatId) {
       loadRating(formatId).catch(() => undefined);
@@ -2561,7 +2575,7 @@ function ProfileMe() {
   useEffect(() => {
     loadSeason().catch(() => undefined);
   }, [loadSeason]);
-  const rating = formatId ? ratings[formatId] : undefined;
+  const rating = formatId ? ratingForFormat(ratings, formatId) : undefined;
   // Posição no ranking GLOBAL (sem filtro de formato): é `me.position` de
   // `GET /rankings`; `rating.position` é só do formato e não serve para o
   // rodapé "#N GERAL".
@@ -2587,7 +2601,7 @@ function ProfileMe() {
     };
   }, [token, userId, rating?.last_rated_at]);
   const sportLabel = profileMainSportLabel(profile, formatId);
-  const bio = profile?.bio?.trim() ?? '';
+  const bio = profileBioText(profile);
   const snapshot = seasonSnapshot(track, progress);
   const trail = trailSummary(track, snapshot.level, snapshot.xp, snapshot.nextXp);
   const name = profile?.display_name ?? onboarding.displayName ?? 'Jogador';
@@ -2744,9 +2758,23 @@ function ProfileMe() {
         </TutorialAnchor>
 
         {bio ? (
-          <View accessible accessibilityLabel={`Bio: ${bio}`}>
-            <Text style={{ fontSize: 15, lineHeight: 22, color: palette.ink }}>{bio}</Text>
-          </View>
+          <Card padding={14} style={{ gap: 6 }}>
+            <Text
+              style={{
+                fontSize: 11,
+                lineHeight: 15,
+                fontWeight: '800',
+                letterSpacing: 1.2,
+                textTransform: 'uppercase',
+                color: palette.muted,
+              }}
+            >
+              Bio
+            </Text>
+            <View accessible accessibilityLabel={`Bio: ${bio}`}>
+              <Text style={{ fontSize: 15, lineHeight: 22, color: palette.ink }}>{bio}</Text>
+            </View>
+          </Card>
         ) : null}
 
         <Card
@@ -2928,6 +2956,8 @@ function ProfileOther() {
     stats,
     badges,
     primaryFormatId,
+    loadRating,
+    loadProfile,
     visualCatalog,
     avatar,
   } = useApp();
@@ -2975,6 +3005,26 @@ function ProfileOther() {
     void loadPlayer();
   }, [loadPlayer]);
 
+  // O próprio perfil público também usa o rating confirmado do formato
+  // principal (antes ficava sem elo quando aberto antes do perfil próprio).
+  useEffect(() => {
+    if (isSelf && primaryFormatId) {
+      loadRating(primaryFormatId).catch(() => undefined);
+    }
+  }, [isSelf, primaryFormatId, loadRating]);
+
+  useEffect(() => {
+    if (isSelf) {
+      void loadProfile({ force: true }).catch(() => undefined);
+    }
+  }, [isSelf, loadProfile]);
+
+  useScreenFocus('profile-other', () => {
+    if (isSelf) {
+      void loadProfile({ force: true }).catch(() => undefined);
+    }
+  });
+
   // No próprio perfil (rota do olhinho), busca a posição no ranking global.
   useEffect(() => {
     if (!isSelf || !token) {
@@ -3001,14 +3051,6 @@ function ProfileOther() {
   const reloadSocial = useCallback(() => {
     void loadSocial().catch(() => undefined);
   }, [loadSocial]);
-
-  if (!isSelf && status === 'loading') {
-    return (
-      <Page brandHeader title="Perfil do jogador">
-        <LoadingState label="Abrindo o perfil." variant="social" />
-      </Page>
-    );
-  }
 
   if (!isSelf && status === 'error') {
     const notFound = errorCode === 'user_not_found';
@@ -3052,7 +3094,7 @@ function ProfileOther() {
   const canMessage = !isSelf && relation === 'friend' && !!userId && !blockedByMe;
   const inviteLobbyId = activeLobbyIdForInvite(matches, userId);
   const publicCard = publicCardFields(player);
-  const selfRating = primaryFormatId ? ratings[primaryFormatId] : undefined;
+  const selfRating = ratingForFormat(ratings, primaryFormatId);
   const selfQualifier =
     selfRating && !selfRating.provisional
       ? divisionLabel(selfRating.division).toUpperCase()
@@ -3090,7 +3132,7 @@ function ProfileOther() {
   // O cartão do perfil usa a arte confirmada (própria ou do jogador observado),
   // nunca o tema claro/escuro do app.
   const cardThemeId = isSelf ? ownCardThemeId : publicCard.themeId;
-  const bio = (isSelf ? profile?.bio : player?.bio)?.trim() ?? '';
+  const bio = profileBioText(isSelf ? profile : player);
   const openEditor = () => {
     const target = avatarTargetFor('me');
     if (target) {
@@ -3149,132 +3191,152 @@ function ProfileOther() {
     }
   };
 
+  const profileLoading = !isSelf && status === 'loading';
   return (
     <Page brandHeader title={isSelf ? 'Seu perfil público' : 'Perfil do jogador'}>
-      {isSelf ? (
-        <Notice tone="blue" icon="eye">
-          É assim que outros jogadores veem seu perfil.
-        </Notice>
-      ) : null}
-      <ProfileCard
-        data={cardData}
-        variant="shared"
-        themeId={cardThemeId}
-        avatarLabel={isSelf ? 'Editar perfil' : undefined}
-        onPressAvatar={isSelf ? openEditor : undefined}
-      />
-      {bio ? (
-        <View accessible accessibilityLabel={`Bio: ${bio}`}>
-          <Text style={{ fontSize: 15, lineHeight: 22, color: palette.ink }}>{bio}</Text>
-        </View>
-      ) : null}
-      <Row between>
-        <Badge>{publicProfileStatusLabel(publicStatus)}</Badge>
-        {publicClan?.tag && clanName !== 'Sem clã' && clanName !== '—' ? (
-          <Txt variant="tiny">{profileTagLabel(publicClan.tag)}</Txt>
-        ) : (
-          <View />
-        )}
-      </Row>
-
-      {friendNotice ? (
-        <Notice tone="green" icon="check">
-          {friendNotice}
-        </Notice>
-      ) : null}
-      {friendError ? (
-        <Notice tone="orange" icon="alert">
-          {friendError}
-        </Notice>
-      ) : null}
-
-      {showAddFriend ? (
-        <Btn tone="primary" icon="plus" disabled={friendBusy} onPress={() => void addFriend()}>
-          {friendBusy ? 'Enviando pedido.' : 'Adicionar amigo'}
-        </Btn>
-      ) : null}
-
-      <Card>
-        <Row between>
-          <Txt variant="h3">Nome e tag</Txt>
-          <Txt variant="tiny">copiar ou usar na busca</Txt>
-        </Row>
-        <BtnRow>
-          <Btn tone="ghost" icon="copy" small onPress={() => void copyValue(name, 'Nome')}>
-            Copiar nome
-          </Btn>
-          <Btn
-            tone="ghost"
-            icon="copy"
-            small
-            onPress={() => void copyValue(tagLabel === '—' ? '' : tagLabel, 'Tag')}
-          >
-            Copiar tag
-          </Btn>
-        </BtnRow>
-        {!isSelf ? (
-          <View style={{ marginTop: 8 }}>
-            <Btn tone="ghost" icon="search" onPress={useInSearch}>
-              Usar na busca de amigos
-            </Btn>
-          </View>
+      <SkeletonSwap
+        loading={profileLoading}
+        skeleton={<LoadingState label="Abrindo o perfil." variant="social" />}
+      >
+        {isSelf ? (
+          <Notice tone="blue" icon="eye">
+            É assim que outros jogadores veem seu perfil.
+          </Notice>
         ) : null}
-      </Card>
-
-      {!isSelf ? (
-        <>
-          {canMessage ? (
-            <Btn
-              tone="primary"
-              icon="chat"
-              onPress={() =>
-                nav.go('friend-chat', {
-                  friendId: userId,
-                  name,
-                  tag,
-                })
-              }
+        <ProfileCard
+          data={cardData}
+          variant="shared"
+          themeId={cardThemeId}
+          avatarLabel={isSelf ? 'Editar perfil' : undefined}
+          onPressAvatar={isSelf ? openEditor : undefined}
+        />
+        {bio ? (
+          <Card padding={14} style={{ gap: 6 }}>
+            <Text
+              style={{
+                fontSize: 11,
+                lineHeight: 15,
+                fontWeight: '800',
+                letterSpacing: 1.2,
+                textTransform: 'uppercase',
+                color: palette.muted,
+              }}
             >
-              Mensagem
-            </Btn>
-          ) : null}
-          {relation === 'friend' && inviteLobbyId ? (
-            <BtnRow>
-              <Btn
-                tone="primary"
-                onPress={() => nav.go('lobby-invite', { lobbyId: inviteLobbyId })}
-              >
-                Convidar
-              </Btn>
-            </BtnRow>
-          ) : relation === 'friend' ? (
-            <Notice tone="blue" icon="info">
-              Entre em um lobby para convidar amigos.
-            </Notice>
-          ) : null}
+              Bio
+            </Text>
+            <View accessible accessibilityLabel={`Bio: ${bio}`}>
+              <Text style={{ fontSize: 15, lineHeight: 22, color: palette.ink }}>{bio}</Text>
+            </View>
+          </Card>
+        ) : null}
+        <Row between>
+          <Badge>{publicProfileStatusLabel(publicStatus)}</Badge>
+          {publicClan?.tag && clanName !== 'Sem clã' && clanName !== '—' ? (
+            <Txt variant="tiny">{profileTagLabel(publicClan.tag)}</Txt>
+          ) : (
+            <View />
+          )}
+        </Row>
+
+        {friendNotice ? (
+          <Notice tone="green" icon="check">
+            {friendNotice}
+          </Notice>
+        ) : null}
+        {friendError ? (
+          <Notice tone="orange" icon="alert">
+            {friendError}
+          </Notice>
+        ) : null}
+
+        {showAddFriend ? (
+          <Btn tone="primary" icon="plus" disabled={friendBusy} onPress={() => void addFriend()}>
+            {friendBusy ? 'Enviando pedido.' : 'Adicionar amigo'}
+          </Btn>
+        ) : null}
+
+        <Card>
+          <Row between>
+            <Txt variant="h3">Nome e tag</Txt>
+            <Txt variant="tiny">copiar ou usar na busca</Txt>
+          </Row>
           <BtnRow>
-            <Btn tone="ghost" modal="block">
-              Bloquear
+            <Btn tone="ghost" icon="copy" small onPress={() => void copyValue(name, 'Nome')}>
+              Copiar nome
             </Btn>
             <Btn
               tone="ghost"
-              onPress={() =>
-                nav.go('report-profile', {
-                  userId,
-                  name,
-                  lobbyId: matches.find((match) => match.lobby_id)?.lobby_id,
-                })
-              }
+              icon="copy"
+              small
+              onPress={() => void copyValue(tagLabel === '—' ? '' : tagLabel, 'Tag')}
             >
-              Denunciar
+              Copiar tag
             </Btn>
           </BtnRow>
-        </>
-      ) : null}
+          {!isSelf ? (
+            <View style={{ marginTop: 8 }}>
+              <Btn tone="ghost" icon="search" onPress={useInSearch}>
+                Usar na busca de amigos
+              </Btn>
+            </View>
+          ) : null}
+        </Card>
 
-      <Notice tone="blue" icon="shield">
-        Telefone, e-mail e localização exata não aparecem para outros jogadores.
-      </Notice>
+        {!isSelf ? (
+          <>
+            {canMessage ? (
+              <Btn
+                tone="primary"
+                icon="chat"
+                onPress={() =>
+                  nav.go('friend-chat', {
+                    friendId: userId,
+                    name,
+                    tag,
+                  })
+                }
+              >
+                Mensagem
+              </Btn>
+            ) : null}
+            {relation === 'friend' && inviteLobbyId ? (
+              <BtnRow>
+                <Btn
+                  tone="primary"
+                  onPress={() => nav.go('lobby-invite', { lobbyId: inviteLobbyId })}
+                >
+                  Convidar
+                </Btn>
+              </BtnRow>
+            ) : relation === 'friend' ? (
+              <Notice tone="blue" icon="info">
+                Entre em um lobby para convidar amigos.
+              </Notice>
+            ) : null}
+            <BtnRow>
+              <Btn tone="ghost" modal="block">
+                Bloquear
+              </Btn>
+              <Btn
+                tone="ghost"
+                onPress={() =>
+                  nav.go('report-profile', {
+                    userId,
+                    name,
+                    lobbyId: matches.find((match) => match.lobby_id)?.lobby_id,
+                  })
+                }
+              >
+                Denunciar
+              </Btn>
+            </BtnRow>
+          </>
+        ) : null}
+
+        <Notice tone="blue" icon="shield">
+          Telefone, e-mail e localização exata não aparecem para outros jogadores.
+        </Notice>
+      </SkeletonSwap>
     </Page>
   );
 }
@@ -3296,6 +3358,8 @@ function ProfileEdit() {
   } = useApp();
   const [name, setName] = useState(profile?.display_name ?? '');
   const [bio, setBio] = useState(profile?.bio ?? '');
+  const nameDirty = useRef(false);
+  const bioDirty = useRef(false);
   const [mainFormatId, setMainFormatId] = useState<string | null>(() =>
     initialMainFormatId(profile?.main_format_id, profile?.sports ?? []),
   );
@@ -3307,6 +3371,20 @@ function ProfileEdit() {
   useEffect(() => {
     loadProfile({ force: true }).catch(() => undefined);
   }, [loadProfile]);
+  // Se o perfil chegar/atualizar depois do primeiro render (cache hidratando,
+  // leitura em voo), os campos ainda não editados acompanham o servidor.
+  const serverName = profile?.display_name ?? '';
+  const serverBio = profile?.bio ?? '';
+  useEffect(() => {
+    if (!nameDirty.current) {
+      setName(serverName);
+    }
+  }, [serverName]);
+  useEffect(() => {
+    if (!bioDirty.current) {
+      setBio(serverBio);
+    }
+  }, [serverBio]);
   const equippedBadges = badges.filter((badge) => badge.equipped_slot !== null).length;
   const sports = profile?.sports ?? [];
   const save = async () => {
@@ -3445,7 +3523,15 @@ function ProfileEdit() {
           )}
         </Card>
         <Field label="Nome de exibição">
-          <Input value={name} onChangeText={setName} maxLength={60} placeholder="Seu nome" />
+          <Input
+            value={name}
+            onChangeText={(value) => {
+              nameDirty.current = true;
+              setName(value);
+            }}
+            maxLength={60}
+            placeholder="Seu nome"
+          />
         </Field>
         <Field label="Tag">
           <Input defaultValue={profile?.tag ? profileTagLabel(profile.tag) : ''} editable={false} />
@@ -3453,7 +3539,10 @@ function ProfileEdit() {
         <Field label="Bio">
           <Input
             value={bio}
-            onChangeText={setBio}
+            onChangeText={(value) => {
+              bioDirty.current = true;
+              setBio(value);
+            }}
             multiline
             maxLength={280}
             placeholder="Conte um pouco sobre você"

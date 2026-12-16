@@ -11,11 +11,13 @@ import {
   normalizeProfileTag,
   profileClanName,
   profileMainSportLabel,
+  profileBioText,
   profileTagForCard,
   profileTagLabel,
   publicCardFields,
   publicProfileStatus,
   publicProfileStatusLabel,
+  ratingForFormat,
 } from './profileState.ts';
 
 test('tag canônica perde #, espaços e caixa sem virar tag fake', () => {
@@ -74,6 +76,27 @@ test('toque no avatar leva ao destino certo por tela', () => {
   // Editar foto é o AvatarSheet dentro da edição, não uma rota de ícone.
   assert.equal(avatarTargetFor('edit'), null);
   assert.equal(avatarTargetFor('other'), null);
+});
+
+test('bio só renderiza quando preenchida, sem espaços sobrando', () => {
+  assert.equal(
+    profileBioText({ bio: '  Testando o JOGA no modo local.  ' }),
+    'Testando o JOGA no modo local.',
+  );
+  assert.equal(profileBioText({ bio: '   ' }), '');
+  assert.equal(profileBioText({ bio: null }), '');
+  assert.equal(profileBioText(null), '');
+  assert.equal(profileBioText(undefined), '');
+});
+
+test('rating do formato principal ignora cache/entrada de outro formato', () => {
+  const coroado = { format_id: 'futevolei-3x3', division: 'COROADO', elo: 'COROADO' };
+  const lenda = { format_id: 'outro-formato', division: 'LENDA', elo: 'LENDA' };
+  const ratings = { 'futevolei-3x3': coroado, 'outro-formato': lenda };
+  assert.equal(ratingForFormat(ratings, 'futevolei-3x3'), coroado);
+  assert.equal(ratingForFormat(ratings, null), undefined);
+  // Chave trocada/cache antigo: o format_id do objeto não bate com a chave.
+  assert.equal(ratingForFormat({ 'futevolei-3x3': lenda }, 'futevolei-3x3'), undefined);
 });
 
 test('snapshot público sem card não inventa dados do cartão', () => {

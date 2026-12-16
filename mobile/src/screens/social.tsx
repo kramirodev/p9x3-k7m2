@@ -125,6 +125,7 @@ import { emotePlainText } from '../ui/emote';
 import { Icon } from '../ui/icons';
 import { useEditorialArt, Kicker, Muted, SectionTitle } from '../ui/editorial';
 import { PlayerAvatar } from '../ui/PlayerAvatar';
+import { SkeletonSwap } from '../ui/SkeletonTransition';
 import { TutorialAnchor } from '../ui/tutorialAnchors';
 import { NotificationBell } from '../ui/NotificationBell';
 import { avatarUrlForUser, friendIsOnline } from '../state/avatar';
@@ -1330,90 +1331,116 @@ function AddFriend() {
           <Txt variant="tiny">Digite o nome, a tag, ou os dois para buscar jogadores.</Txt>
         </Card>
       ) : null}
-      {status === 'loading' ? <LoadingState label="Buscando jogadores." variant="list" /> : null}
-      {status === 'error' ? (
-        <View style={{ gap: 8 }}>
-          <Notice tone="orange" icon="alert">
-            {searchError}
-          </Notice>
-          <Btn tone="primary" onPress={() => void runSearch()}>
-            Tentar novamente
-          </Btn>
-        </View>
-      ) : null}
-      {status === 'ready' && results.length === 0 ? (
-        <EmptyState
-          title="Nenhum jogador encontrado"
-          text={`Não encontramos ninguém para "${searchedQuery}". Confira o nome e a tag.`}
-        />
-      ) : null}
-      {status === 'ready' && results.length > 0 ? (
-        <CardList>
-          {results.map((item, index) => {
-            const action = friendActionFor(item.relation);
-            const rowBusy = busy?.userId === item.user_id;
-            return (
-              <ListRow key={item.user_id} last={index === results.length - 1}>
-                <IdentityBadge
-                  size={34}
-                  identity={identityFromSeed(item.user_id)}
-                  palette={palette}
-                />
-                <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
-                  <Text
-                    numberOfLines={2}
-                    style={{ fontSize: 14, lineHeight: 19, fontWeight: '800', color: palette.ink }}
-                  >
-                    {playerHandle(item.display_name, item.tag)}
-                  </Text>
-                  {rowErrors[item.user_id] ? (
-                    <Txt variant="tiny" color="red">
-                      {rowErrors[item.user_id]}
-                    </Txt>
-                  ) : null}
-                  {action === 'accept' ? (
-                    <BtnRow>
-                      <Btn
-                        tone="primary"
-                        small
-                        disabled={!!rowBusy}
-                        onPress={() => acceptExisting(item)}
-                      >
-                        {isBusy(item.user_id, 'accept') ? 'Aceitando.' : 'Aceitar'}
-                      </Btn>
-                      <Btn
-                        tone="ghost"
-                        small
-                        disabled={!!rowBusy}
-                        onPress={() => declineExisting(item)}
-                      >
-                        {isBusy(item.user_id, 'decline') ? 'Recusando.' : 'Recusar'}
-                      </Btn>
-                    </BtnRow>
-                  ) : null}
-                </View>
-                {action === 'accept' ? null : (
-                  <Btn
-                    tone={action === 'add' ? 'primary' : 'ghost'}
-                    small
-                    block={false}
-                    disabled={action !== 'add' || rowBusy}
-                    onPress={() => addFriend(item)}
-                  >
-                    {action === 'add'
-                      ? isBusy(item.user_id, 'add')
-                        ? 'Enviando.'
-                        : 'Adicionar'
-                      : action === 'sent'
-                        ? 'Enviado'
-                        : 'Amigo'}
-                  </Btn>
-                )}
-              </ListRow>
-            );
-          })}
-        </CardList>
-      ) : null}
+      <SkeletonSwap
+        loading={status === 'loading'}
+        skeleton={<LoadingState label="Buscando jogadores." variant="list" />}
+      >
+        {status === 'error' ? (
+          <View style={{ gap: 8 }}>
+            <Notice tone="orange" icon="alert">
+              {searchError}
+            </Notice>
+            <Btn tone="primary" onPress={() => void runSearch()}>
+              Tentar novamente
+            </Btn>
+          </View>
+        ) : status === 'ready' && results.length === 0 ? (
+          <EmptyState
+            title="Nenhum jogador encontrado"
+            text={`Não encontramos ninguém para "${searchedQuery}". Confira o nome e a tag.`}
+          />
+        ) : status === 'ready' && results.length > 0 ? (
+          <CardList>
+            {results.map((item, index) => {
+              const action = friendActionFor(item.relation);
+              const rowBusy = busy?.userId === item.user_id;
+              const displayName = nameOf(item);
+              return (
+                <ListRow key={item.user_id} last={index === results.length - 1}>
+                  <View style={{ flex: 1, minWidth: 0, gap: 8 }}>
+                    <Pressable
+                      onPress={() =>
+                        nav.go('profile-other', { userId: item.user_id, name: displayName })
+                      }
+                      accessibilityRole="button"
+                      accessibilityLabel={`Abrir perfil de ${displayName}`}
+                      hitSlop={4}
+                      style={({ pressed }) => ({
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 12,
+                        minHeight: 44,
+                        opacity: pressed ? 0.78 : 1,
+                      })}
+                    >
+                      <IdentityBadge
+                        size={34}
+                        identity={identityFromSeed(item.user_id)}
+                        palette={palette}
+                      />
+                      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+                        <Text
+                          numberOfLines={2}
+                          style={{
+                            fontSize: 14,
+                            lineHeight: 19,
+                            fontWeight: '800',
+                            color: palette.ink,
+                          }}
+                        >
+                          {playerHandle(item.display_name, item.tag)}
+                        </Text>
+                        {rowErrors[item.user_id] ? (
+                          <Txt variant="tiny" color="red">
+                            {rowErrors[item.user_id]}
+                          </Txt>
+                        ) : null}
+                      </View>
+                    </Pressable>
+                    {action === 'accept' ? (
+                      <BtnRow>
+                        <Btn
+                          tone="primary"
+                          small
+                          disabled={!!rowBusy}
+                          onPress={() => acceptExisting(item)}
+                        >
+                          {isBusy(item.user_id, 'accept') ? 'Aceitando.' : 'Aceitar'}
+                        </Btn>
+                        <Btn
+                          tone="ghost"
+                          small
+                          disabled={!!rowBusy}
+                          onPress={() => declineExisting(item)}
+                        >
+                          {isBusy(item.user_id, 'decline') ? 'Recusando.' : 'Recusar'}
+                        </Btn>
+                      </BtnRow>
+                    ) : null}
+                  </View>
+                  {action === 'accept' ? null : (
+                    <Btn
+                      tone={action === 'add' ? 'primary' : 'ghost'}
+                      small
+                      block={false}
+                      disabled={action !== 'add' || rowBusy}
+                      onPress={() => addFriend(item)}
+                    >
+                      {action === 'add'
+                        ? isBusy(item.user_id, 'add')
+                          ? 'Enviando.'
+                          : 'Adicionar'
+                        : action === 'sent'
+                          ? 'Enviado'
+                          : 'Amigo'}
+                    </Btn>
+                  )}
+                </ListRow>
+              );
+            })}
+          </CardList>
+        ) : null}
+      </SkeletonSwap>
     </Page>
   );
 }

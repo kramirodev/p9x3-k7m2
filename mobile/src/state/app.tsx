@@ -395,6 +395,8 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [onboarding, setOnboardingState] = useState<OnboardingState>(initialOnboarding);
   const [catalog, setCatalog] = useState<Sport[]>([]);
   const [profile, setProfile] = useState<Profile | null>(null);
+  /** Revisão local do perfil: PUT/applyProfile invalida leituras antigas em voo. */
+  const profileWriteRef = useRef(0);
   const [avatar, setAvatarState] = useState<AvatarMetadata | null>(null);
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [lobbyKeysBalance, setLobbyKeysBalance] = useState<number | null>(null);
@@ -878,6 +880,7 @@ export function AppProvider({ children }: PropsWithChildren) {
   const resetSessionState = useCallback(() => {
     sessionRef.current = null;
     setSessionState(null);
+    profileWriteRef.current += 1;
     setProfile(null);
     setAvatarState(null);
     // Fotos do plano B ficam em memória por URL; no logout não podem sobreviver
@@ -1070,9 +1073,14 @@ export function AppProvider({ children }: PropsWithChildren) {
         return null;
       }
       const editAtStart = cardEditRef.current;
-      // Uma resposta de perfil iniciada antes de uma troca de card não pode
-      // sobrescrever o card já confirmado; os demais campos seguem válidos.
+      const writeAtStart = profileWriteRef.current;
+      // Uma resposta de perfil iniciada antes de um PUT/applyProfile não pode
+      // sobrescrever a edição confirmada (bio, nome, esportes) com snapshot
+      // antigo; uma troca de card também preserva o card já confirmado.
       const applyProfileFromServer = (data: Profile) => {
+        if (writeAtStart !== profileWriteRef.current) {
+          return;
+        }
         if (editAtStart === cardEditRef.current) {
           setProfile(data);
           applyServerCardState(data);
@@ -1084,9 +1092,26 @@ export function AppProvider({ children }: PropsWithChildren) {
           owned_theme_ids: [...ownedThemeIdsRef.current],
         });
       };
+      if (options?.force) {
+        // Refresh explícito (ex.: abrir Perfil/Editar perfil): vai à rede e
+        // espera o servidor; nunca pinta um snapshot velho do cache por cima
+        // do estado atual (bio nova sumindo até a revalidação).
+        const fresh = await cache.refresh(key, () => api.profile.me(token), {
+          ttlMs: CACHE_TTL.profile,
+          shouldApply: () => sessionRef.current?.userId === userId,
+          onUpdate: cacheApply('profile', (data: Profile) => {
+            applyProfileFromServer(data);
+          }),
+        });
+        if (sessionRef.current?.userId !== userId) {
+          return null;
+        }
+        applyProfileFromServer(fresh);
+        noteBootstrapFresh('profile');
+        return fresh;
+      }
       const result = await cache.load(key, () => api.profile.me(token), {
         ttlMs: CACHE_TTL.profile,
-        force: options?.force,
         shouldApply: () => sessionRef.current?.userId === userId,
         onUpdate: cacheApply('profile', (data: Profile) => {
           applyProfileFromServer(data);
@@ -1100,7 +1125,15 @@ export function AppProvider({ children }: PropsWithChildren) {
       noteCacheRead('profile', result);
       return result.data;
     },
-    [token, userId, markCacheFailure, cacheApply, noteCacheRead, applyServerCardState],
+    [
+      token,
+      userId,
+      markCacheFailure,
+      cacheApply,
+      noteCacheRead,
+      noteBootstrapFresh,
+      applyServerCardState,
+    ],
   );
 
   /**
@@ -1110,6 +1143,7 @@ export function AppProvider({ children }: PropsWithChildren) {
    */
   const applyProfile = useCallback(
     (next: Profile) => {
+      profileWriteRef.current += 1;
       setProfile(next);
       applyServerCardState(next);
       if (!userId) {
@@ -1981,6 +2015,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     const accessToken = token;
     const expectedUserId = userId;
     const editAtStart = cardEditRef.current;
+    const writeAtStart = profileWriteRef.current;
 
     let payload: unknown;
     try {
@@ -2018,7 +2053,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     const patch = bootstrapPatch(resolution.view);
 
     const nextProfile = patch.profile;
-    if (nextProfile) {
+    if (nextProfile && writeAtStart === profileWriteRef.current) {
       if (editAtStart === cardEditRef.current) {
         setProfile(nextProfile);
         applyServerCardState(nextProfile);

@@ -47,6 +47,7 @@ import { Icon } from '../ui/icons';
 import { MissionFillBar, useMissionCompletion } from '../ui/MissionCompletion';
 import { duration, easing, useAnimatedRatio, useReducedMotion } from '../ui/motion';
 import { RewardArt, RewardCeremony } from '../ui/RewardCeremony';
+import { SkeletonSwap } from '../ui/SkeletonTransition';
 import {
   clearPendingRewards,
   createRewardQueue,
@@ -405,13 +406,6 @@ function Season() {
     }
   }, [loadSeasonPass, seasonPass, seasonPassUnavailable]);
   const seasonCode = progress?.season.code ?? '2026-Q4';
-  if (!loaded) {
-    return (
-      <Page brandHeader>
-        <LoadingState label="Buscando sua temporada." variant="season" />
-      </Page>
-    );
-  }
   if (failed) {
     return (
       <Page brandHeader>
@@ -459,113 +453,146 @@ function Season() {
         </View>
       }
     >
-      <View style={{ paddingTop: 4, gap: 18 }}>
-        {cacheFailed.season || cacheFailed.seasonPass ? (
-          <View style={{ gap: 8 }}>
-            <Notice tone="orange" icon="wifi-off">
-              Mostrando a temporada salva neste aparelho. A atualização falhou; seu progresso não
-              foi alterado.
-            </Notice>
-            <Btn small block={false} tone="ghost" onPress={() => void refreshCore({ force: true })}>
-              Tentar atualizar
-            </Btn>
-          </View>
-        ) : null}
-        <View style={{ gap: 2 }}>
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-            }}
-          >
-            <Kicker tone="muted">{`Temporada ${seasonCode.slice(-2)} · ${level ?? '—'}/${totalLevels}`}</Kicker>
-            <Text
+      <SkeletonSwap
+        loading={!loaded}
+        skeleton={<LoadingState label="Buscando sua temporada." variant="season" />}
+      >
+        <View style={{ paddingTop: 4, gap: 18 }}>
+          {cacheFailed.season || cacheFailed.seasonPass ? (
+            <View style={{ gap: 8 }}>
+              <Notice tone="orange" icon="wifi-off">
+                Mostrando a temporada salva neste aparelho. A atualização falhou; seu progresso não
+                foi alterado.
+              </Notice>
+              <Btn
+                small
+                block={false}
+                tone="ghost"
+                onPress={() => void refreshCore({ force: true })}
+              >
+                Tentar atualizar
+              </Btn>
+            </View>
+          ) : null}
+          <View style={{ gap: 2 }}>
+            <View
               style={{
-                fontSize: 12,
-                lineHeight: 16,
-                fontWeight: '800',
-                color: palette.ink,
-                fontVariant: ['tabular-nums'],
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
               }}
             >
-              {`${percent}% concluído`}
-            </Text>
-          </View>
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'flex-end',
-              justifyContent: 'space-between',
-              gap: 12,
-              paddingTop: 10,
-            }}
-          >
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.7}
-              maxFontSizeMultiplier={1.1}
-              style={{
-                flexShrink: 1,
-                fontFamily: displayFamily,
-                fontSize: 76,
-                lineHeight: 68,
-                letterSpacing: -1.6,
-                textTransform: 'uppercase',
-                color: palette.ink,
-                includeFontPadding: false,
-              }}
-            >
-              {level != null ? `NÍVEL ${level}` : 'NÍVEL —'}
-            </Text>
-            <View style={{ alignItems: 'flex-end', paddingBottom: 4 }}>
-              <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>Próximo</Text>
+              <Kicker tone="muted">{`Temporada ${seasonCode.slice(-2)} · ${level ?? '—'}/${totalLevels}`}</Kicker>
               <Text
                 style={{
-                  fontFamily: displayFamily,
-                  fontSize: 26,
-                  lineHeight: 28,
+                  fontSize: 12,
+                  lineHeight: 16,
+                  fontWeight: '800',
                   color: palette.ink,
                   fontVariant: ['tabular-nums'],
                 }}
               >
-                {trail.nextLevel != null ? trail.nextLevel : '—'}
+                {`${percent}% concluído`}
               </Text>
             </View>
-          </View>
-        </View>
-
-        <TutorialAnchor
-          id="season-progress"
-          style={{
-            paddingTop: 16,
-            borderTopWidth: 1,
-            borderTopColor: palette.line,
-            gap: 12,
-          }}
-        >
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'baseline',
-              justifyContent: 'space-between',
-              gap: 8,
-            }}
-          >
-            <Text
+            <View
               style={{
-                fontSize: 13,
-                lineHeight: 17,
-                fontWeight: '800',
-                color: palette.ink,
-                fontVariant: ['tabular-nums'],
+                flexDirection: 'row',
+                alignItems: 'flex-end',
+                justifyContent: 'space-between',
+                gap: 12,
+                paddingTop: 10,
               }}
             >
-              {trail.levelSpan != null
-                ? `${number(trail.levelXp ?? 0)} / ${number(trail.levelSpan)} XP`
-                : `${number(xp)} / ${number(maxXp)} XP`}
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
+                maxFontSizeMultiplier={1.1}
+                style={{
+                  flexShrink: 1,
+                  fontFamily: displayFamily,
+                  fontSize: 76,
+                  lineHeight: 68,
+                  letterSpacing: -1.6,
+                  textTransform: 'uppercase',
+                  color: palette.ink,
+                  includeFontPadding: false,
+                }}
+              >
+                {level != null ? `NÍVEL ${level}` : 'NÍVEL —'}
+              </Text>
+              <View style={{ alignItems: 'flex-end', paddingBottom: 4 }}>
+                <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>Próximo</Text>
+                <Text
+                  style={{
+                    fontFamily: displayFamily,
+                    fontSize: 26,
+                    lineHeight: 28,
+                    color: palette.ink,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {trail.nextLevel != null ? trail.nextLevel : '—'}
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          <TutorialAnchor
+            id="season-progress"
+            style={{
+              paddingTop: 16,
+              borderTopWidth: 1,
+              borderTopColor: palette.line,
+              gap: 12,
+            }}
+          >
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'baseline',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 13,
+                  lineHeight: 17,
+                  fontWeight: '800',
+                  color: palette.ink,
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {trail.levelSpan != null
+                  ? `${number(trail.levelXp ?? 0)} / ${number(trail.levelSpan)} XP`
+                  : `${number(xp)} / ${number(maxXp)} XP`}
+              </Text>
+              <Text
+                style={{
+                  fontSize: 12,
+                  lineHeight: 16,
+                  color: palette.muted,
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {trail.nextLevel != null
+                  ? `Faltam ${number(trail.xpToNext ?? 0)} XP`
+                  : 'Nível máximo da temporada'}
+              </Text>
+            </View>
+            <Progress
+              value={nextPercent ?? (trail.nextLevel == null ? 100 : 0)}
+              tone="ink"
+              height={4}
+              trackColor={palette.lineStrong}
+            />
+            <Text style={{ fontSize: 12.5, lineHeight: 18, color: palette.muted }}>
+              {trail.nextLevel != null
+                ? `Alcance o Nível ${trail.nextLevel} para liberar novas recompensas da temporada.`
+                : 'Você alcançou o nível máximo desta temporada.'}
             </Text>
             <Text
               style={{
@@ -575,255 +602,235 @@ function Season() {
                 fontVariant: ['tabular-nums'],
               }}
             >
-              {trail.nextLevel != null
-                ? `Faltam ${number(trail.xpToNext ?? 0)} XP`
-                : 'Nível máximo da temporada'}
+              {`Temporada: ${number(xp)} de ${number(maxXp)} XP · ${percent}%`}
             </Text>
-          </View>
-          <Progress
-            value={nextPercent ?? (trail.nextLevel == null ? 100 : 0)}
-            tone="ink"
-            height={4}
-            trackColor={palette.lineStrong}
-          />
-          <Text style={{ fontSize: 12.5, lineHeight: 18, color: palette.muted }}>
-            {trail.nextLevel != null
-              ? `Alcance o Nível ${trail.nextLevel} para liberar novas recompensas da temporada.`
-              : 'Você alcançou o nível máximo desta temporada.'}
-          </Text>
-          <Text
+          </TutorialAnchor>
+        </View>
+
+        <View style={{ gap: 14 }}>
+          <SectionTitle right={<Muted>{`${claimedLevels}/${levels.length} resgatados`}</Muted>}>
+            Sua trilha
+          </SectionTitle>
+          <View
             style={{
-              fontSize: 12,
-              lineHeight: 16,
-              color: palette.muted,
-              fontVariant: ['tabular-nums'],
+              borderTopWidth: 1,
+              borderTopColor: palette.line,
+              borderBottomWidth: 1,
+              borderBottomColor: palette.line,
             }}
           >
-            {`Temporada: ${number(xp)} de ${number(maxXp)} XP · ${percent}%`}
-          </Text>
-        </TutorialAnchor>
-      </View>
-
-      <View style={{ gap: 14 }}>
-        <SectionTitle right={<Muted>{`${claimedLevels}/${levels.length} resgatados`}</Muted>}>
-          Sua trilha
-        </SectionTitle>
-        <View
-          style={{
-            borderTopWidth: 1,
-            borderTopColor: palette.line,
-            borderBottomWidth: 1,
-            borderBottomColor: palette.line,
-          }}
-        >
-          {nextLevels.length ? (
-            nextLevels.map((item, index) => (
-              <Pressable
-                key={item.level}
-                onPress={() => nav.go('season-track')}
-                accessibilityRole="button"
-                accessibilityLabel={`Nível ${item.level}, ${trackRowTitle(item)}, ${trackRowStatus(
-                  item,
-                  xp,
-                )}`}
-                style={({ pressed }) => ({
-                  paddingVertical: 12,
-                  borderTopWidth: index === 0 ? 0 : 1,
-                  borderTopColor: palette.line,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                  opacity: pressed ? 0.7 : 1,
-                })}
-              >
-                <CardArtThumb card={item.cardTheme} width={32} />
-                <View style={{ flex: 1, minWidth: 0 }}>
+            {nextLevels.length ? (
+              nextLevels.map((item, index) => (
+                <Pressable
+                  key={item.level}
+                  onPress={() => nav.go('season-track')}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Nível ${item.level}, ${trackRowTitle(item)}, ${trackRowStatus(
+                    item,
+                    xp,
+                  )}`}
+                  style={({ pressed }) => ({
+                    paddingVertical: 12,
+                    borderTopWidth: index === 0 ? 0 : 1,
+                    borderTopColor: palette.line,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    opacity: pressed ? 0.7 : 1,
+                  })}
+                >
+                  <CardArtThumb card={item.cardTheme} width={32} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        fontSize: 14.5,
+                        lineHeight: 20,
+                        fontWeight: '800',
+                        color: palette.ink,
+                      }}
+                    >
+                      {trackRowTitle(item)}
+                    </Text>
+                    <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
+                      {`Nível ${item.level} · ${
+                        item.track === 'pass' ? 'Passe de Elite' : 'Grátis'
+                      } · abre com ${number(item.xpRequired)} XP${
+                        item.freeTickets > 0 && item.item ? ` · +${item.freeTickets} ingressos` : ''
+                      }`}
+                    </Text>
+                  </View>
                   <Text
                     numberOfLines={1}
                     style={{
-                      fontSize: 14.5,
-                      lineHeight: 20,
-                      fontWeight: '800',
-                      color: palette.ink,
+                      fontSize: 12,
+                      lineHeight: 16,
+                      fontWeight: '700',
+                      color: item.available || item.claimed ? palette.ink : palette.muted,
+                      fontVariant: ['tabular-nums'],
                     }}
                   >
-                    {trackRowTitle(item)}
+                    {trackRowStatus(item, xp)}
                   </Text>
-                  <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
-                    {`Nível ${item.level} · ${
-                      item.track === 'pass' ? 'Passe de Elite' : 'Grátis'
-                    } · abre com ${number(item.xpRequired)} XP${
-                      item.freeTickets > 0 && item.item ? ` · +${item.freeTickets} ingressos` : ''
-                    }`}
-                  </Text>
-                </View>
-                <Text
-                  numberOfLines={1}
-                  style={{
-                    fontSize: 12,
-                    lineHeight: 16,
-                    fontWeight: '700',
-                    color: item.available || item.claimed ? palette.ink : palette.muted,
-                    fontVariant: ['tabular-nums'],
-                  }}
-                >
-                  {trackRowStatus(item, xp)}
-                </Text>
-              </Pressable>
-            ))
-          ) : (
-            <Text
-              style={{ paddingVertical: 14, fontSize: 13, lineHeight: 18, color: palette.muted }}
-            >
-              Você resgatou tudo nesta temporada.
+                </Pressable>
+              ))
+            ) : (
+              <Text
+                style={{ paddingVertical: 14, fontSize: 13, lineHeight: 18, color: palette.muted }}
+              >
+                Você resgatou tudo nesta temporada.
+              </Text>
+            )}
+          </View>
+          <Pressable
+            onPress={() => nav.go('season-track')}
+            accessibilityRole="button"
+            accessibilityLabel="Abrir trilha completa"
+            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, alignSelf: 'flex-start' })}
+          >
+            <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: '800', color: palette.ink }}>
+              Abrir trilha completa →
             </Text>
-          )}
+          </Pressable>
         </View>
-        <Pressable
-          onPress={() => nav.go('season-track')}
-          accessibilityRole="button"
-          accessibilityLabel="Abrir trilha completa"
-          style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, alignSelf: 'flex-start' })}
-        >
-          <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: '800', color: palette.ink }}>
-            Abrir trilha completa →
-          </Text>
-        </Pressable>
-      </View>
 
-      <View style={{ gap: 10 }}>
-        <SectionTitle
-          right={<Muted>{`${missions.filter((item) => !item.completed).length} ativas`}</Muted>}
-        >
-          Missões da semana
-        </SectionTitle>
+        <View style={{ gap: 10 }}>
+          <SectionTitle
+            right={<Muted>{`${missions.filter((item) => !item.completed).length} ativas`}</Muted>}
+          >
+            Missões da semana
+          </SectionTitle>
+          <View
+            style={{
+              borderTopWidth: 1,
+              borderTopColor: palette.line,
+              borderBottomWidth: 1,
+              borderBottomColor: palette.line,
+            }}
+          >
+            {missions.length ? (
+              missions.map((mission, index) => (
+                <SeasonMissionRow
+                  key={mission.code}
+                  mission={mission}
+                  first={index === 0}
+                  eventId={
+                    seasonEvent && seasonEvent.code === mission.code && mission.completed
+                      ? seasonEvent.id
+                      : null
+                  }
+                  onDone={ackMissionDone}
+                />
+              ))
+            ) : (
+              <Text
+                style={{ paddingVertical: 14, fontSize: 13, lineHeight: 18, color: palette.muted }}
+              >
+                Nenhuma missão ativa nesta semana.
+              </Text>
+            )}
+          </View>
+          <Pressable
+            onPress={() => nav.go('missions')}
+            accessibilityRole="button"
+            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, alignSelf: 'flex-start' })}
+          >
+            <Text
+              style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: palette.muted }}
+            >
+              Ver todas as missões →
+            </Text>
+          </Pressable>
+        </View>
+
         <View
           style={{
-            borderTopWidth: 1,
-            borderTopColor: palette.line,
-            borderBottomWidth: 1,
-            borderBottomColor: palette.line,
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 16,
+            rowGap: 8,
+            paddingTop: 2,
           }}
         >
-          {missions.length ? (
-            missions.map((mission, index) => (
-              <SeasonMissionRow
-                key={mission.code}
-                mission={mission}
-                first={index === 0}
-                eventId={
-                  seasonEvent && seasonEvent.code === mission.code && mission.completed
-                    ? seasonEvent.id
-                    : null
-                }
-                onDone={ackMissionDone}
-              />
-            ))
-          ) : (
-            <Text
-              style={{ paddingVertical: 14, fontSize: 13, lineHeight: 18, color: palette.muted }}
-            >
-              Nenhuma missão ativa nesta semana.
+          <Pressable onPress={() => nav.go('streak')} accessibilityRole="button">
+            <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
+              Sequência:{' '}
+              <Text
+                style={{ fontWeight: '800', color: palette.ink }}
+              >{`${progress?.streak.current ?? 0} semanas`}</Text>
+              {' · '}Recorde:{' '}
+              <Text style={{ fontWeight: '800', color: palette.ink }}>
+                {progress?.streak.best ?? 0}
+              </Text>
             </Text>
-          )}
+          </Pressable>
+          <Pressable onPress={() => nav.go('badges')} accessibilityRole="button">
+            <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
+              <Text style={{ fontWeight: '800', color: palette.ink }}>{badges.length}</Text>{' '}
+              insígnias
+            </Text>
+          </Pressable>
+          <Pressable onPress={() => nav.go('inventory')} accessibilityRole="button">
+            <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '800', color: palette.ink }}>
+              Inventário →
+            </Text>
+          </Pressable>
         </View>
-        <Pressable
-          onPress={() => nav.go('missions')}
-          accessibilityRole="button"
-          style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, alignSelf: 'flex-start' })}
-        >
-          <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: palette.muted }}>
-            Ver todas as missões →
-          </Text>
-        </Pressable>
-      </View>
 
-      <View
-        style={{
-          flexDirection: 'row',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          gap: 16,
-          rowGap: 8,
-          paddingTop: 2,
-        }}
-      >
-        <Pressable onPress={() => nav.go('streak')} accessibilityRole="button">
-          <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
-            Sequência:{' '}
-            <Text
-              style={{ fontWeight: '800', color: palette.ink }}
-            >{`${progress?.streak.current ?? 0} semanas`}</Text>
-            {' · '}Recorde:{' '}
-            <Text style={{ fontWeight: '800', color: palette.ink }}>
-              {progress?.streak.best ?? 0}
-            </Text>
-          </Text>
-        </Pressable>
-        <Pressable onPress={() => nav.go('badges')} accessibilityRole="button">
-          <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
-            <Text style={{ fontWeight: '800', color: palette.ink }}>{badges.length}</Text> insígnias
-          </Text>
-        </Pressable>
-        <Pressable onPress={() => nav.go('inventory')} accessibilityRole="button">
-          <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '800', color: palette.ink }}>
-            Inventário →
-          </Text>
-        </Pressable>
-      </View>
-
-      {seasonPassUnavailable ? (
-        billingCatalog?.season_pass ? (
+        {seasonPassUnavailable ? (
+          billingCatalog?.season_pass ? (
+            <Card tone="blue" onPress={() => nav.go('season-pass')}>
+              <Row between>
+                <Txt variant="h3">Passe de Elite</Txt>
+                <Badge
+                  tone={seasonPassEntryTone(
+                    seasonPassEntryLabel({
+                      status: billingCatalog.current_season_pass?.status,
+                      available: true,
+                    }),
+                  )}
+                >
+                  {seasonPassEntryLabel({
+                    status: billingCatalog.current_season_pass?.status,
+                    available: true,
+                  })}
+                </Badge>
+              </Row>
+              <Txt variant="tiny" style={{ marginTop: 4 }}>
+                Recompensas da temporada e benefícios do Passe de Elite.
+              </Txt>
+              <Txt variant="tiny" style={{ marginTop: 3 }}>
+                Pix {cents(billingCatalog.season_pass.pix_cents)}
+              </Txt>
+            </Card>
+          ) : null
+        ) : (
           <Card tone="blue" onPress={() => nav.go('season-pass')}>
             <Row between>
               <Txt variant="h3">Passe de Elite</Txt>
-              <Badge
-                tone={seasonPassEntryTone(
-                  seasonPassEntryLabel({
-                    status: billingCatalog.current_season_pass?.status,
-                    available: true,
-                  }),
-                )}
-              >
-                {seasonPassEntryLabel({
-                  status: billingCatalog.current_season_pass?.status,
-                  available: true,
-                })}
-              </Badge>
+              <Badge tone={seasonPassEntryTone(passEntryLabel)}>{passEntryLabel}</Badge>
             </Row>
             <Txt variant="tiny" style={{ marginTop: 4 }}>
-              Recompensas da temporada e benefícios do Passe de Elite.
+              {seasonPassLoading
+                ? 'Buscando o Passe de Elite.'
+                : seasonPass?.active
+                  ? `${seasonPass.source === 'subscription' ? 'Incluído na assinatura' : 'Ativo'}${
+                      seasonPass.expires_at ? ` · até ${dateOnly(seasonPass.expires_at)}` : ''
+                    }`
+                  : passPending
+                    ? 'Pagamento em processamento. O passe libera assim que for confirmado.'
+                    : 'Você está no tier gratuito. A trilha e o XP continuam valendo.'}
             </Txt>
-            <Txt variant="tiny" style={{ marginTop: 3 }}>
-              Pix {cents(billingCatalog.season_pass.pix_cents)}
-            </Txt>
+            {seasonPass?.offer ? (
+              <Txt variant="tiny" style={{ marginTop: 3 }}>
+                Pix {cents(seasonPass.offer.pix_cents)}
+              </Txt>
+            ) : null}
           </Card>
-        ) : null
-      ) : (
-        <Card tone="blue" onPress={() => nav.go('season-pass')}>
-          <Row between>
-            <Txt variant="h3">Passe de Elite</Txt>
-            <Badge tone={seasonPassEntryTone(passEntryLabel)}>{passEntryLabel}</Badge>
-          </Row>
-          <Txt variant="tiny" style={{ marginTop: 4 }}>
-            {seasonPassLoading
-              ? 'Buscando o Passe de Elite.'
-              : seasonPass?.active
-                ? `${seasonPass.source === 'subscription' ? 'Incluído na assinatura' : 'Ativo'}${
-                    seasonPass.expires_at ? ` · até ${dateOnly(seasonPass.expires_at)}` : ''
-                  }`
-                : passPending
-                  ? 'Pagamento em processamento. O passe libera assim que for confirmado.'
-                  : 'Você está no tier gratuito. A trilha e o XP continuam valendo.'}
-          </Txt>
-          {seasonPass?.offer ? (
-            <Txt variant="tiny" style={{ marginTop: 3 }}>
-              Pix {cents(seasonPass.offer.pix_cents)}
-            </Txt>
-          ) : null}
-        </Card>
-      )}
+        )}
+      </SkeletonSwap>
     </Page>
   );
 }
@@ -872,14 +879,6 @@ function SeasonTrack() {
     nav.toast(`Nível ${levelNumber} alcançado. Sem item neste nível.`);
   };
 
-  if (!loaded) {
-    return (
-      <Page brandHeader>
-        <LoadingState label="Buscando a trilha da temporada." variant="track" />
-      </Page>
-    );
-  }
-
   if (failed) {
     return (
       <Page brandHeader>
@@ -918,394 +917,403 @@ function SeasonTrack() {
     <Page
       brandHeader
       rightNode={
-        <View
-          style={{
-            paddingHorizontal: 11,
-            paddingVertical: 6,
-            borderRadius: 999,
-            backgroundColor: palette.limeSoft,
-          }}
-        >
-          <Text
+        loaded ? (
+          <View
             style={{
-              fontSize: 12,
-              lineHeight: 14,
-              fontWeight: '800',
-              color: palette.limeDeep,
-              fontVariant: ['tabular-nums'],
+              paddingHorizontal: 11,
+              paddingVertical: 6,
+              borderRadius: 999,
+              backgroundColor: palette.limeSoft,
             }}
           >
-            {`${level ?? '—'} / ${levels.length}`}
-          </Text>
-        </View>
-      }
-      footer={
-        <Btn onPress={() => nav.go('season-pass')}>
-          {hasPass ? 'Gerenciar Passe de Elite' : 'Ativar Passe de Elite'}
-        </Btn>
-      }
-    >
-      <ScreenHero
-        art="pass"
-        artWidth={200}
-        artHeight={185}
-        artRight={-30}
-        titleWidth="60%"
-        title={'PASSE DE\nELITE'}
-        titleSize={54}
-        kicker={`Temporada ${progress?.season.code?.slice(-2) ?? '04'}`}
-        subtitle="Jornada de recompensas exclusivas por conquista e rivalidade em quadra."
-      />
-
-      <Card padding={16} style={{ gap: 12, borderColor: palette.line }}>
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-          }}
-        >
-          <View style={{ flex: 1, minWidth: 0 }}>
             <Text
               style={{
                 fontSize: 12,
-                lineHeight: 16,
+                lineHeight: 14,
                 fontWeight: '800',
-                letterSpacing: 0.4,
-                textTransform: 'uppercase',
                 color: palette.limeDeep,
-              }}
-            >
-              Seu progresso
-            </Text>
-            <Text
-              style={{
-                fontSize: 14.5,
-                lineHeight: 20,
-                fontWeight: '800',
-                color: palette.ink,
                 fontVariant: ['tabular-nums'],
               }}
             >
-              {levelProgressLabel(trail, number)}
+              {`${level ?? '—'} / ${levels.length}`}
             </Text>
-            {trail.nextLevel != null && trail.xpToNext != null ? (
-              <Text
-                style={{
-                  fontSize: 12,
-                  lineHeight: 16,
-                  color: palette.muted,
-                  fontVariant: ['tabular-nums'],
-                }}
-              >
-                {`Faltam ${number(trail.xpToNext)} XP para o nível ${trail.nextLevel}`}
-              </Text>
-            ) : null}
           </View>
+        ) : undefined
+      }
+      footer={
+        loaded ? (
+          <Btn onPress={() => nav.go('season-pass')}>
+            {hasPass ? 'Gerenciar Passe de Elite' : 'Ativar Passe de Elite'}
+          </Btn>
+        ) : undefined
+      }
+    >
+      <SkeletonSwap
+        loading={!loaded}
+        skeleton={<LoadingState label="Buscando a trilha da temporada." variant="track" />}
+      >
+        <ScreenHero
+          art="pass"
+          artWidth={200}
+          artHeight={185}
+          artRight={-30}
+          titleWidth="60%"
+          title={'PASSE DE\nELITE'}
+          titleSize={54}
+          kicker={`Temporada ${progress?.season.code?.slice(-2) ?? '04'}`}
+          subtitle="Jornada de recompensas exclusivas por conquista e rivalidade em quadra."
+        />
+
+        <Card padding={16} style={{ gap: 12, borderColor: palette.line }}>
           <View
             style={{
-              paddingHorizontal: 10,
-              paddingVertical: 5,
-              borderRadius: 999,
-              backgroundColor: palette.surface,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
             }}
           >
-            <Text style={{ fontSize: 12, lineHeight: 14, fontWeight: '800', color: palette.ink }}>
-              {`${days} dias`}
-            </Text>
-          </View>
-        </View>
-        <Progress
-          value={nextPercent ?? (trail.nextLevel == null ? 100 : 0)}
-          height={4}
-          trackColor={palette.lineStrong}
-        />
-        <View
-          style={{
-            borderTopWidth: 1,
-            borderTopColor: palette.line,
-            paddingTop: 10,
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-          }}
-        >
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
-              {seasonComplete
-                ? 'Trilha completa'
-                : `Próxima recompensa (#${String(nextReward.level).padStart(2, '0')})`}
-            </Text>
-            <Text
-              numberOfLines={1}
-              style={{ fontSize: 13, lineHeight: 18, fontWeight: '800', color: palette.ink }}
-            >
-              {seasonComplete
-                ? 'Você resgatou todas as recompensas da temporada.'
-                : rewardTitle(nextReward)}
-            </Text>
-            {!seasonComplete && !rewardClaimable ? (
+            <View style={{ flex: 1, minWidth: 0 }}>
               <Text
                 style={{
                   fontSize: 12,
                   lineHeight: 16,
-                  color: palette.muted,
-                  fontVariant: ['tabular-nums'],
+                  fontWeight: '800',
+                  letterSpacing: 0.4,
+                  textTransform: 'uppercase',
+                  color: palette.limeDeep,
                 }}
               >
-                {`Abre no nível ${nextReward.level} · faltam ${number(nextReward.missingXp)} XP`}
+                Seu progresso
               </Text>
-            ) : null}
-          </View>
-          {seasonComplete ? null : rewardClaimable ? (
-            <Btn small block={false} tone="primary" onPress={() => openLevel(nextReward.level)}>
-              {`Resgatar #${String(nextReward.level).padStart(2, '0')}`}
-            </Btn>
-          ) : (
-            <View
-              style={{
-                minHeight: 40,
-                justifyContent: 'center',
-                paddingHorizontal: 14,
-                borderRadius: 999,
-                backgroundColor: palette.surface3,
-              }}
-              accessibilityState={{ disabled: true }}
-            >
               <Text
                 style={{
-                  fontSize: 13,
-                  lineHeight: 17,
+                  fontSize: 14.5,
+                  lineHeight: 20,
                   fontWeight: '800',
-                  color: palette.muted,
+                  color: palette.ink,
                   fontVariant: ['tabular-nums'],
                 }}
               >
-                {`Faltam ${number(nextReward.missingXp)} XP`}
+                {levelProgressLabel(trail, number)}
+              </Text>
+              {trail.nextLevel != null && trail.xpToNext != null ? (
+                <Text
+                  style={{
+                    fontSize: 12,
+                    lineHeight: 16,
+                    color: palette.muted,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {`Faltam ${number(trail.xpToNext)} XP para o nível ${trail.nextLevel}`}
+                </Text>
+              ) : null}
+            </View>
+            <View
+              style={{
+                paddingHorizontal: 10,
+                paddingVertical: 5,
+                borderRadius: 999,
+                backgroundColor: palette.surface,
+              }}
+            >
+              <Text style={{ fontSize: 12, lineHeight: 14, fontWeight: '800', color: palette.ink }}>
+                {`${days} dias`}
               </Text>
             </View>
-          )}
-        </View>
-      </Card>
-
-      <View style={{ gap: 12 }}>
-        <SectionTitle right={<Muted>{`${levels.length} etapas`}</Muted>}>
-          Trilha de Recompensas
-        </SectionTitle>
-        <View
-          onLayout={(event) => {
-            const next = event.nativeEvent.layout.height;
-            if (Math.abs(next - trailHeight) > 0.5) {
-              setTrailHeight(next);
-            }
-          }}
-          style={{ paddingVertical: 4, gap: 18 }}
-        >
+          </View>
+          <Progress
+            value={nextPercent ?? (trail.nextLevel == null ? 100 : 0)}
+            height={4}
+            trackColor={palette.lineStrong}
+          />
           <View
-            pointerEvents="none"
             style={{
-              position: 'absolute',
-              left: '50%',
-              top: 12,
-              bottom: 12,
-              width: 2,
-              marginLeft: -1,
-              backgroundColor: palette.lineStrong,
+              borderTopWidth: 1,
+              borderTopColor: palette.line,
+              paddingTop: 10,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
             }}
-          />
-          <Animated.View
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              left: '50%',
-              top: 12,
-              width: 2,
-              marginLeft: -1,
-              height: Math.max(2, trailHeight - 24),
-              backgroundColor: palette.lime,
-              transformOrigin: 'center top',
-              transform: [{ scaleY: trailRatio }],
-            }}
-          />
-          {levels.map((item, index) => {
-            const isLeft = index % 2 === 0;
-            const claimed = item.claimed;
-            // XP do servidor é monotônico; a flag `available` pode estar em cache.
-            const available = !claimed && (item.available || xp >= item.xpRequired);
-            const rewardAvailable = available && item.hasReward;
-            const status = trackRowStatus(item, xp);
-            const card = (
-              <Pressable
-                onPress={() => openLevel(item.level)}
-                accessibilityRole="button"
-                accessibilityLabel={`Nível ${item.level}, ${trackRowTitle(item)}, ${status}`}
-                style={({ pressed }) => ({
-                  width: '100%',
-                  borderRadius: 14,
-                  borderWidth: 1,
-                  borderColor: item.milestone ? palette.limeDeep : palette.line,
-                  backgroundColor: item.milestone ? palette.limeSoft : palette.surface2,
-                  padding: 12,
-                  gap: 4,
-                  opacity: pressed ? 0.8 : 1,
-                })}
+          >
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
+                {seasonComplete
+                  ? 'Trilha completa'
+                  : `Próxima recompensa (#${String(nextReward.level).padStart(2, '0')})`}
+              </Text>
+              <Text
+                numberOfLines={1}
+                style={{ fontSize: 13, lineHeight: 18, fontWeight: '800', color: palette.ink }}
               >
-                <View
+                {seasonComplete
+                  ? 'Você resgatou todas as recompensas da temporada.'
+                  : rewardTitle(nextReward)}
+              </Text>
+              {!seasonComplete && !rewardClaimable ? (
+                <Text
                   style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: isLeft ? 'flex-end' : 'flex-start',
-                    gap: 6,
+                    fontSize: 12,
+                    lineHeight: 16,
+                    color: palette.muted,
+                    fontVariant: ['tabular-nums'],
                   }}
                 >
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      lineHeight: 16,
-                      fontWeight: '800',
-                      color: item.milestone ? palette.limeDeep : palette.muted,
-                      fontVariant: ['tabular-nums'],
-                    }}
-                  >
-                    {`#${String(item.level).padStart(2, '0')}`}
-                  </Text>
-                  {item.milestone ? (
-                    <Text
-                      style={{
-                        fontSize: 10,
-                        lineHeight: 14,
-                        fontWeight: '800',
-                        textTransform: 'uppercase',
-                        color: palette.limeDeep,
-                      }}
-                    >
-                      Marco
-                    </Text>
-                  ) : null}
-                </View>
-                <View
+                  {`Abre no nível ${nextReward.level} · faltam ${number(nextReward.missingXp)} XP`}
+                </Text>
+              ) : null}
+            </View>
+            {seasonComplete ? null : rewardClaimable ? (
+              <Btn small block={false} tone="primary" onPress={() => openLevel(nextReward.level)}>
+                {`Resgatar #${String(nextReward.level).padStart(2, '0')}`}
+              </Btn>
+            ) : (
+              <View
+                style={{
+                  minHeight: 40,
+                  justifyContent: 'center',
+                  paddingHorizontal: 14,
+                  borderRadius: 999,
+                  backgroundColor: palette.surface3,
+                }}
+                accessibilityState={{ disabled: true }}
+              >
+                <Text
                   style={{
-                    flexDirection: isLeft ? 'row-reverse' : 'row',
-                    alignItems: 'center',
-                    gap: 8,
+                    fontSize: 13,
+                    lineHeight: 17,
+                    fontWeight: '800',
+                    color: palette.muted,
+                    fontVariant: ['tabular-nums'],
                   }}
                 >
-                  <CardArtThumb card={item.cardTheme} width={34} />
-                  <Text
-                    numberOfLines={2}
+                  {`Faltam ${number(nextReward.missingXp)} XP`}
+                </Text>
+              </View>
+            )}
+          </View>
+        </Card>
+
+        <View style={{ gap: 12 }}>
+          <SectionTitle right={<Muted>{`${levels.length} etapas`}</Muted>}>
+            Trilha de Recompensas
+          </SectionTitle>
+          <View
+            onLayout={(event) => {
+              const next = event.nativeEvent.layout.height;
+              if (Math.abs(next - trailHeight) > 0.5) {
+                setTrailHeight(next);
+              }
+            }}
+            style={{ paddingVertical: 4, gap: 18 }}
+          >
+            <View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                left: '50%',
+                top: 12,
+                bottom: 12,
+                width: 2,
+                marginLeft: -1,
+                backgroundColor: palette.lineStrong,
+              }}
+            />
+            <Animated.View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                left: '50%',
+                top: 12,
+                width: 2,
+                marginLeft: -1,
+                height: Math.max(2, trailHeight - 24),
+                backgroundColor: palette.lime,
+                transformOrigin: 'center top',
+                transform: [{ scaleY: trailRatio }],
+              }}
+            />
+            {levels.map((item, index) => {
+              const isLeft = index % 2 === 0;
+              const claimed = item.claimed;
+              // XP do servidor é monotônico; a flag `available` pode estar em cache.
+              const available = !claimed && (item.available || xp >= item.xpRequired);
+              const rewardAvailable = available && item.hasReward;
+              const status = trackRowStatus(item, xp);
+              const card = (
+                <Pressable
+                  onPress={() => openLevel(item.level)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Nível ${item.level}, ${trackRowTitle(item)}, ${status}`}
+                  style={({ pressed }) => ({
+                    width: '100%',
+                    borderRadius: 14,
+                    borderWidth: 1,
+                    borderColor: item.milestone ? palette.limeDeep : palette.line,
+                    backgroundColor: item.milestone ? palette.limeSoft : palette.surface2,
+                    padding: 12,
+                    gap: 4,
+                    opacity: pressed ? 0.8 : 1,
+                  })}
+                >
+                  <View
                     style={{
-                      flex: 1,
-                      minWidth: 0,
-                      fontSize: 12.5,
-                      lineHeight: 17,
-                      fontWeight: '800',
-                      color: palette.ink,
-                      textAlign: isLeft ? 'right' : 'left',
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: isLeft ? 'flex-end' : 'flex-start',
+                      gap: 6,
                     }}
                   >
-                    {trackRowTitle(item)}
-                  </Text>
-                </View>
-                {item.freeTickets > 0 && item.item ? (
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      lineHeight: 16,
-                      color: palette.muted,
-                      textAlign: isLeft ? 'right' : 'left',
-                    }}
-                  >
-                    {`+${item.freeTickets} ingressos`}
-                  </Text>
-                ) : null}
-                <View style={{ paddingTop: 2, alignItems: isLeft ? 'flex-end' : 'flex-start' }}>
-                  {rewardAvailable ? (
-                    <View
-                      style={{
-                        paddingHorizontal: 8,
-                        paddingVertical: 2,
-                        borderRadius: 999,
-                        backgroundColor: palette.lime,
-                      }}
-                    >
-                      <Text
-                        style={{
-                          fontSize: 10,
-                          lineHeight: 12,
-                          fontWeight: '800',
-                          color: palette.brandInk,
-                        }}
-                      >
-                        Disponível
-                      </Text>
-                    </View>
-                  ) : (
                     <Text
                       style={{
                         fontSize: 12,
                         lineHeight: 16,
-                        fontWeight: '700',
-                        color: claimed || available ? palette.ink : palette.muted,
+                        fontWeight: '800',
+                        color: item.milestone ? palette.limeDeep : palette.muted,
                         fontVariant: ['tabular-nums'],
                       }}
                     >
-                      {status}
+                      {`#${String(item.level).padStart(2, '0')}`}
                     </Text>
-                  )}
-                </View>
-              </Pressable>
-            );
-            return (
-              <View
-                key={item.level}
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 8, zIndex: 1 }}
-              >
-                <View style={{ flex: 1, alignItems: 'flex-end' }}>{isLeft ? card : null}</View>
+                    {item.milestone ? (
+                      <Text
+                        style={{
+                          fontSize: 10,
+                          lineHeight: 14,
+                          fontWeight: '800',
+                          textTransform: 'uppercase',
+                          color: palette.limeDeep,
+                        }}
+                      >
+                        Marco
+                      </Text>
+                    ) : null}
+                  </View>
+                  <View
+                    style={{
+                      flexDirection: isLeft ? 'row-reverse' : 'row',
+                      alignItems: 'center',
+                      gap: 8,
+                    }}
+                  >
+                    <CardArtThumb card={item.cardTheme} width={34} />
+                    <Text
+                      numberOfLines={2}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        fontSize: 12.5,
+                        lineHeight: 17,
+                        fontWeight: '800',
+                        color: palette.ink,
+                        textAlign: isLeft ? 'right' : 'left',
+                      }}
+                    >
+                      {trackRowTitle(item)}
+                    </Text>
+                  </View>
+                  {item.freeTickets > 0 && item.item ? (
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        lineHeight: 16,
+                        color: palette.muted,
+                        textAlign: isLeft ? 'right' : 'left',
+                      }}
+                    >
+                      {`+${item.freeTickets} ingressos`}
+                    </Text>
+                  ) : null}
+                  <View style={{ paddingTop: 2, alignItems: isLeft ? 'flex-end' : 'flex-start' }}>
+                    {rewardAvailable ? (
+                      <View
+                        style={{
+                          paddingHorizontal: 8,
+                          paddingVertical: 2,
+                          borderRadius: 999,
+                          backgroundColor: palette.lime,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 10,
+                            lineHeight: 12,
+                            fontWeight: '800',
+                            color: palette.brandInk,
+                          }}
+                        >
+                          Disponível
+                        </Text>
+                      </View>
+                    ) : (
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          lineHeight: 16,
+                          fontWeight: '700',
+                          color: claimed || available ? palette.ink : palette.muted,
+                          fontVariant: ['tabular-nums'],
+                        }}
+                      >
+                        {status}
+                      </Text>
+                    )}
+                  </View>
+                </Pressable>
+              );
+              return (
                 <View
-                  style={{
-                    width: item.milestone ? 44 : 36,
-                    height: item.milestone ? 44 : 36,
-                    borderRadius: 22,
-                    backgroundColor: claimed
-                      ? palette.lime
-                      : available
-                        ? palette.surface
-                        : palette.surface2,
-                    borderWidth: available ? 2 : claimed ? 0 : 1,
-                    borderColor: available ? palette.lime : palette.line,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
+                  key={item.level}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 8, zIndex: 1 }}
                 >
-                  <Icon
-                    name={
-                      item.milestone
-                        ? 'trophy'
-                        : claimed
-                          ? 'check'
-                          : item.track === 'pass' && !hasPass
-                            ? 'lock'
-                            : 'bolt'
-                    }
-                    size={item.milestone ? 20 : 16}
-                    color={
-                      claimed ? palette.brandInk : available ? palette.limeDeep : palette.muted
-                    }
-                  />
+                  <View style={{ flex: 1, alignItems: 'flex-end' }}>{isLeft ? card : null}</View>
+                  <View
+                    style={{
+                      width: item.milestone ? 44 : 36,
+                      height: item.milestone ? 44 : 36,
+                      borderRadius: 22,
+                      backgroundColor: claimed
+                        ? palette.lime
+                        : available
+                          ? palette.surface
+                          : palette.surface2,
+                      borderWidth: available ? 2 : claimed ? 0 : 1,
+                      borderColor: available ? palette.lime : palette.line,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Icon
+                      name={
+                        item.milestone
+                          ? 'trophy'
+                          : claimed
+                            ? 'check'
+                            : item.track === 'pass' && !hasPass
+                              ? 'lock'
+                              : 'bolt'
+                      }
+                      size={item.milestone ? 20 : 16}
+                      color={
+                        claimed ? palette.brandInk : available ? palette.limeDeep : palette.muted
+                      }
+                    />
+                  </View>
+                  <View style={{ flex: 1, alignItems: 'flex-start' }}>{isLeft ? null : card}</View>
                 </View>
-                <View style={{ flex: 1, alignItems: 'flex-start' }}>{isLeft ? null : card}</View>
-              </View>
-            );
-          })}
+              );
+            })}
+          </View>
         </View>
-      </View>
 
-      <Text style={{ fontSize: 12, lineHeight: 17, color: palette.muted }}>
-        Ingressos grátis caem em níveis de marco. Itens do Passe de Elite ficam disponíveis enquanto
-        o passe estiver ativo. O XP é igual para todos.
-      </Text>
+        <Text style={{ fontSize: 12, lineHeight: 17, color: palette.muted }}>
+          Ingressos grátis caem em níveis de marco. Itens do Passe de Elite ficam disponíveis
+          enquanto o passe estiver ativo. O XP é igual para todos.
+        </Text>
+      </SkeletonSwap>
     </Page>
   );
 }
@@ -2067,14 +2075,6 @@ function Inventory() {
     [filter, items],
   );
 
-  if (status === 'loading') {
-    return (
-      <Page brandHeader title="Inventário" sub="Itens que você resgatou nesta temporada.">
-        <LoadingState label="Buscando seus itens." variant="list" />
-      </Page>
-    );
-  }
-
   if (status === 'error') {
     return (
       <Page brandHeader title="Inventário" sub="Itens que você resgatou nesta temporada.">
@@ -2094,80 +2094,85 @@ function Inventory() {
 
   return (
     <Page brandHeader title="Inventário" sub="Itens que você resgatou nesta temporada.">
-      <Row between wrap gap={8}>
-        <Txt variant="h3">Seus itens</Txt>
-        <Row gap={8}>
-          <Txt variant="tiny">
-            {filtered.length} {filtered.length === 1 ? 'item' : 'itens'}
-          </Txt>
-          <TextBtn muted onPress={() => void refresh()} disabled={refreshing}>
-            {refreshing ? 'Atualizando…' : 'Atualizar'}
-          </TextBtn>
+      <SkeletonSwap
+        loading={status === 'loading'}
+        skeleton={<LoadingState label="Buscando seus itens." variant="list" />}
+      >
+        <Row between wrap gap={8}>
+          <Txt variant="h3">Seus itens</Txt>
+          <Row gap={8}>
+            <Txt variant="tiny">
+              {filtered.length} {filtered.length === 1 ? 'item' : 'itens'}
+            </Txt>
+            <TextBtn muted onPress={() => void refresh()} disabled={refreshing}>
+              {refreshing ? 'Atualizando…' : 'Atualizar'}
+            </TextBtn>
+          </Row>
         </Row>
-      </Row>
-      <ChipRow>
-        {INVENTORY_FILTERS.map((option) => (
-          <Chip
-            key={option.id}
-            on={filter === option.id}
-            onPress={() => setFilter(option.id)}
-            accessibilityLabel={`Filtrar por ${option.label}`}
-          >
-            {option.label}
-          </Chip>
-        ))}
-      </ChipRow>
-      {items.length === 0 ? (
-        <EmptyState
-          title="Você ainda não resgatou itens nesta temporada."
-          text="Resgate na trilha para eles aparecerem aqui."
-          actions={
-            <Btn tone="primary" go="season-track">
-              Ver trilha
-            </Btn>
-          }
-        />
-      ) : filtered.length === 0 ? (
-        <EmptyState
-          title="Nenhum item neste filtro."
-          text="Seus outros itens continuam guardados aqui."
-          actions={
-            <>
-              <Btn tone="primary" onPress={() => setFilter('all')}>
-                Ver todos
-              </Btn>
-              <Btn tone="ghost" go="season-track">
+        <ChipRow>
+          {INVENTORY_FILTERS.map((option) => (
+            <Chip
+              key={option.id}
+              on={filter === option.id}
+              onPress={() => setFilter(option.id)}
+              accessibilityLabel={`Filtrar por ${option.label}`}
+            >
+              {option.label}
+            </Chip>
+          ))}
+        </ChipRow>
+        {items.length === 0 ? (
+          <EmptyState
+            title="Você ainda não resgatou itens nesta temporada."
+            text="Resgate na trilha para eles aparecerem aqui."
+            actions={
+              <Btn tone="primary" go="season-track">
                 Ver trilha
               </Btn>
-            </>
-          }
-        />
-      ) : (
-        <CardList>
-          {filtered.map((item, index) => (
-            <ListRow key={item.code} last={index === filtered.length - 1}>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text
-                  numberOfLines={1}
-                  ellipsizeMode="tail"
-                  maxFontSizeMultiplier={1.3}
-                  style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}
-                >
-                  {item.name}
-                </Text>
-                <Text maxFontSizeMultiplier={1.3} style={{ fontSize: 12, color: palette.muted }}>
-                  Nível {item.level} · {item.track === 'pass' ? 'Passe de Elite' : 'Grátis'}
-                </Text>
-              </View>
-              <Badge tone="lime">Resgatado</Badge>
-            </ListRow>
-          ))}
-        </CardList>
-      )}
-      <Txt variant="tiny">
-        Itens de temporada ficam guardados aqui. Ícone, moldura e selo são escolhidos em Identidade,
-        no seu perfil.
-      </Txt>
+            }
+          />
+        ) : filtered.length === 0 ? (
+          <EmptyState
+            title="Nenhum item neste filtro."
+            text="Seus outros itens continuam guardados aqui."
+            actions={
+              <>
+                <Btn tone="primary" onPress={() => setFilter('all')}>
+                  Ver todos
+                </Btn>
+                <Btn tone="ghost" go="season-track">
+                  Ver trilha
+                </Btn>
+              </>
+            }
+          />
+        ) : (
+          <CardList>
+            {filtered.map((item, index) => (
+              <ListRow key={item.code} last={index === filtered.length - 1}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text
+                    numberOfLines={1}
+                    ellipsizeMode="tail"
+                    maxFontSizeMultiplier={1.3}
+                    style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}
+                  >
+                    {item.name}
+                  </Text>
+                  <Text maxFontSizeMultiplier={1.3} style={{ fontSize: 12, color: palette.muted }}>
+                    Nível {item.level} · {item.track === 'pass' ? 'Passe de Elite' : 'Grátis'}
+                  </Text>
+                </View>
+                <Badge tone="lime">Resgatado</Badge>
+              </ListRow>
+            ))}
+          </CardList>
+        )}
+        <Txt variant="tiny">
+          Itens de temporada ficam guardados aqui. Ícone, moldura e selo são escolhidos em
+          Identidade, no seu perfil.
+        </Txt>
+      </SkeletonSwap>
     </Page>
   );
 }
