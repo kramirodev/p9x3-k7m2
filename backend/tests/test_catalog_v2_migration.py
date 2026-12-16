@@ -60,7 +60,7 @@ def _insert_legacy_subscription(connection: Connection) -> uuid.UUID:
     subscription_id = uuid.uuid4()
     connection.execute(
         text("INSERT INTO users (id, tag, status) VALUES (:id, :tag, 'active')"),
-        {"id": user_id, "tag": f"#T{user_id.hex[:10].upper()}"},
+        {"id": user_id, "tag": f"#{user_id.hex[:4].upper()}"},
     )
     connection.execute(
         text(
@@ -138,7 +138,7 @@ def test_upgrade_is_additive_and_downgrade_is_reversible(
 
     products = connection.execute(
         text(
-            "SELECT code, kind, months, tickets_per_month, tickets_included, "
+            "SELECT code, kind, label, months, tickets_per_month, tickets_included, "
             "catalog_version, active FROM catalog_v2_products ORDER BY code"
         )
     ).all()
@@ -288,7 +288,7 @@ def test_season_pass_price_migration_updates_only_current_catalog(
     pass_id = uuid.uuid4()
     connection.execute(
         text("INSERT INTO users (id, tag, status) VALUES (:id, :tag, 'active')"),
-        {"id": user_id, "tag": f"#T{user_id.hex[:10].upper()}"},
+        {"id": user_id, "tag": f"#{user_id.hex[:4].upper()}"},
     )
     connection.execute(
         text(
@@ -315,11 +315,14 @@ def test_season_pass_price_migration_updates_only_current_catalog(
     connection.commit()
     assert pass_rows() == (new_prices, "Passe de Elite · temporada inteira")
     purchased = connection.execute(
-        text("SELECT amount_cents, price_snapshot FROM catalog_v2_season_passes WHERE id = :id"),
+        text(
+            "SELECT amount_cents, (price_snapshot->>'amount_cents')::int AS snapshot_amount "
+            "FROM catalog_v2_season_passes WHERE id = :id"
+        ),
         {"id": pass_id},
     ).one()
     assert int(purchased.amount_cents) == 4_250
-    assert purchased.price_snapshot["amount_cents"] == 4_250
+    assert int(purchased.snapshot_amount) == 4_250
 
     command.downgrade(config, BEFORE_PASS_PRICE_REVISION)
     connection.commit()
