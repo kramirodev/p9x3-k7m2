@@ -60,6 +60,7 @@ import {
   type RewardQueue,
 } from '../state/rewardCeremony';
 import {
+  SEASON_PASS_ONE_PAYMENT_COPY,
   SEASON_PASS_PENDING_LABEL,
   seasonPassEntryLabel,
   seasonPassEntryTone,
@@ -799,10 +800,13 @@ function Season() {
                 </Badge>
               </Row>
               <Txt variant="tiny" style={{ marginTop: 4 }}>
-                Recompensas da temporada e benefícios do Passe de Elite.
+                Recompensas e benefícios da temporada inteira.
               </Txt>
               <Txt variant="tiny" style={{ marginTop: 3 }}>
                 Pix {cents(billingCatalog.season_pass.pix_cents)}
+              </Txt>
+              <Txt variant="tiny" style={{ marginTop: 2 }}>
+                {SEASON_PASS_ONE_PAYMENT_COPY}
               </Txt>
             </Card>
           ) : null
@@ -824,9 +828,14 @@ function Season() {
                     : 'Você está no tier gratuito. A trilha e o XP continuam valendo.'}
             </Txt>
             {seasonPass?.offer ? (
-              <Txt variant="tiny" style={{ marginTop: 3 }}>
-                Pix {cents(seasonPass.offer.pix_cents)}
-              </Txt>
+              <>
+                <Txt variant="tiny" style={{ marginTop: 3 }}>
+                  Pix {cents(seasonPass.offer.pix_cents)}
+                </Txt>
+                <Txt variant="tiny" style={{ marginTop: 2 }}>
+                  {SEASON_PASS_ONE_PAYMENT_COPY}
+                </Txt>
+              </>
             ) : null}
           </Card>
         )}

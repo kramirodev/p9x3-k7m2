@@ -30,7 +30,6 @@ import {
   catalogPlanPrice,
   catalogProductTitle,
   catalogStatusLabel,
-  installmentValuesLabel,
   normalizeSeasonPassDetail,
   normalizeSubscriptionDetail,
   paymentMethodLabel,
@@ -39,7 +38,9 @@ import {
   refundQuoteStatusLabel,
   refundUnavailableLabel,
   refundWindowCopy,
+  SEASON_PASS_WHOLE_SEASON_COPY,
   seasonPassInstallmentValues,
+  seasonPassPaymentCopy,
   seasonPassPrice,
   type CatalogPaymentMethod,
   type CatalogProductKind,
@@ -71,7 +72,11 @@ import {
 import { PaymentPix, paymentState, paymentStateLabel } from '../ui/PaymentPix';
 import { PassBenefitList } from '../ui/PassBenefitList';
 import { useBetaMoneyGate } from '../ui/betaMoney';
-import { seasonPassEntryLabel, seasonPassEntryTone } from '../ui/seasonPass';
+import {
+  SEASON_PASS_ONE_PAYMENT_COPY,
+  seasonPassEntryLabel,
+  seasonPassEntryTone,
+} from '../ui/seasonPass';
 import { Text } from '../ui/text';
 import type { ScreenDef } from './types';
 import { SeasonPassScreen } from './seasonPass';
@@ -424,18 +429,28 @@ export function CatalogSubscriptionScreen() {
               ? 'Buscando o Passe de Elite.'
               : seasonPass?.active
                 ? `Ativo${seasonPass.expires_at ? ` até ${dateOnly(seasonPass.expires_at)}` : ''}.`
-                : 'Recompensas e benefícios da temporada, em um pagamento só.'}
+                : 'Recompensas e benefícios da temporada inteira, em um pagamento só.'}
           </Txt>
           {seasonPass?.offer ? (
-            <Txt variant="tiny" style={{ marginTop: 3 }}>
-              Pix {cents(seasonPass.offer.pix_cents)} · cartão a partir de{' '}
-              {cents(seasonPass.offer.card_1x_cents)}
-            </Txt>
+            <>
+              <Txt variant="tiny" style={{ marginTop: 3 }}>
+                Pix {cents(seasonPass.offer.pix_cents)} · cartão a partir de{' '}
+                {cents(seasonPass.offer.card_1x_cents)}
+              </Txt>
+              <Txt variant="tiny" style={{ marginTop: 2 }}>
+                {SEASON_PASS_ONE_PAYMENT_COPY}
+              </Txt>
+            </>
           ) : seasonPassUnavailable && catalog.season_pass ? (
-            <Txt variant="tiny" style={{ marginTop: 3 }}>
-              Pix {cents(catalog.season_pass.pix_cents)} · cartão a partir de{' '}
-              {cents(catalog.season_pass.card_1x_cents)}
-            </Txt>
+            <>
+              <Txt variant="tiny" style={{ marginTop: 3 }}>
+                Pix {cents(catalog.season_pass.pix_cents)} · cartão a partir de{' '}
+                {cents(catalog.season_pass.card_1x_cents)}
+              </Txt>
+              <Txt variant="tiny" style={{ marginTop: 2 }}>
+                {SEASON_PASS_ONE_PAYMENT_COPY}
+              </Txt>
+            </>
           ) : null}
         </Card>
       ) : null}
@@ -542,7 +557,6 @@ export function LegacySeasonPassScreen() {
   const current = catalog.current_season_pass;
   const cardOptions = availableCardInstallments(catalog, 'season_pass');
   const safeInstallments = method === 'pix' ? 1 : installments;
-  const total = seasonPassPrice(product, method, safeInstallments);
   const parts = seasonPassInstallmentValues(product, method, safeInstallments);
   const choose = (nextMethod: CatalogPaymentMethod, nextInstallments = 1) => {
     setMethod(nextMethod);
@@ -571,13 +585,13 @@ export function LegacySeasonPassScreen() {
           Sua temporada{'\n'}completa.
         </Txt>
         <Txt variant="tiny" color="softOnInk">
-          Um pagamento só. Recompensas da temporada e benefícios do Passe de Elite.
+          Um pagamento só, pela temporada inteira. Recompensas e benefícios do Passe de Elite.
         </Txt>
         <Txt variant="num" color="onInk" style={{ fontSize: 26, marginTop: 10 }}>
           {cents(product.pix_cents)}
         </Txt>
         <Txt variant="tiny" color="softOnInk">
-          no Pix
+          {`no Pix, ${SEASON_PASS_WHOLE_SEASON_COPY}`}
         </Txt>
       </Card>
       <TextBtn onPress={() => nav.go('season-track')}>Ver recompensas da temporada</TextBtn>
@@ -634,9 +648,7 @@ export function LegacySeasonPassScreen() {
           })}
         </ChipRow>
         <Txt variant="tiny" style={{ marginTop: 6 }}>
-          {method === 'card' && safeInstallments > 1
-            ? installmentValuesLabel(parts)
-            : `Você paga ${cents(total)}.`}
+          {seasonPassPaymentCopy(parts)}
         </Txt>
       </Card>
       {current && !isPaid(current.status) ? (
@@ -656,7 +668,7 @@ export function LegacySeasonPassScreen() {
             Quero o Passe de Elite
           </Btn>
           <Notice tone="blue" icon="trophy">
-            As recompensas do Passe de Elite são entregues na temporada. O Passe de Elite não
+            {SEASON_PASS_ONE_PAYMENT_COPY} As recompensas são entregues na temporada, e o passe não
             substitui a assinatura mensal.
           </Notice>
         </>
@@ -698,7 +710,9 @@ function OrderSummary({ order }: { order: CheckoutOrder }) {
           {order.subscription.tickets_per_month} ingressos por mês, entregues mês a mês.
         </Txt>
       ) : (
-        <Txt variant="tiny">Recompensas da temporada e benefícios do Passe de Elite.</Txt>
+        <Txt variant="tiny">
+          {SEASON_PASS_ONE_PAYMENT_COPY} Recompensas e benefícios da temporada.
+        </Txt>
       )}
     </Card>
   );
@@ -1172,8 +1186,8 @@ export function CatalogCheckoutScreen() {
         {state === 'paid' ? (
           <>
             <Notice tone="green" icon="check">
-              Pagamento confirmado. O Passe de Elite e as recompensas da temporada já estão na sua
-              conta.
+              Pagamento confirmado. O Passe de Elite, válido pela temporada inteira, e as
+              recompensas da temporada já estão na sua conta.
             </Notice>
             <Btn
               tone="primary"
@@ -1212,14 +1226,14 @@ export function CatalogCheckoutScreen() {
   }
 
   const productTitle = seasonProduct?.label ?? 'Passe de Elite';
-  const productDescription = 'Recompensas da temporada e benefícios do Passe de Elite.';
+  const productDescription = `${SEASON_PASS_ONE_PAYMENT_COPY} Recompensas e benefícios da temporada.`;
 
   return (
     <Page title={catalogProductTitle(kind)}>
       <Card>
         <Row between>
           <Txt variant="h3">{productTitle}</Txt>
-          <Badge tone="blue">TEMPORADA</Badge>
+          <Badge tone="blue">TEMPORADA INTEIRA</Badge>
         </Row>
         <Row between style={{ marginTop: 10 }}>
           <Txt variant="tiny">Total</Txt>
@@ -1260,21 +1274,15 @@ export function CatalogCheckoutScreen() {
             );
           })}
         </ChipRow>
-        {kind === 'season_pass' && method === 'card' && safeInstallments > 1 ? (
-          <Txt variant="tiny" style={{ marginTop: 6 }}>
-            {seasonProduct
-              ? installmentValuesLabel(
-                  seasonPassInstallmentValues(seasonProduct, method, safeInstallments),
-                )
-              : ''}
-          </Txt>
-        ) : (
-          <Txt variant="tiny" style={{ marginTop: 6 }}>
-            {method === 'pix'
+        <Txt variant="tiny" style={{ marginTop: 6 }}>
+          {kind === 'season_pass' && seasonProduct
+            ? seasonPassPaymentCopy(
+                seasonPassInstallmentValues(seasonProduct, method, safeInstallments),
+              )
+            : method === 'pix'
               ? 'No Pix, você paga o valor cheio uma vez.'
               : 'No cartão, a cobrança é feita pelo parceiro de pagamento.'}
-          </Txt>
-        )}
+        </Txt>
       </Card>
       {terms ? (
         <Card>
@@ -1305,7 +1313,7 @@ export function CatalogCheckoutScreen() {
           : `Continuar com ${paymentMethodLabel(method, safeInstallments)}`}
       </Btn>
       <Notice tone="blue" icon="lock">
-        O Passe de Elite vale pela temporada inteira. As recompensas são entregues na temporada.
+        {SEASON_PASS_ONE_PAYMENT_COPY} As recompensas são entregues na temporada.
       </Notice>
       <Btn tone="ghost" go={backTarget}>
         Voltar
@@ -1830,6 +1838,11 @@ export function CatalogManageScreen() {
           <DetailRows order={order} />
           <Kv label="Total" value={cents(orderAmount(order))} />
         </View>
+        {order.kind === 'season_pass' ? (
+          <Txt variant="tiny" style={{ marginTop: 6 }}>
+            {SEASON_PASS_ONE_PAYMENT_COPY}
+          </Txt>
+        ) : null}
         {state === 'pending' ? (
           <Btn tone="ghost" onPress={() => void sync()} disabled={refreshing}>
             {refreshing ? 'Verificando…' : 'Verificar pagamento'}
@@ -1956,6 +1969,11 @@ export function CatalogReceiptScreen() {
             style={{ fontSize: 28, marginTop: 10, marginBottom: 4 }}
           >
             {cents(receipt.amount_cents)}
+          </Txt>
+        ) : null}
+        {kind === 'season_pass' ? (
+          <Txt variant="tiny" color="softOnInk" style={{ marginBottom: 3 }}>
+            {SEASON_PASS_ONE_PAYMENT_COPY}
           </Txt>
         ) : null}
         <Txt variant="tiny" color="softOnInk">

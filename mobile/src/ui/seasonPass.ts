@@ -20,6 +20,9 @@ export const SEASON_PASS_ACTIVE_LABEL = 'PASSE ATIVO';
 export const SEASON_PASS_PENDING_LABEL = 'PAGAMENTO PENDENTE';
 export const SEASON_PASS_OFFER_LABEL = 'OFERTA ABERTA';
 
+/** Compra única do Passe de Elite, válida pela temporada inteira (não é assinatura). */
+export const SEASON_PASS_ONE_PAYMENT_COPY = 'Pagamento único pela temporada inteira.';
+
 const ACTIVE_STATUS = ['ACTIVE', 'PAID', 'APPROVED'];
 const PENDING_STATUS = ['PENDING', 'PROCESSING', 'WAITING_PAYMENT'];
 

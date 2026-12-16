@@ -22,7 +22,11 @@ import {
 import { useNav, useTheme } from '../state/context';
 import { PaymentPix, paymentState } from '../ui/PaymentPix';
 import { useBetaMoneyGate } from '../ui/betaMoney';
-import { seasonPassEntryLabel, seasonPassEntryTone } from '../ui/seasonPass';
+import {
+  SEASON_PASS_ONE_PAYMENT_COPY,
+  seasonPassEntryLabel,
+  seasonPassEntryTone,
+} from '../ui/seasonPass';
 import { Text } from '../ui/text';
 import {
   cycleStatusLabel,
@@ -383,11 +387,14 @@ function ElitePassCard({ catalog }: { catalog: BillingCatalog | null }) {
           <Badge tone={seasonPassEntryTone(eliteEntryLabel)}>{eliteEntryLabel}</Badge>
         </Row>
         <Txt variant="tiny" style={{ marginTop: 4 }}>
-          Recompensas da temporada e benefícios do Passe de Elite.
+          Recompensas e benefícios da temporada inteira.
         </Txt>
         <Txt variant="tiny" style={{ marginTop: 3 }}>
           Pix {cents(catalog.season_pass.pix_cents)} · cartão 1x{' '}
           {cents(catalog.season_pass.card_1x_cents)} · 3x {cents(catalog.season_pass.card_3x_cents)}
+        </Txt>
+        <Txt variant="tiny" style={{ marginTop: 2 }}>
+          {SEASON_PASS_ONE_PAYMENT_COPY}
         </Txt>
       </Card>
     );
@@ -408,10 +415,15 @@ function ElitePassCard({ catalog }: { catalog: BillingCatalog | null }) {
             : 'Você está no tier gratuito. A trilha e o XP continuam valendo.'}
       </Txt>
       {seasonPass?.offer ? (
-        <Txt variant="tiny" style={{ marginTop: 3 }}>
-          Pix {cents(seasonPass.offer.pix_cents)} · cartão 1x{' '}
-          {cents(seasonPass.offer.card_1x_cents)} · 3x {cents(seasonPass.offer.card_3x_cents)}
-        </Txt>
+        <>
+          <Txt variant="tiny" style={{ marginTop: 3 }}>
+            Pix {cents(seasonPass.offer.pix_cents)} · cartão 1x{' '}
+            {cents(seasonPass.offer.card_1x_cents)} · 3x {cents(seasonPass.offer.card_3x_cents)}
+          </Txt>
+          <Txt variant="tiny" style={{ marginTop: 2 }}>
+            {SEASON_PASS_ONE_PAYMENT_COPY}
+          </Txt>
+        </>
       ) : null}
     </Card>
   );

@@ -5,6 +5,7 @@ import {
   SEASON_PASS_ACTIVE_LABEL,
   SEASON_PASS_FREE_TIER_LABEL,
   SEASON_PASS_OFFER_LABEL,
+  SEASON_PASS_ONE_PAYMENT_COPY,
   SEASON_PASS_PENDING_LABEL,
   SEASON_PASS_UNAVAILABLE_COPY,
   entitlementDetail,
@@ -115,6 +116,12 @@ test('erro de compra desligada vira indisponibilidade, não popup de dinheiro', 
     seasonPassPurchaseErrorCopy({ status: 400, code: 'terms_not_accepted' }),
     /Nenhuma cobrança foi feita/i,
   );
+});
+
+test('copy do passe é pagamento único pela temporada inteira, sem valor fixo', () => {
+  assert.equal(SEASON_PASS_ONE_PAYMENT_COPY, 'Pagamento único pela temporada inteira.');
+  assert.match(SEASON_PASS_ONE_PAYMENT_COPY, /temporada inteira/);
+  assert.doesNotMatch(SEASON_PASS_ONE_PAYMENT_COPY, /R\$|\d+,\d{2}|assinatura|mensal/i);
 });
 
 test('cada benefício conhecido abre detalhe com o que libera e atalho válido', () => {
