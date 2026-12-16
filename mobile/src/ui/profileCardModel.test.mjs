@@ -3,7 +3,9 @@ import test from 'node:test';
 
 import {
   PROFILE_CARD_ASPECT_RATIO,
+  PROFILE_CARD_BADGE_SLOTS,
   profileCardBadgeSummary,
+  profileCardBadges,
   profileCardChrome,
   profileCardEloBlock,
   profileCardEloLabel,
@@ -115,7 +117,26 @@ test('colunas usam valor real ou — para ausência, nunca número inventado', (
   ]);
 });
 
-test('resumo de insígnias vazio tem o texto privado exato', () => {
+test('slots de insígnia: até 3 nomes preservados para o card, espaços vagos em null', () => {
+  assert.equal(PROFILE_CARD_BADGE_SLOTS, 3);
+  assert.deepEqual(profileCardBadges(['O Honrado', 'Caçador de Gigantes', 'Fundador']), [
+    'O Honrado',
+    'Caçador de Gigantes',
+    'Fundador',
+  ]);
+  // Nome comprido não é truncado aqui: o card quebra em até 2 linhas.
+  assert.deepEqual(
+    profileCardBadges(['  Caçador   de\nGigantes ', '', 'Fundador', 'Trono', 'Coringa']),
+    ['Caçador de Gigantes', 'Fundador', 'Trono'],
+  );
+  assert.deepEqual(profileCardBadges(['O Honrado']), ['O Honrado', null, null]);
+  assert.deepEqual(profileCardBadges([]), [null, null, null]);
+  assert.deepEqual(profileCardBadges(null), [null, null, null]);
+  assert.deepEqual(profileCardBadges(undefined), [null, null, null]);
+  assert.deepEqual(profileCardBadges(['', '   ', null, undefined]), [null, null, null]);
+});
+
+test('resumo de insígnia vazio tem o texto privado exato', () => {
   assert.equal(profileCardBadgeSummary(0, 0), 'Nenhuma insígnia equipada');
   assert.equal(profileCardBadgeSummary(1, 1), '1 insígnia conquistada');
   assert.equal(profileCardBadgeSummary(null, 2), '2 insígnias equipadas');
