@@ -28,7 +28,12 @@ import {
 import { Text } from './text';
 import { displayFamily, space } from './theme';
 import { ThemeArt, useThemeArtPrefetch } from './themeArtView';
-import { DEFAULT_CARD_THEME_ID, resolveCardThemeAppearance, resolveCardThemeId } from './themes';
+import {
+  DEFAULT_CARD_THEME_ID,
+  resolveCardSurface,
+  resolveCardThemeAppearance,
+  resolveCardThemeId,
+} from './themes';
 import { ELO_ART, eloKeyForTier, INSIGNIA_ART } from './tierArt';
 
 export type ProfileCardData = {
@@ -161,8 +166,7 @@ export function ProfileCard({
   // Aquece a arte do card conhecido antes da captura do compartilhável; a
   // chamada é deduplicada e não bloqueia. O card padrão não tem arte.
   useThemeArtPrefetch(art);
-  const palette = appearance.palette;
-  const dark = appearance.dark;
+  const surface = resolveCardSurface(appearance);
   const window = useWindowDimensions();
   // A mesma conta de largura da `Page` (20px de cada lado), para o desenho não
   // passar da borda do card quando ele é usado no perfil observado.
@@ -172,16 +176,26 @@ export function ProfileCard({
   const innerWidth = Math.max(1, cardWidth - 2);
   const innerHeight = Math.max(1, cardHeight - 2);
   const scale = innerWidth / DESIGN_WIDTH;
-  const artText = dark ? palette.onInk : palette.ink;
-  const artMuted = dark ? palette.softOnInk : palette.muted;
-  const artDivider = dark ? palette.lineOnInk : palette.line;
-  const artShadow = art
+  const artText = surface.ink;
+  const artMuted = surface.muted;
+  const artKicker = surface.kicker;
+  const artDivider = surface.divider;
+  const artShadow = surface.textShadow
     ? {
-        textShadowColor: dark ? 'rgba(0, 0, 0, 0.82)' : 'rgba(255, 255, 255, 0.92)',
-        textShadowOffset: { width: 0, height: 1 },
-        textShadowRadius: 6,
+        textShadowColor: surface.textShadow.color,
+        textShadowOffset: { width: 0, height: surface.textShadow.offsetY },
+        textShadowRadius: surface.textShadow.radius,
       }
     : undefined;
+  const cardShadow = surface.cardShadow
+    ? {
+        shadowColor: surface.cardShadow.color,
+        shadowOpacity: surface.cardShadow.opacity,
+        shadowRadius: surface.cardShadow.radius,
+        shadowOffset: { width: 0, height: surface.cardShadow.offsetY },
+        elevation: surface.cardShadow.elevation,
+      }
+    : null;
   const eloSource = data.qualifier ?? data.tier;
   const provisionalFromQualifier = (data.qualifier ?? '').toUpperCase() === 'PROVISÓRIO';
   const eloDisplay = eloFromProgress(eloSource, data.divisionProgress, provisionalFromQualifier);
@@ -259,7 +273,9 @@ export function ProfileCard({
         width: imageMode ? cardWidth : undefined,
         height: cardHeight,
         overflow: 'hidden',
-        backgroundColor: palette.bg,
+        backgroundColor: surface.background,
+        borderColor: surface.borderColor,
+        ...cardShadow,
       }}
     >
       {art ? (
@@ -272,44 +288,25 @@ export function ProfileCard({
           >
             <ThemeArt art={art} />
           </View>
-          {/* O véu cobre a arte inteira e fecha mais no rodapé, onde ficam as
-              colunas e o elo. O card padrão não tem arte: usa só o tema. */}
-          <View
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              top: 0,
-              right: 0,
-              bottom: 0,
-              left: 0,
-              backgroundColor: palette.bg,
-              opacity: dark ? 0.45 : 0.34,
-            }}
-          />
-          <View
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: '55%',
-              backgroundColor: palette.bg,
-              opacity: dark ? 0.2 : 0.16,
-            }}
-          />
-          <View
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: '22%',
-              backgroundColor: palette.bg,
-              opacity: dark ? 0.16 : 0.12,
-            }}
-          />
+          {/* Véus por altura resolvidos no `resolveCardSurface`: os cards
+              escuros mantêm o véu aprovado; o `ceu-branco` recebe papel forte
+              no topo e lavagem progressiva até o rodapé, para todos os textos
+              ficarem legíveis sobre a lua. O card padrão não tem arte. */}
+          {surface.veils.map((veil, index) => (
+            <View
+              key={`${veil.topPct}-${veil.heightPct}-${index}`}
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                top: `${veil.topPct}%` as `${number}%`,
+                left: 0,
+                right: 0,
+                height: `${veil.heightPct}%` as `${number}%`,
+                backgroundColor: veil.color,
+                opacity: veil.opacity,
+              }}
+            />
+          ))}
         </>
       ) : null}
 
@@ -396,7 +393,7 @@ export function ProfileCard({
                     width: 14,
                     height: 2,
                     borderRadius: 1,
-                    backgroundColor: palette.lime,
+                    backgroundColor: surface.accent,
                   }}
                 />
                 <Text
@@ -413,7 +410,7 @@ export function ProfileCard({
                       fontWeight: '800',
                       letterSpacing: 1.2,
                       textTransform: 'uppercase',
-                      color: artMuted,
+                      color: artKicker,
                       includeFontPadding: false,
                     },
                   ]}
@@ -713,7 +710,7 @@ export function ProfileCard({
                         style={{
                           width: BADGE_ICON,
                           height: BADGE_ICON,
-                          opacity: 0.18,
+                          opacity: surface.emptyBadgeOpacity,
                           tintColor: artMuted,
                         }}
                         resizeMode="contain"
@@ -819,25 +816,28 @@ export function ProfileCard({
             style={{
               marginTop: 9,
               borderWidth: 1,
-              borderColor: artDivider,
+              borderColor: surface.panelBorder,
               borderRadius: 12,
               overflow: 'hidden',
+              backgroundColor: surface.panelBackground ?? undefined,
             }}
             accessible
             accessibilityLabel={eloBlockAccessibility}
           >
-            <View
-              pointerEvents="none"
-              style={{
-                position: 'absolute',
-                top: 0,
-                right: 0,
-                bottom: 0,
-                left: 0,
-                backgroundColor: palette.bg,
-                opacity: dark ? 0.32 : 0.28,
-              }}
-            />
+            {surface.panelBackground == null && surface.panelOverlayColor ? (
+              <View
+                pointerEvents="none"
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  right: 0,
+                  bottom: 0,
+                  left: 0,
+                  backgroundColor: surface.panelOverlayColor,
+                  opacity: surface.panelOverlayOpacity,
+                }}
+              />
+            ) : null}
             <View
               style={{
                 flexDirection: 'row',
@@ -964,7 +964,7 @@ export function ProfileCard({
               }}
             >
               <View
-                style={{ width: 14, height: 2, borderRadius: 1, backgroundColor: palette.lime }}
+                style={{ width: 14, height: 2, borderRadius: 1, backgroundColor: surface.accent }}
               />
               <Text
                 numberOfLines={1}

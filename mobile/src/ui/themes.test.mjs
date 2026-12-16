@@ -11,14 +11,18 @@ import {
   cardThemeForItemCode,
   cardThemeName,
   cardThemeUnlockHint,
+  cardVeilAlphaAt,
+  compositeHex,
   contrastRatio,
   DEFAULT_CARD_THEME_ID,
+  LIGHT_ART_WORST_BG,
   isCardThemeId,
   isCardThemeLocked,
   isCardThemeSelectable,
   isThemeId,
   normalizeOwnedThemeIds,
   resolveAppliedCardTheme,
+  resolveCardSurface,
   resolveCardThemeAppearance,
   resolveCardThemeId,
   selectableCardThemeIds,
@@ -411,4 +415,128 @@ test('contrastRatio é pura e segue a escala WCAG', () => {
   assert.equal(contrastRatio('#FFFFFF', '#000000'), 21);
   assert.equal(contrastRatio('#000000', '#000000'), 1);
   assert.equal(contrastRatio('#000', '#fff'), 21);
+});
+
+test('compositeHex e cardVeilAlphaAt são puros para medir véus sobre a arte', () => {
+  assert.equal(compositeHex('#000000', '#FFFFFF', 0.5), '#808080');
+  assert.equal(compositeHex('#123456', '#FFFFFF', 0), '#123456');
+  assert.equal(compositeHex('#123456', '#FFFFFF', 1), '#FFFFFF');
+  const veils = [
+    { topPct: 0, heightPct: 100, color: '#FFFFFF', opacity: 0.5 },
+    { topPct: 50, heightPct: 50, color: '#FFFFFF', opacity: 0.5 },
+  ];
+  assert.equal(cardVeilAlphaAt(veils, 25), 0.5);
+  assert.equal(cardVeilAlphaAt(veils, 75), 0.75);
+  assert.equal(cardVeilAlphaAt(veils, 99), 0.75);
+});
+
+test('ceu-branco: véu de papel e paleta próprios mantêm contraste sobre a pior sombra da arte', () => {
+  const appearance = resolveCardThemeAppearance('ceu-branco', { palette: dark, dark: true });
+  const surface = resolveCardSurface(appearance);
+  assert.equal(surface.mode, 'light-art');
+  assert.equal(surface.veils[0].topPct, 0);
+  assert.equal(surface.veils[0].heightPct, 100);
+  assert.ok(surface.veils[0].opacity >= 0.72);
+  const paperColor = surface.veils[0].color;
+  const alphas = [0, 10, 25, 40, 55, 70, 85, 99].map((y) => cardVeilAlphaAt(surface.veils, y));
+  const minAlpha = Math.min(...alphas);
+  const bottomAlpha = cardVeilAlphaAt(surface.veils, 99);
+  assert.ok(minAlpha >= 0.72, `véu mínimo ${minAlpha}`);
+  assert.ok(bottomAlpha >= 0.85, `rodapé deveria fechar em papel, veio ${bottomAlpha}`);
+  assert.equal(new Set(surface.veils.map((veil) => veil.color)).size, 1);
+  const worstBg = compositeHex(LIGHT_ART_WORST_BG, paperColor, minAlpha);
+  assert.ok(contrastRatio(surface.ink, worstBg) >= 7, `ink ${contrastRatio(surface.ink, worstBg)}`);
+  assert.ok(
+    contrastRatio(surface.muted, worstBg) >= 4.5,
+    `muted ${contrastRatio(surface.muted, worstBg)}`,
+  );
+  assert.ok(
+    contrastRatio(surface.kicker, worstBg) >= 4.5,
+    `kicker ${contrastRatio(surface.kicker, worstBg)}`,
+  );
+  assert.ok(
+    contrastRatio(surface.accent, worstBg) >= 3,
+    `accent ${contrastRatio(surface.accent, worstBg)}`,
+  );
+  assert.ok(
+    contrastRatio(surface.divider, worstBg) >= 3,
+    `divisor ${contrastRatio(surface.divider, worstBg)}`,
+  );
+  assert.equal(surface.textShadow, null);
+  assert.ok(surface.cardShadow);
+  assert.ok(surface.panelBackground);
+  assert.ok(contrastRatio(surface.ink, surface.panelBackground) >= 7);
+  assert.ok(contrastRatio(surface.muted, surface.panelBackground) >= 4.5);
+  assert.ok(contrastRatio(surface.panelBorder, surface.panelBackground) >= 3);
+  assert.ok(surface.storyVeil && surface.storyVeil.opacity >= 0.7);
+  // O tema de app `ceu-claro` não é alterado pela paleta própria do card.
+  assert.notEqual(cardThemeById('ceu-branco').palette.muted, themeById('ceu-claro').palette.muted);
+});
+
+test('card padrão no tema claro tem superfície, tinta e divisores legíveis', () => {
+  const appearance = resolveCardThemeAppearance(DEFAULT_CARD_THEME_ID, {
+    palette: light,
+    dark: false,
+  });
+  const surface = resolveCardSurface(appearance);
+  assert.equal(surface.mode, 'default-light');
+  assert.deepEqual(surface.veils, []);
+  assert.equal(surface.background, light.surface2);
+  assert.notEqual(surface.background, light.bg);
+  assert.notEqual(surface.borderColor, 'transparent');
+  assert.ok(contrastRatio(surface.ink, surface.background) >= 7);
+  assert.ok(contrastRatio(surface.muted, surface.background) >= 4.5);
+  assert.ok(contrastRatio(surface.kicker, surface.background) >= 4.5);
+  assert.ok(contrastRatio(surface.accent, surface.background) >= 3);
+  assert.ok(contrastRatio(surface.divider, surface.background) >= 3);
+  assert.ok(surface.panelBackground);
+  assert.ok(contrastRatio(surface.panelBorder, surface.panelBackground) >= 3);
+  assert.ok(contrastRatio(surface.ink, surface.panelBackground) >= 7);
+  assert.ok(contrastRatio(surface.muted, surface.panelBackground) >= 4.5);
+  assert.ok(surface.cardShadow);
+  assert.equal(surface.textShadow, null);
+});
+
+test('cards escuros preservam véus, sombra e overlay aprovados', () => {
+  for (const id of ['basquete', 'praia-sunset', 'futebol', 'volei', 'ceu-preto']) {
+    const appearance = resolveCardThemeAppearance(id, { palette: light, dark: false });
+    const surface = resolveCardSurface(appearance);
+    const { palette } = appearance;
+    assert.equal(surface.mode, 'dark-art', id);
+    assert.deepEqual(surface.veils, [
+      { topPct: 0, heightPct: 100, color: palette.bg, opacity: 0.45 },
+      { topPct: 45, heightPct: 55, color: palette.bg, opacity: 0.2 },
+      { topPct: 78, heightPct: 22, color: palette.bg, opacity: 0.16 },
+    ]);
+    assert.equal(surface.ink, palette.onInk);
+    assert.equal(surface.muted, palette.softOnInk);
+    assert.equal(surface.kicker, palette.softOnInk);
+    assert.equal(surface.divider, palette.lineOnInk);
+    assert.equal(surface.accent, palette.lime);
+    assert.deepEqual(surface.textShadow, {
+      color: 'rgba(0, 0, 0, 0.82)',
+      offsetY: 1,
+      radius: 6,
+    });
+    assert.equal(surface.panelBackground, null);
+    assert.equal(surface.panelOverlayColor, palette.bg);
+    assert.equal(surface.panelOverlayOpacity, 0.32);
+    assert.equal(surface.cardShadow, null);
+    assert.equal(surface.emptyBadgeOpacity, 0.18);
+    assert.deepEqual(surface.storyVeil, { color: palette.bg, opacity: 0.42 });
+  }
+  const darkDefault = resolveCardSurface(
+    resolveCardThemeAppearance(null, { palette: dark, dark: true }),
+  );
+  assert.equal(darkDefault.mode, 'default-dark');
+  assert.equal(darkDefault.background, dark.bg);
+  assert.deepEqual(darkDefault.veils, []);
+  assert.equal(darkDefault.ink, dark.ink);
+  assert.equal(darkDefault.muted, dark.muted);
+  assert.equal(darkDefault.divider, dark.lineOnInk);
+  assert.equal(darkDefault.panelOverlayColor, dark.bg);
+  assert.equal(darkDefault.panelOverlayOpacity, 0.32);
+  assert.equal(darkDefault.cardShadow, null);
+  assert.equal(darkDefault.textShadow, null);
+  assert.equal(darkDefault.storyVeil, null);
 });

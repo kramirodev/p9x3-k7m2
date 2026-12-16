@@ -79,6 +79,84 @@ export type CardThemeAppearance = {
   isDefault: boolean;
 };
 
+/** Camada retangular de véu sobre a arte, em porcentagem da altura do card. */
+export type CardArtVeil = {
+  topPct: number;
+  heightPct: number;
+  color: string;
+  opacity: number;
+};
+
+export type CardSurfaceMode = 'dark-art' | 'light-art' | 'default-dark' | 'default-light';
+
+/**
+ * Tokens de pintura do card resolvidos para o `ProfileCard`, o story e o
+ * compartilhável. Os cards escuros preservam exatamente os véus e overlays
+ * aprovados; os claros ganham tratamento próprio de papel, tinta e hierarquia.
+ */
+export type CardThemeSurface = {
+  mode: CardSurfaceMode;
+  background: string;
+  borderColor: string;
+  cardShadow: {
+    color: string;
+    opacity: number;
+    radius: number;
+    offsetY: number;
+    elevation: number;
+  } | null;
+  veils: CardArtVeil[];
+  ink: string;
+  muted: string;
+  /** Rótulo pequeno de destaque acima do nome (ex.: "COROADO III"). */
+  kicker: string;
+  /** Traços de acento (marca curta ao lado de kicker e rodapé). */
+  accent: string;
+  divider: string;
+  panelBorder: string;
+  /** Fundo opaco do bloco do elo nos cards claros; `null` usa o overlay dos escuros. */
+  panelBackground: string | null;
+  panelOverlayColor: string | null;
+  panelOverlayOpacity: number;
+  textShadow: { color: string; offsetY: number; radius: number } | null;
+  emptyBadgeOpacity: number;
+  /** Véu do palco 9:16 do story quando há arte; `null` no card padrão. */
+  storyVeil: { color: string; opacity: number } | null;
+};
+
+/**
+ * Pior caso de cor da arte do `ceu-branco`: a sombra mais escura da lua
+ * vermelha (amostra da arte, ~#190E0A). É contra ela que o véu de papel e a
+ * tinta precisam manter contraste.
+ */
+export const LIGHT_ART_WORST_BG = '#190E0A';
+
+const LIGHT_ART_PAPER = '#F7F2E9';
+const LIGHT_ART_BASE_VEIL = 0.72;
+const LIGHT_ART_WASH_START_PCT = 40;
+const LIGHT_ART_WASH_BANDS = 12;
+const LIGHT_ART_WASH_TOTAL = 0.55;
+
+function lightArtVeils(color: string): CardArtVeil[] {
+  const veils: CardArtVeil[] = [{ topPct: 0, heightPct: 100, color, opacity: LIGHT_ART_BASE_VEIL }];
+  const span = 100 - LIGHT_ART_WASH_START_PCT;
+  const bandHeight = span / LIGHT_ART_WASH_BANDS;
+  for (let index = 1; index <= LIGHT_ART_WASH_BANDS; index += 1) {
+    const t = index / LIGHT_ART_WASH_BANDS;
+    // Cada faixa é um véu próprio sobre a base; a rampa sobe suave e fecha
+    // quase opaca no rodapé (alfa acumulado = 1 - (1 - base) * (1 - faixa)).
+    const opacity = LIGHT_ART_WASH_TOTAL * (1 - (1 - t) ** 1.7);
+    veils.push({
+      topPct: LIGHT_ART_WASH_START_PCT + (index - 1) * bandHeight,
+      // Sobreposição mínima evita fresta de 1px entre faixas no render.
+      heightPct: bandHeight + 0.25,
+      color,
+      opacity: Math.round(opacity * 1000) / 1000,
+    });
+  }
+  return veils;
+}
+
 /**
  * Aparência efetiva do card: o card padrão (id interno legado `noite-quadra`)
  * não tem arte própria e usa a paleta claro/escuro do tema atual do app. Os
@@ -104,6 +182,108 @@ export function resolveCardThemeAppearance(
     dark: card.dark,
     palette: card.palette,
     isDefault: false,
+  };
+}
+
+/**
+ * Tokens de pintura do card a partir da aparência resolvida.
+ *
+ * - `dark-art`: cards escuros aprovados, com os mesmos véus/overlay de antes.
+ * - `light-art`: `ceu-branco` sobre véu de papel forte (0,72) + lavagem suave
+ *   até o rodapé; tinta espresso, sépia e acento vinho legíveis até sobre a
+ *   sombra mais escura da lua, sem glow branco no texto.
+ * - `default-light`: card Padrão sem arte no tema claro do app — superfície
+ *   cinza-claro sobre a página branca, borda/sombra, divisores e bloco do elo
+ *   com contraste real.
+ * - `default-dark`: card Padrão sem arte no tema escuro, preservado.
+ */
+export function resolveCardSurface(appearance: CardThemeAppearance): CardThemeSurface {
+  const { palette, dark, art, isDefault } = appearance;
+  if (isDefault) {
+    if (!dark) {
+      return {
+        mode: 'default-light',
+        background: palette.surface2,
+        borderColor: '#D4D4DA',
+        cardShadow: { color: '#000000', opacity: 0.08, radius: 14, offsetY: 4, elevation: 3 },
+        veils: [],
+        ink: palette.ink,
+        muted: palette.inkSoft,
+        kicker: palette.brand,
+        accent: palette.brand,
+        divider: '#8A8A93',
+        panelBorder: '#8A8A93',
+        panelBackground: palette.surface,
+        panelOverlayColor: null,
+        panelOverlayOpacity: 0,
+        textShadow: null,
+        emptyBadgeOpacity: 0.3,
+        storyVeil: null,
+      };
+    }
+    return {
+      mode: 'default-dark',
+      background: palette.bg,
+      borderColor: 'transparent',
+      cardShadow: null,
+      veils: [],
+      ink: palette.ink,
+      muted: palette.muted,
+      kicker: palette.muted,
+      accent: palette.lime,
+      divider: palette.lineOnInk,
+      panelBorder: palette.lineOnInk,
+      panelBackground: null,
+      panelOverlayColor: palette.bg,
+      panelOverlayOpacity: 0.32,
+      textShadow: null,
+      emptyBadgeOpacity: 0.18,
+      storyVeil: null,
+    };
+  }
+  if (!dark && art) {
+    return {
+      mode: 'light-art',
+      background: palette.bg,
+      borderColor: '#D9CDBC',
+      cardShadow: { color: '#2A170D', opacity: 0.16, radius: 14, offsetY: 4, elevation: 3 },
+      veils: lightArtVeils(LIGHT_ART_PAPER),
+      ink: palette.ink,
+      muted: palette.muted,
+      kicker: palette.limeDeep,
+      accent: palette.lime,
+      divider: palette.line,
+      panelBorder: palette.lineSubtle,
+      panelBackground: palette.surface,
+      panelOverlayColor: null,
+      panelOverlayOpacity: 0,
+      textShadow: null,
+      emptyBadgeOpacity: 0.3,
+      storyVeil: { color: LIGHT_ART_PAPER, opacity: 0.78 },
+    };
+  }
+  return {
+    mode: 'dark-art',
+    background: palette.bg,
+    borderColor: 'transparent',
+    cardShadow: null,
+    veils: [
+      { topPct: 0, heightPct: 100, color: palette.bg, opacity: 0.45 },
+      { topPct: 45, heightPct: 55, color: palette.bg, opacity: 0.2 },
+      { topPct: 78, heightPct: 22, color: palette.bg, opacity: 0.16 },
+    ],
+    ink: palette.onInk,
+    muted: palette.softOnInk,
+    kicker: palette.softOnInk,
+    accent: palette.lime,
+    divider: palette.lineOnInk,
+    panelBorder: palette.lineOnInk,
+    panelBackground: null,
+    panelOverlayColor: palette.bg,
+    panelOverlayOpacity: 0.32,
+    textShadow: { color: 'rgba(0, 0, 0, 0.82)', offsetY: 1, radius: 6 },
+    emptyBadgeOpacity: 0.18,
+    storyVeil: { color: palette.bg, opacity: 0.42 },
   };
 }
 
@@ -334,6 +514,39 @@ const ceuClaro: Palette = {
   progressTrack: '#DCD3C6',
 };
 
+/**
+ * Paleta do card `ceu-branco`: papel quente com tinta espresso, texto
+ * secundário sépia escuro e linhas fortes o bastante para atravessar o véu de
+ * papel sobre a lua vermelha. É separada de `ceuClaro` (tema de app
+ * `ceu-claro`) para não mexer nas demais telas.
+ */
+const ceuBrancoPalette: Palette = {
+  ...ceuClaro,
+  bg: '#F4F0E8',
+  surface: '#FAF6EE',
+  surface2: '#EFE9DD',
+  surface3: '#E7DECF',
+  ink: '#1F1813',
+  inkSoft: '#43382F',
+  muted: '#43382F',
+  subtle: '#5E5248',
+  line: '#665545',
+  lineSubtle: '#7A6855',
+  lineStrong: '#54463A',
+  lime: '#9E211A',
+  limeDeep: '#7E1A14',
+  limeSoft: '#F2DCD7',
+  brand: '#9E211A',
+  brandStrong: '#B3261E',
+  brandInk: '#FFF9F5',
+  focus: '#7E1A14',
+  onInk: '#FFF9F5',
+  softOnInk: '#43382F',
+  lineOnInk: '#665545',
+  heat4: '#9E211A',
+  progressTrack: '#E5DED2',
+};
+
 const basquetePalette: Palette = {
   ...noiteQuadra,
   bg: '#0A0B10',
@@ -457,7 +670,7 @@ export const CARD_THEMES: readonly CardTheme[] = [
     name: 'Céu branco',
     art: 'ceu-branco',
     dark: false,
-    palette: ceuClaro,
+    palette: ceuBrancoPalette,
     level: 7,
     track: 'pass',
     itemCode: 'card_ceu_branco',
@@ -711,4 +924,52 @@ export function contrastRatio(foreground: string, background: string): number {
   const second = relativeLuminance(background);
   const [lighter, darker] = first > second ? [first, second] : [second, first];
   return Math.round(((lighter + 0.05) / (darker + 0.05)) * 100) / 100;
+}
+
+function hexChannels(hex: string): [number, number, number] {
+  const value = hex.replace('#', '');
+  const full =
+    value.length === 3
+      ? value
+          .split('')
+          .map((char) => `${char}${char}`)
+          .join('')
+      : value;
+  if (!/^[0-9a-f]{6}$/i.test(full)) {
+    throw new Error(`Cor inválida: ${hex}`);
+  }
+  return [0, 2, 4].map((offset) => parseInt(full.slice(offset, offset + 2), 16)) as [
+    number,
+    number,
+    number,
+  ];
+}
+
+/**
+ * Compõe uma cor hex sobre outra com alfa (0..1), como o Android/iOS fazem ao
+ * desenhar um véu semitransparente. Usado no teste de contraste sobre a arte.
+ */
+export function compositeHex(base: string, overlay: string, alpha: number): string {
+  const bottom = hexChannels(base);
+  const top = hexChannels(overlay);
+  const ratio = Math.min(1, Math.max(0, alpha));
+  return `#${bottom
+    .map((channel, index) =>
+      Math.round(channel * (1 - ratio) + top[index] * ratio)
+        .toString(16)
+        .padStart(2, '0'),
+    )
+    .join('')
+    .toUpperCase()}`;
+}
+
+/** Alfa efetivo acumulado dos véus do card na altura `yPct` (0..100). */
+export function cardVeilAlphaAt(veils: readonly CardArtVeil[], yPct: number): number {
+  let remaining = 1;
+  for (const veil of veils) {
+    if (yPct >= veil.topPct && yPct < veil.topPct + veil.heightPct) {
+      remaining *= 1 - veil.opacity;
+    }
+  }
+  return Math.round((1 - remaining) * 10000) / 10000;
 }
