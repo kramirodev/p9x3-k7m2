@@ -19,7 +19,10 @@ import {
   refundUnavailableLabel,
   refundWindowCopy,
   seasonPassInstallmentValues,
+  seasonPassPaymentCopy,
   seasonPassPrice,
+  seasonPassPriceCaption,
+  seasonPassTotalCopy,
 } from './catalog.ts';
 
 const catalog = {
@@ -71,6 +74,23 @@ test('preço de tabela vem do produto, por meio e parcelamento', () => {
   assert.equal(seasonPassPrice(seasonPass, 'card', 3), 4699);
   assert.deepEqual(seasonPassInstallmentValues(seasonPass, 'card', 3), [1566, 1566, 1567]);
   assert.deepEqual(seasonPassInstallmentValues(seasonPass, 'pix', 1), [4250]);
+});
+
+test('copy do passe deixa claro que o valor é pela temporada inteira', () => {
+  const clean = (value) => value.replace(/\u00a0/g, ' ');
+  assert.equal(clean(seasonPassPaymentCopy([2450])), 'Você paga R$ 24,50 pela temporada inteira.');
+  assert.equal(
+    clean(seasonPassPaymentCopy([1566, 1566, 1567])),
+    '3x de R$ 15,66 + R$ 15,66 + R$ 15,67 pela temporada inteira.',
+  );
+  assert.equal(clean(seasonPassTotalCopy(2450)), 'Você paga R$ 24,50 pela temporada inteira.');
+  assert.equal(seasonPassPriceCaption('Pix R$ 24,99'), 'Pix R$ 24,99 pela temporada inteira.');
+  assert.equal(
+    seasonPassPriceCaption('Cartão 1x R$ 26,39.'),
+    'Cartão 1x R$ 26,39 pela temporada inteira.',
+  );
+  // O valor vem do servidor; a copy estática não fixa preço.
+  assert.doesNotMatch(seasonPassPriceCaption('Valor'), /\d+,\d{2}|R\$/);
 });
 
 test('rótulos de meio, produto, status e benefícios', () => {

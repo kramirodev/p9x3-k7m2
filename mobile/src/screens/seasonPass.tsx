@@ -15,10 +15,11 @@ import {
 } from '../state/trailSummary';
 import {
   catalogPixParts,
-  installmentValuesLabel,
   paymentMethodLabel,
   seasonPassInstallmentValues,
+  seasonPassPaymentCopy,
   seasonPassPrice,
+  seasonPassTotalCopy,
 } from '../ui/catalog';
 import { cents, dateOnly, number } from '../ui/datetime';
 import { Muted, ScreenHero, SectionTitle } from '../ui/editorial';
@@ -43,12 +44,13 @@ import {
 import { PaymentPix, paymentState, paymentStateLabel } from '../ui/PaymentPix';
 import { PassBenefitList } from '../ui/PassBenefitList';
 import {
+  SEASON_PASS_ONE_PAYMENT_COPY,
+  SEASON_PASS_UNAVAILABLE_COPY,
   seasonPassAvailability,
   seasonPassEntryTone,
   seasonPassPurchaseErrorCopy,
   seasonPassSourceLabel,
   seasonPassStatusLabel,
-  SEASON_PASS_UNAVAILABLE_COPY,
 } from '../ui/seasonPass';
 import { Text } from '../ui/text';
 
@@ -88,7 +90,6 @@ function OfferCard({
   onChoose: (method: 'pix' | 'card', installments?: number) => void;
 }) {
   const safeInstallments = method === 'card' ? installments : 1;
-  const total = seasonPassPrice(offer, method, safeInstallments);
   const parts = seasonPassInstallmentValues(offer, method, safeInstallments);
   const pieces =
     offer.months > 0
@@ -127,9 +128,7 @@ function OfferCard({
         ) : null}
       </ChipRow>
       <Txt variant="tiny" style={{ marginTop: 6 }}>
-        {method === 'card' && safeInstallments > 1
-          ? installmentValuesLabel(parts)
-          : `Você paga ${cents(total)}.`}
+        {seasonPassPaymentCopy(parts)}
       </Txt>
     </Card>
   );
@@ -176,7 +175,8 @@ function OrderCard({
           expiresAt={order.payment.pix?.expires_at ?? null}
         />
         <Notice tone="blue" icon="lock">
-          A tela atualiza sozinha. Se você pagar em outro aparelho, toque em Atualizar status.
+          {SEASON_PASS_ONE_PAYMENT_COPY} A tela atualiza sozinha. Se você pagar em outro aparelho,
+          toque em Atualizar status.
         </Notice>
       </>
     );
@@ -192,6 +192,10 @@ function OrderCard({
         <Txt variant="tiny" style={{ marginTop: 6 }}>
           Você finaliza no ambiente seguro do parceiro. O JOGA não pede nem guarda os dados do seu
           cartão.
+        </Txt>
+        <Txt variant="tiny" style={{ marginTop: 4 }}>
+          {paymentMethodLabel(order.method, order.installments)} ·{' '}
+          {seasonPassTotalCopy(order.payment.amount_cents)}
         </Txt>
         {cardUrl ? (
           <Btn tone="primary" icon="wallet" onPress={() => void openCheckout(cardUrl)}>
@@ -212,7 +216,8 @@ function OrderCard({
   if (state === 'paid') {
     return (
       <Notice tone="green" icon="check">
-        Pagamento confirmado. Estamos liberando o Passe de Elite na sua conta.
+        Pagamento confirmado. Estamos liberando o Passe de Elite, válido pela temporada inteira, na
+        sua conta.
       </Notice>
     );
   }
@@ -678,7 +683,7 @@ export function SeasonPassScreen() {
                   )}`}
             </Btn>
             <Notice tone="blue" icon="lock">
-              O pagamento é processado pelo parceiro do JOGA. O passe vale pela temporada inteira.
+              {SEASON_PASS_ONE_PAYMENT_COPY} O pagamento é processado pelo parceiro do JOGA.
             </Notice>
           </>
         ) : (

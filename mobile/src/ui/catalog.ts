@@ -83,6 +83,34 @@ export function installmentValuesLabel(values: number[]): string {
   return `${values.length}x de ${values.map((value) => cents(value)).join(' + ')}`;
 }
 
+/** O Passe de Elite é uma compra só, válida pela temporada inteira. */
+export const SEASON_PASS_WHOLE_SEASON_COPY = 'pela temporada inteira';
+
+/** "Pix R$ 24,99 pela temporada inteira." — o valor vem sempre do servidor. */
+export function seasonPassPriceCaption(priceLabel: string): string {
+  const base = priceLabel.trim().replace(/[.\s]+$/, '');
+  if (!base) {
+    return `Valor ${SEASON_PASS_WHOLE_SEASON_COPY}.`;
+  }
+  return `${base} ${SEASON_PASS_WHOLE_SEASON_COPY}.`;
+}
+
+/** "Você paga R$ 24,99 pela temporada inteira." — total vindo do servidor. */
+export function seasonPassTotalCopy(totalCents: number): string {
+  return seasonPassPriceCaption(`Você paga ${cents(totalCents)}`);
+}
+
+/**
+ * Resumo do pagamento do Passe: no Pix e no cartão 1x mostra o total;
+ * no parcelado mostra as parcelas exatas do servidor. Sempre pela temporada inteira.
+ */
+export function seasonPassPaymentCopy(values: number[]): string {
+  if (values.length <= 1) {
+    return seasonPassTotalCopy(values[0] ?? 0);
+  }
+  return seasonPassPriceCaption(installmentValuesLabel(values));
+}
+
 export function catalogProductTitle(kind: CatalogProductKind): string {
   return kind === 'season_pass' ? 'Passe de Elite' : 'Assinatura';
 }
