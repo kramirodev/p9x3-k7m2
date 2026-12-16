@@ -29,6 +29,14 @@ export type NavValue = {
 
 export const NavContext = createContext<NavValue | null>(null);
 
+/**
+ * Foco da camada de tela dentro da pilha. A tela do topo é ativa; as de baixo
+ * continuam montadas, mas cobertas. `ScreenTransitioningContext` avisa quando
+ * uma transição de navegação está em curso para a rolagem não pular à mostra.
+ */
+export const ScreenActiveContext = createContext(true);
+export const ScreenTransitioningContext = createContext(false);
+
 export function useNav(): NavValue {
   const value = useContext(NavContext);
   if (!value) {

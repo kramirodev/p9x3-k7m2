@@ -36,12 +36,21 @@ import {
 import { Text } from './src/ui/text';
 import {
   NavContext,
+  ScreenActiveContext,
+  ScreenTransitioningContext,
   ThemeContext,
   useTheme,
   type NavValue,
   type Params,
   type TabKey,
 } from './src/state/context';
+import {
+  layerMotion,
+  layerRole,
+  transitionPlan,
+  type ScreenMotion,
+  type ScreenPhase,
+} from './src/ui/navigationMotion';
 import { entranceScreens } from './src/screens/entrance';
 import { emailScreens } from './src/screens/email';
 import { coreScreens } from './src/screens/core';
@@ -512,8 +521,6 @@ function useAppTheme() {
 }
 
 type TabStacks = Record<TabKey, StackEntry[]>;
-type ScreenPhase = 'idle' | 'enter' | 'exit';
-type ScreenMotion = 'push' | 'pop' | 'tab';
 
 function createStacks(signedIn: boolean): TabStacks {
   return {
@@ -1008,6 +1015,16 @@ function Shell() {
     (nextPhase: ScreenPhase, nextMotion: ScreenMotion, onComplete?: () => void) => {
       transitionId.current += 1;
       const id = transitionId.current;
+      const plan = transitionPlan(nextMotion, nextPhase, reducedMotion);
+      anim.stopAnimation();
+      if (!plan.animated) {
+        // Movimento reduzido: troca direta, sem fase intermediária nem atraso.
+        phaseRef.current = 'idle';
+        setPhase('idle');
+        anim.setValue(1);
+        onComplete?.();
+        return;
+      }
       phaseRef.current = nextPhase;
       setPhase(nextPhase);
       setMotion(nextMotion);
@@ -1018,14 +1035,8 @@ function Shell() {
         }
         const run = Animated.timing(anim, {
           toValue: 1,
-          duration: reducedMotion
-            ? motionDuration(duration.exit, true)
-            : nextMotion === 'tab'
-              ? duration.fast
-              : nextMotion === 'pop'
-                ? duration.exit
-                : duration.medium,
-          easing: nextMotion === 'pop' ? easing.exit : easing.enter,
+          duration: duration[plan.durationToken],
+          easing: easing[plan.easingToken],
           useNativeDriver: true,
         });
         run.start(({ finished }) => {
@@ -1525,38 +1536,7 @@ function Shell() {
     nav.toast(messages[active.id] ?? 'Ação ainda não disponível no app.');
   };
 
-  const screenTransform =
-    reducedMotion || phase === 'idle' || motion === 'tab'
-      ? undefined
-      : phase === 'exit'
-        ? [
-            {
-              translateX: anim.interpolate({
-                inputRange: [0, 1],
-                outputRange: [0, screenWidth],
-              }),
-            },
-          ]
-        : [
-            {
-              translateX: anim.interpolate({
-                inputRange: [0, 1],
-                outputRange: [screenWidth, 0],
-              }),
-            },
-          ];
-
-  const screenOpacity =
-    phase === 'idle'
-      ? undefined
-      : phase === 'exit'
-        ? anim.interpolate({ inputRange: [0, 1], outputRange: [1, 0] })
-        : motion === 'tab'
-          ? anim.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] })
-          : anim.interpolate({ inputRange: [0, 1], outputRange: [0.72, 1] });
-
-  const topStyle =
-    phase === 'idle' ? undefined : { opacity: screenOpacity, transform: screenTransform };
+  const screenTransitioning = phase !== 'idle';
   const overlaysAllowed = !app.suspended && !app.updateRequired && tutorialIndex === null;
   const activeRatingCeremony = overlaysAllowed ? app.ratingCeremony : null;
   const activeRankingScene = overlaysAllowed ? app.rankingScene : null;
@@ -1594,17 +1574,43 @@ function Shell() {
               ) : (
                 stack.map((entry, index) => {
                   const isTop = index === stack.length - 1;
+                  const role = layerRole(index, stack.length, phase, motion, reducedMotion);
+                  const spec = layerMotion(role);
+                  const layerStyle =
+                    !spec.opacity && !spec.translateX
+                      ? null
+                      : {
+                          opacity: spec.opacity
+                            ? anim.interpolate({
+                                inputRange: [0, 1],
+                                outputRange: [spec.opacity[0], spec.opacity[1]],
+                              })
+                            : undefined,
+                          transform: spec.translateX
+                            ? [
+                                {
+                                  translateX: anim.interpolate({
+                                    inputRange: [0, 1],
+                                    outputRange: [
+                                      spec.translateX[0] * screenWidth,
+                                      spec.translateX[1] * screenWidth,
+                                    ],
+                                  }),
+                                },
+                              ]
+                            : undefined,
+                        };
                   return (
                     <Animated.View
                       key={entry.uid}
                       pointerEvents={isTop && phase !== 'exit' ? 'auto' : 'none'}
-                      style={[
-                        StyleSheet.absoluteFill,
-                        { zIndex: index + 1 },
-                        isTop ? topStyle : null,
-                      ]}
+                      style={[StyleSheet.absoluteFill, { zIndex: index + 1 }, layerStyle]}
                     >
-                      <ScreenLayer entry={entry} />
+                      <ScreenActiveContext.Provider value={isTop}>
+                        <ScreenTransitioningContext.Provider value={screenTransitioning}>
+                          <ScreenLayer entry={entry} />
+                        </ScreenTransitioningContext.Provider>
+                      </ScreenActiveContext.Provider>
                     </Animated.View>
                   );
                 })
@@ -1654,7 +1660,7 @@ function Shell() {
               routeActive={
                 current.id === (TUTORIAL_STEPS[tutorialIndex] ?? TUTORIAL_STEPS[0]).route
               }
-              transitioning={phase !== 'idle'}
+              transitioning={screenTransitioning}
               onNext={nextTutorialStep}
               onFinish={finishTutorial}
               onSkip={finishTutorial}

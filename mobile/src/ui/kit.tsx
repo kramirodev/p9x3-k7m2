@@ -39,7 +39,12 @@ import Svg, {
 } from 'react-native-svg';
 
 import type { VisualIdentity } from '../api/types';
-import { useNav, useTheme } from '../state/context';
+import {
+  ScreenActiveContext,
+  ScreenTransitioningContext,
+  useNav,
+  useTheme,
+} from '../state/context';
 import { Appear } from './Appear';
 import { BottomSheetFrame as SheetFrame, useSheetClose } from './BottomSheetFrame';
 import { PlayerAvatar } from './PlayerAvatar';
@@ -57,6 +62,7 @@ import {
   useReducedMotion,
   useSelectionScale,
 } from './motion';
+import { shouldResetPageScroll } from './navigationMotion';
 import { trackSkeletonRows } from './skeletonModel';
 import { Text } from './text';
 import {
@@ -2468,8 +2474,6 @@ export function TeamCard({
   );
 }
 
-const pageScrollOffsets = new Map<string, number>();
-
 export function Page({
   title,
   sub,
@@ -2520,21 +2524,20 @@ export function Page({
   // o último texto não ficar esmaecido/cortado sob o gradiente.
   const footerContentInset = footerHeight + 28 + 16;
   const nav = useNav();
+  const active = useContext(ScreenActiveContext);
+  const transitioning = useContext(ScreenTransitioningContext);
   const scrollRef = useRef<ScrollViewInstance>(null);
-  const scrollKey = `${nav.id}:${JSON.stringify(nav.params ?? {})}`;
-  const savedOffset = useRef(pageScrollOffsets.get(scrollKey) ?? 0);
-  const restored = useRef(false);
-  const restoreOffset = () => {
-    if (restored.current) {
+  const scrollOffset = useRef(0);
+  // Toda rota entra no topo (sem restaurar posição antiga). Quando uma tela é
+  // coberta por um push, ela só é zerada depois que a transição termina — aí
+  // já está escondida — para voltar no topo sem pulo quando o pop a revelar.
+  useEffect(() => {
+    if (!shouldResetPageScroll(active, transitioning, scrollOffset.current)) {
       return;
     }
-    restored.current = true;
-    if (savedOffset.current > 0) {
-      requestAnimationFrame(() => {
-        scrollRef.current?.scrollTo({ y: savedOffset.current, animated: false });
-      });
-    }
-  };
+    scrollOffset.current = 0;
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [active, transitioning]);
 
   const backButton =
     back && (nav.canGoBack || !!onBack) ? (
@@ -2719,11 +2722,9 @@ export function Page({
         keyboardDismissMode="on-drag"
         refreshControl={refreshControl}
         onScroll={(event) => {
-          pageScrollOffsets.set(scrollKey, event.nativeEvent.contentOffset.y);
+          scrollOffset.current = event.nativeEvent.contentOffset.y;
         }}
         scrollEventThrottle={32}
-        onLayout={restoreOffset}
-        onContentSizeChange={restoreOffset}
         contentContainerStyle={{
           paddingHorizontal: flush ? 0 : space.screenX,
           paddingBottom: footerNode ? footerContentInset : 26 + contentBottomInset,

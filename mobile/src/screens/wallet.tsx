@@ -58,6 +58,7 @@ import { catalogStatusLabel, paymentMethodLabel } from '../ui/catalog';
 import { ScreenHero, SectionTitle } from '../ui/editorial';
 import { Icon } from '../ui/icons';
 import { TicketBalance } from '../ui/TicketBalance';
+import { inkTextColor } from '../ui/theme';
 import { TutorialAnchor } from '../ui/tutorialAnchors';
 import {
   BAND_LABELS,
@@ -417,7 +418,7 @@ function ElitePassCard({ catalog }: { catalog: BillingCatalog | null }) {
 }
 
 function Wallet() {
-  const { palette } = useTheme();
+  const { palette, dark } = useTheme();
   const nav = useNav();
   const gate = useBetaMoneyGate();
   const {
@@ -655,7 +656,14 @@ function Wallet() {
               opacity: pressed ? 0.85 : 1,
             })}
           >
-            <Text style={{ fontSize: 12, lineHeight: 15, fontWeight: '800', color: palette.onInk }}>
+            <Text
+              style={{
+                fontSize: 12,
+                lineHeight: 15,
+                fontWeight: '800',
+                color: inkTextColor(palette, dark),
+              }}
+            >
               {pass ? 'Gerenciar' : BETA_SUBSCRIPTION_CTA}
             </Text>
           </Pressable>

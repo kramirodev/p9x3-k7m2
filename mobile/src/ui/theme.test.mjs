@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { dark, light } from './theme.ts';
+import { dark, inkTextColor, light } from './theme.ts';
 
 const TOLERANCE = 0.05;
 
@@ -180,6 +180,15 @@ test('divisores são discretos e ainda visíveis', () => {
   assert.ok(divider < 2, `divisor ${divider} deve ficar abaixo do texto`);
   const lightDivider = contrast(light.line, light.surface);
   assert.ok(lightDivider > 1.05, `divisor claro ${lightDivider} precisa existir`);
+});
+
+test('texto sobre preenchimento ink (pill "Entender") tem contraste >= 4,5 nos dois temas', () => {
+  const darkText = inkTextColor(dark, true);
+  const lightText = inkTextColor(light, false);
+  assert.equal(darkText, dark.bg);
+  assert.equal(lightText, light.onInk);
+  atLeast(darkText, dark.ink, 4.5, 'pill Entender no escuro');
+  atLeast(lightText, light.ink, 4.5, 'pill Entender no claro');
 });
 
 test('semânticos existem e não viram vermelho de marca', () => {
