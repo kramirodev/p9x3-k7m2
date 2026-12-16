@@ -5,8 +5,6 @@ import { api, ApiError } from '../api/client';
 import type { EmailCredential, Tokens } from '../api/types';
 import { authConfig } from '../auth/config';
 import { getInstallationId } from '../installation';
-import { PRIVACY_NOTICE_SHORT } from '../legal/documents';
-import { LEGAL_CONSENT_COPY, LEGAL_DOC_ORDER, LEGAL_LINK_LABELS } from '../legal/presentation';
 import { createPasskey, passkeyAvailable } from '../passkey';
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
@@ -15,7 +13,6 @@ import {
   Btn,
   Card,
   CardList,
-  Check,
   EmptyState,
   Field,
   Input,
@@ -28,6 +25,7 @@ import {
   TextBtn,
   Txt,
 } from '../ui/kit';
+import { ConsentOptions } from '../ui/consent';
 import { AuthHead } from '../ui/editorial';
 import {
   isCompleteReferralCode,
@@ -226,7 +224,7 @@ function PasswordInput({
         placeholder={placeholder}
         accessibilityLabel={label}
       />
-      <TextBtn muted onPress={() => setVisible((current) => !current)}>
+      <TextBtn dense muted onPress={() => setVisible((current) => !current)}>
         {visible ? 'Ocultar senha' : 'Mostrar senha'}
       </TextBtn>
     </Field>
@@ -335,23 +333,15 @@ function EmailEntry() {
           placeholder="voce@exemplo.com"
         />
       </Field>
-      <Notice tone="blue" icon="shield">
-        {PRIVACY_NOTICE_SHORT}
-      </Notice>
-      <Check checked={acceptedTerms} onChange={setAcceptedTerms}>
-        {LEGAL_CONSENT_COPY.terms}
-      </Check>
-      <Check checked={acknowledgedPrivacy} onChange={setAcknowledgedPrivacy}>
-        {LEGAL_CONSENT_COPY.privacy}
-      </Check>
-      <Check checked={adult} onChange={setAdult}>
-        {LEGAL_CONSENT_COPY.age}
-      </Check>
-      {LEGAL_DOC_ORDER.map((doc) => (
-        <TextBtn key={doc} muted onPress={() => nav.go('terms', { doc })}>
-          {LEGAL_LINK_LABELS[doc]}
-        </TextBtn>
-      ))}
+      <ConsentOptions
+        acceptedTerms={acceptedTerms}
+        onAcceptedTermsChange={setAcceptedTerms}
+        acknowledgedPrivacy={acknowledgedPrivacy}
+        onAcknowledgedPrivacyChange={setAcknowledgedPrivacy}
+        adult={adult}
+        onAdultChange={setAdult}
+        onOpenDocument={(doc) => nav.go('terms', { doc })}
+      />
       {feedback ? (
         <Notice tone="red" icon="alert">
           {feedback.message}
@@ -371,26 +361,30 @@ function EmailEntry() {
       <Notice tone="blue" icon="info">
         O código pode levar alguns minutos. Não feche esta tela.
       </Notice>
-      <TextBtn
-        muted
-        onPress={() => {
-          setAuth({ purpose: 'login' });
-          nav.replace('login-email');
-        }}
-      >
-        Já tenho conta
-      </TextBtn>
-      {authConfig.phoneEnabled ? (
+      <View>
         <TextBtn
+          dense
           muted
           onPress={() => {
-            setAuth({ purpose: 'registration' });
-            nav.go('signup-phone');
+            setAuth({ purpose: 'login' });
+            nav.replace('login-email');
           }}
         >
-          Usar telefone
+          Já tenho conta
         </TextBtn>
-      ) : null}
+        {authConfig.phoneEnabled ? (
+          <TextBtn
+            dense
+            muted
+            onPress={() => {
+              setAuth({ purpose: 'registration' });
+              nav.go('signup-phone');
+            }}
+          >
+            Usar telefone
+          </TextBtn>
+        ) : null}
+      </View>
     </Page>
   );
 }
@@ -542,6 +536,7 @@ function EmailCode() {
         </Notice>
       ) : null}
       <TextBtn
+        dense
         muted
         onPress={() =>
           nav.replace(purpose === 'password_reset' ? 'forgot-password' : 'signup-email')
@@ -728,7 +723,7 @@ function SignupPassword() {
           </Txt>
         </Field>
       ) : (
-        <TextBtn muted onPress={() => setShowReferral(true)}>
+        <TextBtn dense muted onPress={() => setShowReferral(true)}>
           Tenho um código de convite
         </TextBtn>
       )}
@@ -743,6 +738,7 @@ function SignupPassword() {
       ) : null}
       {feedback?.referral ? (
         <TextBtn
+          dense
           muted
           onPress={() => {
             setReferralCode('');
@@ -762,6 +758,7 @@ function SignupPassword() {
         </Btn>
       ) : (
         <TextBtn
+          dense
           muted
           onPress={() => nav.replace('email-code', { email, purpose: 'registration', challengeId })}
         >
