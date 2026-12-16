@@ -51,38 +51,38 @@ def test_assinatura_bate_com_a_tabela_pix_e_cartao_1x() -> None:
         assert card.installments == 1
 
 
-def test_passe_bate_com_a_tabela_4250_4497_4699() -> None:
+def test_passe_bate_com_a_tabela_2499_2645_2763() -> None:
     pix = quote_season_pass(
         product_code="passe",
-        pix_total_cents=4_250,
+        pix_total_cents=2_499,
         payment_method="pix",
         installments=1,
         catalog_version=2,
     )
     card_1x = quote_season_pass(
         product_code="passe",
-        pix_total_cents=4_250,
+        pix_total_cents=2_499,
         payment_method="card",
         installments=1,
         catalog_version=2,
     )
     card_3x = quote_season_pass(
         product_code="passe",
-        pix_total_cents=4_250,
+        pix_total_cents=2_499,
         payment_method="card",
         installments=3,
         catalog_version=2,
     )
-    assert pix.amount_cents == 4_250
-    assert card_1x.amount_cents == SEASON_PASS_CARD_1X_CENTS == 4_497
-    assert card_3x.amount_cents == SEASON_PASS_CARD_3X_CENTS == 4_699
-    assert split_installments(card_3x.amount_cents, 3) == [1_566, 1_566, 1_567]
+    assert pix.amount_cents == 2_499
+    assert card_1x.amount_cents == SEASON_PASS_CARD_1X_CENTS == 2_645
+    assert card_3x.amount_cents == SEASON_PASS_CARD_3X_CENTS == 2_763
+    assert split_installments(card_3x.amount_cents, 3) == [921, 921, 921]
 
 
 def test_gross_up_arredonda_para_cima_e_nao_usa_ponto_flutuante() -> None:
-    assert gross_up_cents(4_250, "card", 1) == 4_497
-    assert gross_up_cents(4_250, "card", 3) == 4_699
-    assert gross_up_cents(4_250, "pix", 1) == 4_250
+    assert gross_up_cents(2_499, "card", 1) == 2_645
+    assert gross_up_cents(2_499, "card", 3) == 2_763
+    assert gross_up_cents(2_499, "pix", 1) == 2_499
     assert gross_up_cents(1, "card", 1) == 2
     with pytest.raises(ValueError):
         gross_up_cents(0, "card", 1)
@@ -123,8 +123,9 @@ def test_nenhum_produto_aceita_6x() -> None:
 
 
 def test_split_da_ultima_parcela_e_do_passe() -> None:
-    assert split_installments(4_699, 1) == [4_699]
-    assert split_installments(4_699, 3) == [1_566, 1_566, 1_567]
+    assert split_installments(2_763, 1) == [2_763]
+    assert split_installments(2_763, 3) == [921, 921, 921]
+    assert split_installments(2_764, 3) == [921, 921, 922]
     assert sum(split_installments(10_001, 3)) == 10_001
     with pytest.raises(CatalogV2InvalidPayment):
         split_installments(100, 6)

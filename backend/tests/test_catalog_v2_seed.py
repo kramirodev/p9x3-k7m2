@@ -51,6 +51,7 @@ def test_seed_cria_tres_mensais_e_um_passe(db_session: Session) -> None:
     assert {item.months for item in subscriptions} == {1}
     assert len(passes) == 1
     assert passes[0].code == "passe_temporada"
+    assert passes[0].label == "Passe de Elite · temporada inteira"
     assert passes[0].months == 3
     assert passes[0].tickets_included == 0
     assert all(item.catalog_version == 2 for item in products)
@@ -79,9 +80,9 @@ def test_seed_precos_da_tabela_e_sem_6x(db_session: Session) -> None:
 
     product = get_active_product(db_session, "passe_temporada")
     assert product is not None
-    assert rows[(product.id, "pix", 1)] == 4_250
-    assert rows[(product.id, "card", 1)] == 4_497
-    assert rows[(product.id, "card", 3)] == 4_699
+    assert rows[(product.id, "pix", 1)] == 2_499
+    assert rows[(product.id, "card", 1)] == 2_645
+    assert rows[(product.id, "card", 3)] == 2_763
 
 
 def test_seed_entitlements_separam_assinatura_e_passe(db_session: Session) -> None:
@@ -167,7 +168,7 @@ def test_preco_resolvido_no_servidor_bate_com_a_tabela(db_session: Session) -> N
         payment_method="card",
         installments=3,
     )
-    assert pass_3x.amount_cents == 4_699
+    assert pass_3x.amount_cents == 2_763
     assert pass_3x.rate_bps == 905
     assert price_snapshot(pass_3x)["installments"] == 3
 
@@ -220,7 +221,7 @@ def test_preco_recusa_6x_no_banco(db_session: Session) -> None:
                     product_id=product.id,
                     payment_method="card",
                     installments=6,
-                    amount_cents=4_699,
+                    amount_cents=2_763,
                     catalog_version=2,
                 )
             )
@@ -238,7 +239,7 @@ def test_preco_pix_recusa_parcelamento(db_session: Session) -> None:
                     product_id=product.id,
                     payment_method="pix",
                     installments=3,
-                    amount_cents=4_250,
+                    amount_cents=2_499,
                     catalog_version=3,
                 )
             )
@@ -327,7 +328,7 @@ def test_um_passe_ativo_por_jogador(db_session: Session) -> None:
     common = {
         "user_id": user_id,
         "product_id": product.id,
-        "amount_cents": 4_250,
+        "amount_cents": 2_499,
         "payment_method": "pix",
         "installments": 1,
         "catalog_version": 2,

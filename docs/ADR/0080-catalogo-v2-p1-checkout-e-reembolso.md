@@ -117,7 +117,7 @@ Códigos de erro relevantes: `404 not_found`; `409 already_active`,
 | Assinatura 20 | 6.800 | 7.200 | — |
 | Assinatura 40 | 12.800 | 13.560 | — |
 | Assinatura 70 | 21.700 | 23.030 | — |
-| Passe de temporada | 4.250 | 4.497 | 4.699 (3× 1.566 + 1.567) |
+| Passe de Elite (temporada inteira) | 2.499 | 2.645 | 2.763 (3× 921) |
 
 7. `POST` de compra aceita `Idempotency-Key` opcional (até 120 caracteres). A
    chave é escopada por usuário e pelo hash do payload; a repetição devolve a
@@ -178,7 +178,7 @@ Códigos de erro relevantes: `404 not_found`; `409 already_active`,
 2. **Assinatura:** `não_usados × P_pago × (1 − s)`, com `P_pago` o valor
    unitário congelado no snapshot e `s` o custo do meio (`0,99%` Pix, `4,99%`
    cartão). A provisão de 0,5% **não** entra no cálculo.
-3. **Passe:** `(meses_não_usados ÷ 3) × R$ 42,50 − tickets_resgatados × R$ 2,50
+3. **Passe:** `(meses_não_usados ÷ 3) × R$ 24,99 − tickets_resgatados × R$ 2,50
    − taxa_do_meio`, com piso em zero e `s` de 9,05% quando pago em 3x.
 4. **Valores congelados.** A linha em `catalog_v2_refunds` guarda bruto, taxa,
    dedução, líquido, motivo, hash do IP de consentimento e status. A `unique`

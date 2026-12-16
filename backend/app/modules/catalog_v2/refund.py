@@ -4,7 +4,7 @@ A regra é decisão do dono, com risco CDC registrado. O cálculo é reversível
 configuração e não expõe endpoint nesta fase. Nenhum resultado é negativo.
 
 - Assinatura: ``não_usados × P_pago × (1 - s)``.
-- Passe: ``(meses_não_usados / 3) × R$ 42,50 - tickets_resgatados × R$ 2,50 -
+- Passe: ``(meses_não_usados / 3) × R$ 24,99 - tickets_resgatados × R$ 2,50 -
   taxa do meio``, limitado a zero.
 - A provisão de 0,5% de chargeback não entra no ``s``; fica retida.
 

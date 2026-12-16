@@ -26,6 +26,14 @@
 > `0070` fica com o pedido de entrada em clã e todas as referências desta ADR à
 > assinatura apontam para 0094.
 
+> **Revisão de preço (Q-111, 2026-12-16).** Por decisão do dono, o Passe de
+> Elite passa a custar **R$ 24,99 no Pix pela temporada inteira** (pagamento
+> único), com **R$ 26,45 no cartão 1x** e **R$ 27,63 no cartão 3x** (3× de
+> R$ 9,21), mantendo o mesmo gross-up da §2. O rótulo do produto passa a
+> explicitar “temporada inteira”. A análise financeira original desta ADR foi
+> feita com R$ 42,50 e fica mantida como registro histórico; as referências
+> operacionais de preço e reembolso abaixo já refletem o valor vigente.
+
 ## Contexto
 
 A ADR 0094 substituiu os pacotes avulsos da ADR 0042 e o passe da ADR 0043 por um
@@ -102,10 +110,9 @@ jurídico aceito de forma consciente — sem parecer que aprove a regra.
    com `s_1x = 4,99%` (MDR) e `s_3x = 9,05%` (MDR + parcelamento, tabela pública
    do MP). Acréscimo efetivo sobre o Pix: **5,81% no 1x** e **10,56% no 3x**.
    - assinatura 1x: R$ 3,60 / 3,39 / 3,29 por ticket;
-   - passe 1x: **R$ 44,97**; passe 3x: **R$ 46,99** (3× de R$ 15,66, com o
-     centavo restante na última parcela).
+   - passe 1x: **R$ 26,45**; passe 3x: **R$ 27,63** (3× de R$ 9,21, sem resto).
 4. A apresentação correta é **“Pix R$ X; cartão 1x R$ Y”** para a assinatura e
-   **“Pix R$ 42,50; cartão 1x R$ 44,97; cartão 3x R$ 46,99”** para o passe — dois
+   **“Pix R$ 24,99; cartão 1x R$ 26,45; cartão 3x R$ 27,63”** para o passe — dois
    ou três preços de tabela, nunca uma taxa lançada depois.
 5. **Registro de conflito (6x × 1x × 3x).** O dono pediu 6x; o parecer mostrou
    que o 6x sem juros exige preço dedicado e piora o preço percebido. A decisão
@@ -139,20 +146,22 @@ jurídico aceito de forma consciente — sem parecer que aprove a regra.
 
 1. O passe é **benefício de temporada**, não assinatura de tickets, e é
    **cobrança única** por temporada de 3 meses.
-2. Preço: **R$ 42,50/temporada** no Pix, **R$ 44,97** no cartão 1x e
-   **R$ 46,99** no cartão 3x (até 3x, §2), equivalente a ~R$ 14,17/mês no Pix. O
-   parcelamento é do passe, não da assinatura.
+2. Preço: **R$ 24,99 pela temporada inteira** (pagamento único) no Pix,
+   **R$ 26,45** no cartão 1x e **R$ 27,63** no cartão 3x (até 3x, §2),
+   equivalente a ~R$ 8,33/mês no Pix. O parcelamento é do passe, não da
+   assinatura.
 3. O passe **não tem tickets pagos**. Ele libera trilha, cosméticos,
    estatísticas avançadas, lobby privado, busca por CEP e os tickets grátis da
    trilha (ADR 0043 §5, §7 e §10 permanecem).
 4. **Tickets:** free 6 por temporada; passe **+6**, total **12 por temporada**.
    Os grátis **expiram no fim da temporada** e não acumulam.
-5. **Margem:** com 12 tickets e imposto de 15,5%, a margem fica em
-   **12,3%–12,9%** (Pix/cartão); no cenário incremental de 6 tickets,
-   45,7%–57,7%. A R$ 37,50 (equivalente ao antigo R$ 12,50/mês) a margem cai para
-   3,4%–3,5% no cenário conservador; por isso o preço é R$ 42,50. O **3x**, por
+5. **Margem (análise original com R$ 42,50; preço vigente desde Q-111 é R$ 24,99):**
+   com 12 tickets e imposto de 15,5%, a margem ficava em **12,3%–12,9%**
+   (Pix/cartão); no cenário incremental de 6 tickets, 45,7%–57,7%. A R$ 37,50
+   (equivalente ao antigo R$ 12,50/mês) a margem caía para 3,4%–3,5% no cenário
+   conservador; na análise original, por isso o preço era R$ 42,50. O **3x**, por
    ser gross-up, mantém a margem do 1x (a taxa de parcelamento é pass-through).
-6. **Ressalva de faixa.** A R$ 42,50, o piso de 10% só se sustenta se os tickets
+6. **Ressalva de faixa (análise original com R$ 42,50).** A R$ 42,50, o piso de 10% só se sustenta se os tickets
    grátis forem usados na faixa de referência (R$ 2,50/ticket) ou se houver
    restrição de faixa. No premium (R$ 2,68/ticket), a margem cai para **7,5%**
    (cartão, 15,5%) / 7,8% (Pix, 15,5%). Duas saídas: **restringir os tickets
@@ -188,9 +197,9 @@ jurídico aceito de forma consciente — sem parecer que aprove a regra.
 2. **Sem uso e dentro de 7 dias:** reembolso do valor líquido da taxa; se o PSP
    devolver a taxa, reembolso cheio.
 3. **Passe:**
-   `reembolso = (meses_não_usados ÷ 3) × 42,50 − (tickets_grátis_resgatados × 2,50) − taxa_do_meio`.
+   `reembolso = (meses_não_usados ÷ 3) × 24,99 − (tickets_grátis_resgatados × 2,50) − taxa_do_meio`.
    Resultado negativo significa **sem reembolso**. Exemplo: 1 mês usado e 6
-   tickets resgatados → R$ 13,33 menos a taxa; 12 tickets resgatados →
+   tickets resgatados → R$ 1,66 menos a taxa; 12 tickets resgatados →
    reembolso zero.
 4. **Decisão do dono: a regra proporcional entra no app.** Mesmo com o conflito
    com o **CDC art. 49** e a **ADR 0094 §8.1**, o dono decidiu que o app e o
@@ -212,9 +221,9 @@ jurídico aceito de forma consciente — sem parecer que aprove a regra.
 2. **Chargeback/MED é risco da JOGA.** A JOGA absorve, cria receivable contra o
    jogador, suspende a franquia restante e bloqueia novas compras — **não faz
    clawback da quadra** e não bloqueia saldo já existente.
-3. Provisão de **0,5%–1,0%** da receita de cartão. O passe de R$ 42,50 é ticket
-   baixo: um chargeback custa quase uma temporada; a cobrança combinada no
-   primeiro mês dilui o risco.
+3. Provisão de **0,5%–1,0%** da receita de cartão. O passe é ticket baixo
+   (R$ 42,50 na decisão original; R$ 24,99 desde Q-111): um chargeback custa
+   quase uma temporada; a cobrança combinada no primeiro mês dilui o risco.
 4. Não há promessa de split ou repasse automático no piloto.
 
 ### 8. Fiscal e reconhecimento de receita
@@ -351,8 +360,8 @@ jurídico aceito de forma consciente — sem parecer que aprove a regra.
 
 - Trocar “trimestre” por “mês” na tela de assinatura.
 - Exibir 20/40/70 com **Pix e cartão 1x**; a assinatura **não** mostra 3x/6x.
-- No **passe**, exibir Pix, **cartão 1x e cartão 3x** (R$ 42,50 / 44,97 / 46,99);
-  o 3x é exclusivo do passe.
+- No **passe**, exibir Pix, **cartão 1x e cartão 3x** (R$ 24,99 / 26,45 / 27,63)
+  deixando claro que o valor é pela temporada inteira; o 3x é exclusivo do passe.
 - Separar visualmente o **passe de temporada** da assinatura de tickets.
 - Mostrar 6 grátis do free e +6 do passe, com aviso de expiração no fim da
   temporada.
@@ -374,7 +383,7 @@ jurídico aceito de forma consciente — sem parecer que aprove a regra.
 - Catálogo: 3 planos, 1 passe, nenhum SKU antigo vendável.
 - Parcela > 1 rejeitada na assinatura, > 3 no passe e **6x rejeitado em tudo**.
 - Gross-up: tabela de preço por versão e por parcelamento; arredondamento para
-  cima e 3x de R$ 46,99 no passe.
+  cima e 3x de R$ 27,63 no passe.
 - Recorrência: 3 tentativas, suspensão do mês seguinte, cancelamento.
 - Passe: cobrança única, expiração dos tickets, pro-rata opcional.
 - Reembolso: **regra proporcional do dono**, casos-limite do passe (resultado

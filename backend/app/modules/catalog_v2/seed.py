@@ -75,7 +75,7 @@ DEFAULT_PRODUCTS: tuple[ProductDefinition, ...] = (
     ProductDefinition(
         code="passe_temporada",
         kind="season_pass",
-        label="Passe de Elite",
+        label="Passe de Elite · temporada inteira",
         months=3,
         tickets_per_month=None,
         # O Passe de Elite não inclui ingressos: entrega somente benefícios do

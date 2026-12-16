@@ -257,7 +257,7 @@ def test_webhook_signature_round_trip() -> None:
 def test_simulator_checkout_preference_is_deterministic() -> None:
     request = CheckoutPreferenceRequest(
         external_reference="catalog_v2_season_pass:abc",
-        amount_cents=4_699,
+        amount_cents=2_763,
         description="JOGA - Passe",
         payer_email="test@example.com",
         installments_max=3,
@@ -301,7 +301,7 @@ def test_mercadopago_checkout_preference_has_no_card_data() -> None:
     result = adapter.create_checkout_preference(
         CheckoutPreferenceRequest(
             external_reference="catalog_v2_season_pass:abc",
-            amount_cents=4_699,
+            amount_cents=2_763,
             description="JOGA - Passe",
             payer_email="test@example.com",
             installments_max=3,
@@ -313,7 +313,7 @@ def test_mercadopago_checkout_preference_has_no_card_data() -> None:
     assert captured["idempotency"] == "catalog_v2_season_pass:abc"
     payload = captured["payload"]
     assert isinstance(payload, dict)
-    assert payload["items"][0]["unit_price"] == 46.99
+    assert payload["items"][0]["unit_price"] == 27.63
     assert payload["payment_methods"]["installments"] == 3
     assert payload["notification_url"] == "https://example.test/webhook"
     assert payload["back_urls"]["success"] == back_url
@@ -354,8 +354,8 @@ def test_mercadopago_preference_uses_numeric_unit_price() -> None:
     adapter.create_checkout_preference(
         CheckoutPreferenceRequest(
             external_reference="season_pass:abc",
-            amount_cents=4250,
-            description="JOGA - Passe de Elite - temporada",
+            amount_cents=2499,
+            description="JOGA - Passe de Elite - temporada inteira",
             payer_email="test@example.com",
             installments_max=1,
             metadata={"kind": "season_pass"},
@@ -367,5 +367,5 @@ def test_mercadopago_preference_uses_numeric_unit_price() -> None:
     payload = captured["payload"]
     assert isinstance(payload, dict)
     item = payload["items"][0]
-    assert item["unit_price"] == 42.5
+    assert item["unit_price"] == 24.99
     assert isinstance(item["unit_price"], (int, float))

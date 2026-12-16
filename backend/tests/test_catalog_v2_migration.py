@@ -20,6 +20,7 @@ TEST_DATABASE_URL = os.environ.get("JOGA_TEST_DATABASE_URL")
 SCHEMA = "catalog_v2_migration_test"
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 PREVIOUS_REVISION = "bc23de45fa67"
+BEFORE_PASS_PRICE_REVISION = "d0c1e2f3a4b5"
 
 pytestmark = pytest.mark.skipif(
     not TEST_DATABASE_URL,
@@ -59,7 +60,7 @@ def _insert_legacy_subscription(connection: Connection) -> uuid.UUID:
     subscription_id = uuid.uuid4()
     connection.execute(
         text("INSERT INTO users (id, tag, status) VALUES (:id, :tag, 'active')"),
-        {"id": user_id, "tag": f"#T{user_id.hex[:10].upper()}"},
+        {"id": user_id, "tag": f"#{user_id.hex[:4].upper()}"},
     )
     connection.execute(
         text(
@@ -137,7 +138,7 @@ def test_upgrade_is_additive_and_downgrade_is_reversible(
 
     products = connection.execute(
         text(
-            "SELECT code, kind, months, tickets_per_month, tickets_included, "
+            "SELECT code, kind, label, months, tickets_per_month, tickets_included, "
             "catalog_version, active FROM catalog_v2_products ORDER BY code"
         )
     ).all()
@@ -151,6 +152,7 @@ def test_upgrade_is_additive_and_downgrade_is_reversible(
     assert [row.tickets_per_month for row in products[:3]] == [20, 40, 70]
     assert all(row.kind == "subscription" for row in products[:3])
     assert products[3].kind == "season_pass"
+    assert products[3].label == "Passe de Elite · temporada inteira"
     assert products[3].months == 3
     assert products[3].tickets_included == 0
     assert all(row.catalog_version == 2 and row.active for row in products)
@@ -171,7 +173,7 @@ def test_upgrade_is_additive_and_downgrade_is_reversible(
         for row in prices
         if row.code == "passe_temporada"
     ]
-    assert pass_prices == [("card", 1, 4_497), ("card", 3, 4_699), ("pix", 1, 4_250)]
+    assert pass_prices == [("card", 1, 2_645), ("card", 3, 2_763), ("pix", 1, 2_499)]
     subscription_installments = {
         row.installments for row in prices if row.code != "passe_temporada"
     }
@@ -251,3 +253,95 @@ def test_upgrade_is_additive_and_downgrade_is_reversible(
     connection.commit()
     command.check(config)
     connection.commit()
+
+
+def test_season_pass_price_migration_updates_only_current_catalog(
+    alembic_env: tuple[Config, Connection],
+) -> None:
+    config, connection = alembic_env
+    command.upgrade(config, BEFORE_PASS_PRICE_REVISION)
+    connection.commit()
+
+    def pass_rows() -> tuple[list[tuple[str, int, int]], str | None]:
+        prices = [
+            (row.payment_method, int(row.installments), int(row.amount_cents))
+            for row in connection.execute(
+                text(
+                    "SELECT pr.payment_method, pr.installments, pr.amount_cents "
+                    "FROM catalog_v2_prices pr "
+                    "JOIN catalog_v2_products p ON p.id = pr.product_id "
+                    "WHERE p.code = 'passe_temporada' "
+                    "ORDER BY pr.payment_method, pr.installments"
+                )
+            )
+        ]
+        label = connection.scalar(
+            text("SELECT label FROM catalog_v2_products WHERE code = 'passe_temporada'")
+        )
+        return prices, str(label) if label is not None else None
+
+    old_prices = [("card", 1, 4_497), ("card", 3, 4_699), ("pix", 1, 4_250)]
+    new_prices = [("card", 1, 2_645), ("card", 3, 2_763), ("pix", 1, 2_499)]
+    assert pass_rows() == (old_prices, "Passe de Elite")
+
+    user_id = uuid.uuid4()
+    pass_id = uuid.uuid4()
+    connection.execute(
+        text("INSERT INTO users (id, tag, status) VALUES (:id, :tag, 'active')"),
+        {"id": user_id, "tag": f"#{user_id.hex[:4].upper()}"},
+    )
+    connection.execute(
+        text(
+            """
+            INSERT INTO catalog_v2_season_passes (
+                id, user_id, product_id, amount_cents, payment_method, installments,
+                catalog_version, price_snapshot, status
+            ) VALUES (
+                :id, :user_id,
+                (SELECT id FROM catalog_v2_products WHERE code = 'passe_temporada'),
+                4250, 'pix', 1, 2, CAST(:snapshot AS json), 'active'
+            )
+            """
+        ),
+        {
+            "id": pass_id,
+            "user_id": user_id,
+            "snapshot": '{"product_code": "passe_temporada", "amount_cents": 4250}',
+        },
+    )
+    connection.commit()
+
+    command.upgrade(config, "head")
+    connection.commit()
+    assert pass_rows() == (new_prices, "Passe de Elite · temporada inteira")
+    purchased = connection.execute(
+        text(
+            "SELECT amount_cents, (price_snapshot->>'amount_cents')::int AS snapshot_amount "
+            "FROM catalog_v2_season_passes WHERE id = :id"
+        ),
+        {"id": pass_id},
+    ).one()
+    assert int(purchased.amount_cents) == 4_250
+    assert int(purchased.snapshot_amount) == 4_250
+
+    command.downgrade(config, BEFORE_PASS_PRICE_REVISION)
+    connection.commit()
+    assert pass_rows() == (old_prices, "Passe de Elite")
+    assert (
+        connection.scalar(
+            text("SELECT count(*) FROM catalog_v2_season_passes WHERE id = :id"),
+            {"id": pass_id},
+        )
+        == 1
+    )
+
+    command.upgrade(config, "head")
+    connection.commit()
+    assert pass_rows() == (new_prices, "Passe de Elite · temporada inteira")
+    assert (
+        connection.scalar(
+            text("SELECT amount_cents FROM catalog_v2_season_passes WHERE id = :id"),
+            {"id": pass_id},
+        )
+        == 4_250
+    )

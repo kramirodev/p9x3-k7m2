@@ -26,12 +26,14 @@ CARD_1X_RATE_BPS = 499
 CARD_3X_RATE_BPS = 905
 CHARGEBACK_PROVISION_BPS = 50
 
-PIX_PRICE_CENTS = 4_250
+PIX_PRICE_CENTS = 2_499
 SUBSCRIPTION_UNIT_PRICES_CENTS = (340, 320, 310)
 SUBSCRIPTION_TICKETS = (20, 40, 70)
 SUBSCRIPTION_CARD_TOTALS_CENTS = (7_200, 13_560, 23_030)
-SEASON_PASS_CARD_1X_CENTS = 4_497
-SEASON_PASS_CARD_3X_CENTS = 4_699
+# Gross-up do passe (ADR 0079 §2) sobre o Pix de R$ 24,99 pela temporada inteira:
+# gross_up_cents(2_499, "card", 1) = 2_645 e gross_up_cents(2_499, "card", 3) = 2_763.
+SEASON_PASS_CARD_1X_CENTS = 2_645
+SEASON_PASS_CARD_3X_CENTS = 2_763
 
 PAYMENT_METHODS = ("pix", "card")
 SUBSCRIPTION_KIND = "subscription"
@@ -127,7 +129,7 @@ def validate_installments(
 def split_installments(total_cents: int, installments: int) -> list[int]:
     """Divide em parcelas; o centavo restante vai para a última, como na ADR.
 
-    Exemplo: R$ 46,99 em 3x = 15,66 + 15,66 + 15,67.
+    Exemplo: R$ 27,63 em 3x = 9,21 + 9,21 + 9,21.
     """
 
     if total_cents <= 0:
