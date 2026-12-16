@@ -3,25 +3,29 @@ import {
   AccessibilityInfo,
   Animated,
   BackHandler,
+  Modal,
   Pressable,
   useWindowDimensions,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '../state/context';
 import {
+  REWARD_CEREMONY_BACKDROP_LEAD_MS,
+  REWARD_CEREMONY_BACKDROP_MS,
   REWARD_CEREMONY_STAGES,
   REWARD_CEREMONY_STAGE_MS,
   REWARD_CEREMONY_TIMELINE,
   type RewardCeremonyDisplay,
   type RewardCeremonyStage,
 } from '../state/rewardCeremony';
-import { Btn, Page, TextBtn } from './kit';
+import { Btn, TextBtn } from './kit';
 import { Icon, type IconName } from './icons';
 import { InsigniaMark } from './InsigniaMark';
 import { ceremony, easing, useReducedMotion } from './motion';
 import { Text } from './text';
-import { displayFamily } from './theme';
+import { displayFamily, space } from './theme';
 import { ThemeArt } from './themeArtView';
 
 const STAGE_NUMBER: Record<RewardCeremonyStage, number> = {
@@ -73,14 +77,72 @@ function rewardIcon(display: RewardCeremonyDisplay): IconName {
 }
 
 /**
- * Cerimônia de recompensa da trilha (Q-96, Tier 2).
+ * Prêmio em bloco quadrado: arte 4:5 do card centralizada, insígnia existente
+ * ou ícone geométrico. Compartilhado entre a tela de resgate e a cerimônia.
+ */
+export function RewardArt({ display, size }: { display: RewardCeremonyDisplay; size: number }) {
+  const { palette } = useTheme();
+  if (display.card) {
+    const width = Math.max(1, Math.round(size * 0.8));
+    return (
+      <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+        <View
+          style={{
+            width,
+            height: size,
+            borderRadius: 8,
+            overflow: 'hidden',
+            backgroundColor: palette.surface2,
+          }}
+        >
+          <ThemeArt art={display.card.art} />
+        </View>
+      </View>
+    );
+  }
+  if (display.kind === 'badge' && display.badgeKey) {
+    return (
+      <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+        <InsigniaMark code={display.badgeKey} name={display.title} size={Math.round(size * 0.94)} />
+      </View>
+    );
+  }
+  const diameter = Math.round(size * 0.86);
+  return (
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+      <View
+        style={{
+          width: diameter,
+          height: diameter,
+          borderRadius: diameter / 2,
+          borderWidth: 1,
+          borderColor: palette.lineStrong,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <Icon
+          name={rewardIcon(display)}
+          size={Math.round(diameter * 0.42)}
+          color={palette.limeDeep}
+        />
+      </View>
+    </View>
+  );
+}
+
+/**
+ * Cerimônia de recompensa da trilha (Q-96, Tier 2 / Q-100).
  *
- * Só é montada com o payload que o `POST /me/progress/track/{level}/claim`
- * confirmou. A sequência `idle → touch → charge → snap → burst → reveal → settle`
- * roda em 1,4 s com um único `Animated.Value` mestre; tudo é `transform`/`opacity`
- * com driver nativo. Pular (toque em qualquer lugar, botão "Pular" ou voltar do
- * Android) salta direto para o estado final; com reduced motion o estado final
- * aparece direto, sem burst nem deslocamento.
+ * Overlay full-screen (Modal transparente, sem slide de rota) montado só com o
+ * payload que o `POST /me/progress/track/{level}/claim` confirmou. Primeiro o
+ * backdrop do tema aparece com fade (0 → 1), depois a sequência `idle → touch
+ * → charge → snap → burst → reveal → settle` roda em ~2,8 s com um único
+ * `Animated.Value` mestre; tudo é `transform`/`opacity` com driver nativo.
+ * No reveal, o prêmio entra à esquerda e o texto (nome/detalhes) à direita,
+ * ambos alinhados à esquerda. Pular (toque, "Pular" ou voltar do Android) salta
+ * para o estado final; com reduced motion o estado final (e o backdrop) aparece
+ * direto, sem burst nem deslocamento.
  */
 export function RewardCeremony({
   display,
@@ -90,20 +152,24 @@ export function RewardCeremony({
   onSkip,
 }: {
   display: RewardCeremonyDisplay;
-  onPrimary: () => void;
+  /** Ação secundária opcional (ex.: "Ver na carteira" quando há ingressos). */
+  onPrimary?: () => void;
   onBack: () => void;
   onComplete?: () => void;
   onSkip?: () => void;
 }) {
   const { palette } = useTheme();
   const reduceMotion = useReducedMotion();
-  const { height } = useWindowDimensions();
-  const compact = height < 700;
+  const { height, width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const compact = height < 700 || width < 340;
   const [clock] = useState(() => new Animated.Value(reduceMotion ? FINAL_CLOCK : 0));
+  const [backdrop] = useState(() => new Animated.Value(reduceMotion ? 1 : 0));
   const [revealed, setRevealed] = useState(reduceMotion);
   const [finished, setFinished] = useState(reduceMotion);
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const animationRef = useRef<Animated.CompositeAnimation | null>(null);
+  const backdropAnimationRef = useRef<Animated.CompositeAnimation | null>(null);
   const onCompleteRef = useRef(onComplete);
   const onSkipRef = useRef(onSkip);
 
@@ -138,23 +204,22 @@ export function RewardCeremony({
       burstRuleX: at([4, 4.7, 5.32], [0, 1, 1]),
       burstRuleY: at([4, 4.7, 5.32], [0, 1, 1]),
       burstRuleOpacity: at([4, 4.14, 4.95, 5.36], [0, 1, 1, 0]),
-      // reveal: item real + nome/nível entram com assentamento tipográfico.
-      artOpacity: at([5, 5.3], [0, 1]),
+      // reveal: prêmio entra à esquerda; nome/descrição entram à direita.
+      artOpacity: at([5, 5.28], [0, 1]),
       artScale: at([5, 5.42, 5.82, 6], [0.9, ceremony.reveal, 0.992, 1]),
-      artTranslateY: at([5, 5.45, 5.85], [16, -2, 0]),
-      accentScaleY: at([5, 5.72], [0, 1]),
-      accentOpacity: at([5, 5.15, 6.4, 7], [0, 1, 1, 0.35]),
-      kickerOpacity: at([0, 0.3], [0, 1]),
-      kickerTranslateY: at([0, 0.35], [6, 0]),
-      titleOpacity: at([5.08, 5.5], [0, 1]),
-      titleTranslateY: at([5.08, 5.72], [12, 0]),
-      ruleScaleX: at([5.25, 6.12], [0, 1]),
+      artTranslateX: at([5, 5.45, 5.85], [-20, 2, 0]),
+      kickerOpacity: at([5.06, 5.42], [0, 1]),
+      kickerTranslateX: at([5.06, 5.42], [14, 0]),
+      titleOpacity: at([5.1, 5.5], [0, 1]),
+      titleTranslateX: at([5.1, 5.72], [20, 0]),
+      ruleScaleX: at([5.28, 6.12], [0, 1]),
       // settle: selo "Resgatado", detalhes e ações assentam.
       statusOpacity: at([6.02, 6.55], [0, 1]),
       statusTranslateY: at([6.02, 6.6], [6, 0]),
-      detailsOpacity: at([6.18, 6.82], [0, 1]),
-      actionsOpacity: at([6.32, 6.95], [0, 1]),
-      actionsTranslateY: at([6.32, 7], [10, 0]),
+      detailsOpacity: at([6.16, 6.8], [0, 1]),
+      detailsTranslateY: at([6.16, 6.84], [8, 0]),
+      actionsOpacity: at([6.3, 6.94], [0, 1]),
+      actionsTranslateY: at([6.3, 7], [10, 0]),
     };
   }, [clock]);
 
@@ -163,10 +228,14 @@ export function RewardCeremony({
     timersRef.current = [];
     animationRef.current?.stop();
     animationRef.current = null;
+    backdropAnimationRef.current?.stop();
+    backdropAnimationRef.current = null;
 
     if (reduceMotion) {
       clock.stopAnimation();
       clock.setValue(FINAL_CLOCK);
+      backdrop.stopAnimation();
+      backdrop.setValue(1);
       const finalTimer = setTimeout(() => {
         setRevealed(true);
         setFinished(true);
@@ -175,6 +244,7 @@ export function RewardCeremony({
     }
 
     clock.setValue(0);
+    backdrop.setValue(0);
     // Adia o reset de estado para não chamar setState sincronamente no efeito;
     // no mount normal os valores iniciais já são os mesmos (sem re-render).
     const resetTimer = setTimeout(() => {
@@ -183,13 +253,28 @@ export function RewardCeremony({
     }, 0);
     const revealAt =
       REWARD_CEREMONY_TIMELINE.steps.find((step) => step.stage === 'reveal')?.startMs ?? 0;
-    const revealTimer = setTimeout(() => setRevealed(true), revealAt);
+    const revealTimer = setTimeout(
+      () => setRevealed(true),
+      REWARD_CEREMONY_BACKDROP_LEAD_MS + revealAt,
+    );
     timersRef.current.push(resetTimer, revealTimer);
 
+    // Primeiro o backdrop do tema aparece por cima da tela atual, sem slide.
+    const backdropRun = Animated.timing(backdrop, {
+      toValue: 1,
+      duration: REWARD_CEREMONY_BACKDROP_MS,
+      easing: easing.enter,
+      useNativeDriver: true,
+    });
+    backdropAnimationRef.current = backdropRun;
+    backdropRun.start();
+
     // Um único Animated.Value mestre percorre os sete estágios em sequência;
-    // cada propriedade é uma interpolação dele, com driver nativo.
-    const run = Animated.sequence(
-      REWARD_CEREMONY_STAGES.map((stage) =>
+    // cada propriedade é uma interpolação dele, com driver nativo. A espera
+    // curta deixa o fade do backdrop liderar a entrada da linha.
+    const run = Animated.sequence([
+      Animated.delay(REWARD_CEREMONY_BACKDROP_LEAD_MS),
+      ...REWARD_CEREMONY_STAGES.map((stage) =>
         Animated.timing(clock, {
           toValue: STAGE_NUMBER[stage] + 1,
           duration: REWARD_CEREMONY_STAGE_MS[stage],
@@ -197,7 +282,7 @@ export function RewardCeremony({
           useNativeDriver: true,
         }),
       ),
-    );
+    ]);
     animationRef.current = run;
     run.start(({ finished: done }) => {
       animationRef.current = null;
@@ -211,8 +296,9 @@ export function RewardCeremony({
       timersRef.current.forEach(clearTimeout);
       timersRef.current = [];
       run.stop();
+      backdropRun.stop();
     };
-  }, [clock, reduceMotion]);
+  }, [backdrop, clock, reduceMotion]);
 
   useEffect(() => {
     if (!revealed) {
@@ -227,14 +313,18 @@ export function RewardCeremony({
     }
     animationRef.current?.stop();
     animationRef.current = null;
+    backdropAnimationRef.current?.stop();
+    backdropAnimationRef.current = null;
     timersRef.current.forEach(clearTimeout);
     timersRef.current = [];
     clock.stopAnimation();
     clock.setValue(FINAL_CLOCK);
+    backdrop.stopAnimation();
+    backdrop.setValue(1);
     setRevealed(true);
     setFinished(true);
     onSkipRef.current?.();
-  }, [clock, finished]);
+  }, [backdrop, clock, finished]);
 
   useEffect(() => {
     if (finished) {
@@ -249,95 +339,91 @@ export function RewardCeremony({
     return () => subscription.remove();
   }, [finished, skip]);
 
-  const cardWidth = compact ? 92 : 128;
-  const cardHeight = Math.round(cardWidth * 1.25);
-  const badgeSize = compact ? 92 : 122;
-  const iconSize = compact ? 88 : 116;
-  const artSize = display.card ? cardHeight : display.kind === 'badge' ? badgeSize : iconSize;
-  const stageMinHeight = compact ? 150 : 208;
-  const titleSize = compact ? 30 : 38;
-  const iconName = rewardIcon(display);
+  const handleRequestClose = useCallback(() => {
+    if (finished) {
+      onBack();
+      return;
+    }
+    skip();
+  }, [finished, onBack, skip]);
+
+  const artSize = compact ? 92 : 112;
+  const titleSize = compact ? 26 : 33;
+  const titleLine = Math.round(titleSize * 0.95);
 
   return (
-    <Page
-      brandHeader
-      title="Recompensa"
-      scroll={false}
-      onBack={finished ? onBack : skip}
-      rightNode={
-        <TextBtn muted onPress={finished ? onBack : skip}>
-          {finished ? 'Voltar' : 'Pular'}
-        </TextBtn>
-      }
+    <Modal
+      visible
+      transparent
+      animationType="none"
+      statusBarTranslucent
+      navigationBarTranslucent
+      onRequestClose={handleRequestClose}
     >
-      <Pressable accessible={false} onPress={finished ? undefined : skip} style={{ flex: 1 }}>
-        <View style={{ flex: 1, justifyContent: 'space-between', gap: compact ? 6 : 12 }}>
+      <View style={{ flex: 1 }}>
+        <Animated.View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: palette.bg,
+            opacity: backdrop,
+          }}
+        />
+        <View
+          style={{
+            flex: 1,
+            paddingTop: insets.top,
+            paddingBottom: Math.max(insets.bottom, 12),
+            paddingHorizontal: space.screenX,
+          }}
+        >
           <View
             style={{
-              flex: 1,
-              minHeight: stageMinHeight,
+              minHeight: 54,
+              paddingTop: 8,
+              paddingBottom: 2,
+              flexDirection: 'row',
               alignItems: 'center',
-              justifyContent: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
             }}
           >
-            <View
-              pointerEvents="none"
+            <Text
+              accessibilityLabel="JOGA."
+              maxFontSizeMultiplier={1.2}
               style={{
-                position: 'absolute',
-                left: 0,
-                right: 0,
-                top: 0,
-                bottom: 0,
-                alignItems: 'center',
-                justifyContent: 'center',
+                fontFamily: displayFamily,
+                fontSize: 24,
+                lineHeight: 26,
+                letterSpacing: 0.6,
+                textTransform: 'uppercase',
+                color: palette.ink,
+                includeFontPadding: false,
               }}
             >
-              {RAYS.map((ray) => {
-                const length = compact ? ray.short : ray.long;
-                return (
-                  <Animated.View
-                    key={ray.angle}
-                    style={{
-                      position: 'absolute',
-                      left: '50%',
-                      top: '50%',
-                      width: 2,
-                      height: length,
-                      marginLeft: -1,
-                      marginTop: -length,
-                      backgroundColor: ray.red ? palette.lime : palette.ink,
-                      opacity: anim.rayOpacity,
-                      transformOrigin: 'center bottom',
-                      transform: [{ rotate: `${ray.angle}deg` }, { scaleY: anim.rayGrow }],
-                    }}
-                  />
-                );
-              })}
-              <Animated.View
-                style={{
-                  position: 'absolute',
-                  left: 0,
-                  right: 0,
-                  top: '50%',
-                  height: 1,
-                  backgroundColor: palette.ink,
-                  opacity: anim.burstRuleOpacity,
-                  transform: [{ scaleX: anim.burstRuleX }],
-                }}
-              />
-              <Animated.View
-                style={{
-                  position: 'absolute',
-                  top: 0,
-                  bottom: 0,
-                  left: '50%',
-                  width: 1,
-                  backgroundColor: palette.ink,
-                  opacity: anim.burstRuleOpacity,
-                  transform: [{ scaleY: anim.burstRuleY }],
-                }}
-              />
-              <Animated.View
+              JOGA<Text style={{ color: palette.lime }}>.</Text>
+            </Text>
+            {finished ? null : (
+              <TextBtn muted onPress={skip} accessibilityLabel="Pular cerimônia">
+                Pular
+              </TextBtn>
+            )}
+          </View>
+
+          <Pressable accessible={false} onPress={finished ? undefined : skip} style={{ flex: 1 }}>
+            <View
+              style={{
+                flex: 1,
+                justifyContent: 'center',
+                minHeight: compact ? 170 : 210,
+              }}
+            >
+              <View
+                pointerEvents="none"
                 style={{
                   position: 'absolute',
                   left: 0,
@@ -346,9 +432,29 @@ export function RewardCeremony({
                   bottom: 0,
                   alignItems: 'center',
                   justifyContent: 'center',
-                  transform: [{ scale: anim.markScale }],
                 }}
               >
+                {RAYS.map((ray) => {
+                  const length = compact ? ray.short : ray.long;
+                  return (
+                    <Animated.View
+                      key={ray.angle}
+                      style={{
+                        position: 'absolute',
+                        left: '50%',
+                        top: '50%',
+                        width: 2,
+                        height: length,
+                        marginLeft: -1,
+                        marginTop: -length,
+                        backgroundColor: ray.red ? palette.lime : palette.ink,
+                        opacity: anim.rayOpacity,
+                        transformOrigin: 'center bottom',
+                        transform: [{ rotate: `${ray.angle}deg` }, { scaleY: anim.rayGrow }],
+                      }}
+                    />
+                  );
+                })}
                 <Animated.View
                   style={{
                     position: 'absolute',
@@ -357,8 +463,20 @@ export function RewardCeremony({
                     top: '50%',
                     height: 1,
                     backgroundColor: palette.ink,
-                    opacity: anim.hairOpacity,
-                    transform: [{ scaleX: anim.hairScaleX }],
+                    opacity: anim.burstRuleOpacity,
+                    transform: [{ scaleX: anim.burstRuleX }],
+                  }}
+                />
+                <Animated.View
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    bottom: 0,
+                    left: '50%',
+                    width: 1,
+                    backgroundColor: palette.ink,
+                    opacity: anim.burstRuleOpacity,
+                    transform: [{ scaleY: anim.burstRuleY }],
                   }}
                 />
                 <Animated.View
@@ -366,277 +484,265 @@ export function RewardCeremony({
                     position: 'absolute',
                     left: 0,
                     right: 0,
-                    top: '50%',
-                    height: 4,
-                    marginTop: -2,
-                    backgroundColor: palette.lime,
-                    opacity: anim.chargeOpacity,
-                    transform: [{ scaleX: anim.chargeScaleX }],
-                  }}
-                />
-                <Animated.View
-                  style={{
-                    position: 'absolute',
-                    left: '50%',
-                    top: '50%',
-                    width: 1,
-                    height: 12,
-                    marginLeft: -0.5,
-                    marginTop: -6,
-                    backgroundColor: palette.ink,
-                    opacity: anim.tickOpacity,
-                    transform: [{ translateY: anim.tickUp }],
-                  }}
-                />
-                <Animated.View
-                  style={{
-                    position: 'absolute',
-                    left: '50%',
-                    top: '50%',
-                    width: 1,
-                    height: 12,
-                    marginLeft: -0.5,
-                    marginTop: -6,
-                    backgroundColor: palette.ink,
-                    opacity: anim.tickOpacity,
-                    transform: [{ translateY: anim.tickDown }],
-                  }}
-                />
-                <Animated.View
-                  style={{
-                    position: 'absolute',
-                    left: '50%',
-                    top: '50%',
-                    width: 14,
-                    height: 14,
-                    marginLeft: -7,
-                    marginTop: -7,
-                    backgroundColor: palette.lime,
-                    opacity: anim.dotOpacity,
-                    transform: [{ scale: anim.dotScale }],
-                  }}
-                />
-              </Animated.View>
-            </View>
-
-            <Animated.View
-              style={{
-                opacity: anim.artOpacity,
-                transform: [{ translateY: anim.artTranslateY }, { scale: anim.artScale }],
-              }}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: compact ? 8 : 12 }}>
-                <Animated.View
-                  style={{
-                    width: 6,
-                    height: artSize,
-                    backgroundColor: palette.lime,
-                    opacity: anim.accentOpacity,
-                    transformOrigin: 'center bottom',
-                    transform: [{ scaleY: anim.accentScaleY }],
-                  }}
-                />
-                {display.card ? (
-                  <View
-                    style={{
-                      width: cardWidth,
-                      height: cardHeight,
-                      borderRadius: 8,
-                      overflow: 'hidden',
-                      backgroundColor: palette.surface2,
-                    }}
-                  >
-                    <ThemeArt art={display.card.art} />
-                  </View>
-                ) : display.kind === 'badge' && display.badgeKey ? (
-                  <InsigniaMark code={display.badgeKey} name={display.title} size={artSize} />
-                ) : (
-                  <View
-                    style={{
-                      width: artSize,
-                      height: artSize,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    <View
-                      style={{
-                        position: 'absolute',
-                        width: artSize,
-                        height: artSize,
-                        borderRadius: artSize / 2,
-                        borderWidth: 1,
-                        borderColor: palette.lineStrong,
-                      }}
-                    />
-                    <Icon
-                      name={iconName}
-                      size={Math.round(artSize * 0.42)}
-                      color={palette.limeDeep}
-                    />
-                  </View>
-                )}
-              </View>
-            </Animated.View>
-          </View>
-
-          <View
-            accessible
-            accessibilityLabel={revealed ? display.announcement : undefined}
-            accessibilityLiveRegion="polite"
-            accessibilityElementsHidden={!revealed}
-            importantForAccessibility={revealed ? 'auto' : 'no-hide-descendants'}
-            style={{ gap: compact ? 6 : 10 }}
-          >
-            <Animated.View
-              style={{
-                opacity: anim.kickerOpacity,
-                transform: [{ translateY: anim.kickerTranslateY }],
-              }}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <View style={{ width: 16, height: 2, backgroundColor: palette.lime }} />
-                <Text
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={1.2}
-                  style={{
-                    fontSize: 11,
-                    lineHeight: 15,
-                    fontWeight: '800',
-                    letterSpacing: 1.3,
-                    textTransform: 'uppercase',
-                    color: palette.muted,
-                    fontVariant: ['tabular-nums'],
+                    top: 0,
+                    bottom: 0,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    transform: [{ scale: anim.markScale }],
                   }}
                 >
-                  {display.level > 0
-                    ? `Nível ${display.level} · ${display.trackLabel}`
-                    : display.trackLabel}
-                </Text>
+                  <Animated.View
+                    style={{
+                      position: 'absolute',
+                      left: 0,
+                      right: 0,
+                      top: '50%',
+                      height: 1,
+                      backgroundColor: palette.ink,
+                      opacity: anim.hairOpacity,
+                      transform: [{ scaleX: anim.hairScaleX }],
+                    }}
+                  />
+                  <Animated.View
+                    style={{
+                      position: 'absolute',
+                      left: 0,
+                      right: 0,
+                      top: '50%',
+                      height: 4,
+                      marginTop: -2,
+                      backgroundColor: palette.lime,
+                      opacity: anim.chargeOpacity,
+                      transform: [{ scaleX: anim.chargeScaleX }],
+                    }}
+                  />
+                  <Animated.View
+                    style={{
+                      position: 'absolute',
+                      left: '50%',
+                      top: '50%',
+                      width: 1,
+                      height: 12,
+                      marginLeft: -0.5,
+                      marginTop: -6,
+                      backgroundColor: palette.ink,
+                      opacity: anim.tickOpacity,
+                      transform: [{ translateY: anim.tickUp }],
+                    }}
+                  />
+                  <Animated.View
+                    style={{
+                      position: 'absolute',
+                      left: '50%',
+                      top: '50%',
+                      width: 1,
+                      height: 12,
+                      marginLeft: -0.5,
+                      marginTop: -6,
+                      backgroundColor: palette.ink,
+                      opacity: anim.tickOpacity,
+                      transform: [{ translateY: anim.tickDown }],
+                    }}
+                  />
+                  <Animated.View
+                    style={{
+                      position: 'absolute',
+                      left: '50%',
+                      top: '50%',
+                      width: 14,
+                      height: 14,
+                      marginLeft: -7,
+                      marginTop: -7,
+                      backgroundColor: palette.lime,
+                      opacity: anim.dotOpacity,
+                      transform: [{ scale: anim.dotScale }],
+                    }}
+                  />
+                </Animated.View>
               </View>
-            </Animated.View>
 
-            <Animated.View
-              style={{
-                opacity: anim.titleOpacity,
-                transform: [{ translateY: anim.titleTranslateY }],
-              }}
-            >
-              <Text
-                accessibilityRole="header"
-                numberOfLines={2}
-                adjustsFontSizeToFit
-                minimumFontScale={0.62}
-                maxFontSizeMultiplier={1.1}
-                style={{
-                  fontFamily: displayFamily,
-                  fontSize: titleSize,
-                  lineHeight: titleSize * 0.95,
-                  letterSpacing: -0.7,
-                  textTransform: 'uppercase',
-                  color: palette.ink,
-                  includeFontPadding: false,
-                }}
-              >
-                {display.title}
-              </Text>
-            </Animated.View>
-
-            <Animated.View
-              style={{
-                height: 3,
-                backgroundColor: palette.lime,
-                transformOrigin: 'left center',
-                transform: [{ scaleX: anim.ruleScaleX }],
-              }}
-            />
-
-            <Animated.View
-              style={{
-                opacity: anim.statusOpacity,
-                transform: [{ translateY: anim.statusTranslateY }],
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 6,
-              }}
-            >
-              <Icon name="check" size={14} color={palette.limeDeep} />
-              <Text
-                maxFontSizeMultiplier={1.2}
-                style={{
-                  fontSize: 11,
-                  lineHeight: 15,
-                  fontWeight: '800',
-                  letterSpacing: 1.2,
-                  textTransform: 'uppercase',
-                  color: palette.ink,
-                }}
-              >
-                Resgatado
-              </Text>
-            </Animated.View>
-
-            <Animated.View
-              style={{
-                opacity: anim.detailsOpacity,
-                borderTopWidth: 1,
-                borderTopColor: palette.line,
-                paddingTop: compact ? 6 : 8,
-                gap: compact ? 3 : 4,
-              }}
-            >
               <View
+                accessible
+                accessibilityLabel={revealed ? display.announcement : undefined}
+                accessibilityLiveRegion="polite"
+                accessibilityElementsHidden={!revealed}
+                importantForAccessibility={revealed ? 'auto' : 'no-hide-descendants'}
                 style={{
                   flexDirection: 'row',
                   alignItems: 'flex-start',
-                  justifyContent: 'space-between',
-                  gap: 12,
+                  gap: compact ? 12 : 16,
                 }}
               >
-                <Text
-                  maxFontSizeMultiplier={1.2}
-                  style={{ fontSize: 12, lineHeight: 17, color: palette.muted }}
-                >
-                  Entrou na conta
-                </Text>
-                <Text
-                  numberOfLines={2}
-                  maxFontSizeMultiplier={1.2}
+                <Animated.View
                   style={{
-                    flexShrink: 1,
-                    textAlign: 'right',
-                    fontSize: 13,
-                    lineHeight: 17,
-                    fontWeight: '800',
-                    color: palette.ink,
+                    opacity: anim.artOpacity,
+                    transform: [{ translateX: anim.artTranslateX }, { scale: anim.artScale }],
                   }}
                 >
-                  {display.entryLabel}
-                </Text>
-              </View>
-              <View
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                }}
-              >
-                <Text
-                  maxFontSizeMultiplier={1.2}
-                  style={{ fontSize: 12, lineHeight: 17, color: palette.muted }}
+                  <RewardArt display={display} size={artSize} />
+                </Animated.View>
+
+                <View
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    alignItems: 'flex-start',
+                    gap: compact ? 6 : 8,
+                  }}
                 >
-                  Onde ver
-                </Text>
-                <Text
-                  maxFontSizeMultiplier={1.2}
-                  style={{ fontSize: 13, lineHeight: 17, fontWeight: '800', color: palette.ink }}
-                >
-                  {display.where}
-                </Text>
+                  <Animated.View
+                    style={{
+                      alignSelf: 'stretch',
+                      opacity: anim.kickerOpacity,
+                      transform: [{ translateX: anim.kickerTranslateX }],
+                    }}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <View style={{ width: 16, height: 2, backgroundColor: palette.lime }} />
+                      <Text
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.75}
+                        maxFontSizeMultiplier={1.2}
+                        style={{
+                          flexShrink: 1,
+                          fontSize: 11,
+                          lineHeight: 15,
+                          fontWeight: '800',
+                          letterSpacing: 1.3,
+                          textTransform: 'uppercase',
+                          color: palette.muted,
+                          fontVariant: ['tabular-nums'],
+                        }}
+                      >
+                        {display.level > 0
+                          ? `Nível ${display.level} · ${display.trackLabel}`
+                          : display.trackLabel}
+                      </Text>
+                    </View>
+                  </Animated.View>
+
+                  <Animated.View
+                    style={{
+                      alignSelf: 'stretch',
+                      opacity: anim.titleOpacity,
+                      transform: [{ translateX: anim.titleTranslateX }],
+                    }}
+                  >
+                    <Text
+                      accessibilityRole="header"
+                      numberOfLines={2}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.62}
+                      maxFontSizeMultiplier={1.1}
+                      style={{
+                        fontFamily: displayFamily,
+                        fontSize: titleSize,
+                        lineHeight: titleLine,
+                        letterSpacing: -0.7,
+                        textTransform: 'uppercase',
+                        textAlign: 'left',
+                        color: palette.ink,
+                        includeFontPadding: false,
+                      }}
+                    >
+                      {display.title}
+                    </Text>
+                  </Animated.View>
+
+                  <View style={{ alignSelf: 'stretch', height: 3 }}>
+                    <Animated.View
+                      style={{
+                        height: 3,
+                        backgroundColor: palette.lime,
+                        transformOrigin: 'left center',
+                        transform: [{ scaleX: anim.ruleScaleX }],
+                      }}
+                    />
+                  </View>
+
+                  <Animated.View
+                    style={{
+                      opacity: anim.statusOpacity,
+                      transform: [{ translateY: anim.statusTranslateY }],
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 6,
+                    }}
+                  >
+                    <Icon name="check" size={14} color={palette.limeDeep} />
+                    <Text
+                      maxFontSizeMultiplier={1.2}
+                      style={{
+                        fontSize: 11,
+                        lineHeight: 15,
+                        fontWeight: '800',
+                        letterSpacing: 1.2,
+                        textTransform: 'uppercase',
+                        color: palette.ink,
+                      }}
+                    >
+                      Resgatado
+                    </Text>
+                  </Animated.View>
+
+                  <Animated.View
+                    style={{
+                      alignSelf: 'stretch',
+                      opacity: anim.detailsOpacity,
+                      transform: [{ translateY: anim.detailsTranslateY }],
+                      borderTopWidth: 1,
+                      borderTopColor: palette.line,
+                      paddingTop: compact ? 6 : 8,
+                      gap: compact ? 4 : 6,
+                    }}
+                  >
+                    <View style={{ gap: 1 }}>
+                      <Text
+                        maxFontSizeMultiplier={1.2}
+                        style={{ fontSize: 11, lineHeight: 15, color: palette.muted }}
+                      >
+                        Entrou na conta
+                      </Text>
+                      <Text
+                        numberOfLines={2}
+                        maxFontSizeMultiplier={1.2}
+                        style={{
+                          fontSize: 13,
+                          lineHeight: 17,
+                          fontWeight: '800',
+                          textAlign: 'left',
+                          color: palette.ink,
+                        }}
+                      >
+                        {display.entryLabel}
+                      </Text>
+                    </View>
+                    <View style={{ gap: 1 }}>
+                      <Text
+                        maxFontSizeMultiplier={1.2}
+                        style={{ fontSize: 11, lineHeight: 15, color: palette.muted }}
+                      >
+                        Onde ver
+                      </Text>
+                      <Text
+                        maxFontSizeMultiplier={1.2}
+                        style={{
+                          fontSize: 13,
+                          lineHeight: 17,
+                          fontWeight: '800',
+                          textAlign: 'left',
+                          color: palette.ink,
+                        }}
+                      >
+                        {display.where}
+                      </Text>
+                    </View>
+                  </Animated.View>
+                </View>
               </View>
-            </Animated.View>
-          </View>
+            </View>
+          </Pressable>
 
           <Animated.View
             accessibilityElementsHidden={!finished}
@@ -644,18 +750,25 @@ export function RewardCeremony({
             style={{
               opacity: anim.actionsOpacity,
               transform: [{ translateY: anim.actionsTranslateY }],
-              gap: compact ? 6 : 8,
+              gap: compact ? 8 : 10,
+              marginTop: 8,
             }}
           >
-            <Btn tone="primary" onPress={onPrimary} disabled={!finished}>
-              {display.ticketsOnly ? 'Ver na carteira' : 'Ver no inventário'}
-            </Btn>
-            <Btn tone="ghost" onPress={onBack} disabled={!finished}>
+            {display.ticketsOnly && onPrimary ? (
+              <Btn tone="primary" onPress={onPrimary} disabled={!finished}>
+                Ver na carteira
+              </Btn>
+            ) : null}
+            <Btn
+              tone={display.ticketsOnly && onPrimary ? 'ghost' : 'primary'}
+              onPress={onBack}
+              disabled={!finished}
+            >
               Voltar à trilha
             </Btn>
           </Animated.View>
         </View>
-      </Pressable>
-    </Page>
+      </View>
+    </Modal>
   );
 }
