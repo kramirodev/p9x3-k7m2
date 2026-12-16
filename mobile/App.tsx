@@ -23,6 +23,8 @@ import { queueMatchDestination } from './src/state/queueRouting';
 import { TUTORIAL_STEPS, TUTORIAL_VERSION, shouldAutoStartTutorial } from './src/state/tutorial';
 import { loadTutorialSeen, saveTutorialSeen } from './src/state/tutorialStorage';
 import { TutorialOverlay } from './src/ui/TutorialOverlay';
+import { RatingCeremonyOverlay } from './src/ui/RatingCeremony';
+import { RankingPositionScene } from './src/ui/RankingPositionScene';
 import {
   createStackEntry,
   parentChain,
@@ -1555,6 +1557,9 @@ function Shell() {
 
   const topStyle =
     phase === 'idle' ? undefined : { opacity: screenOpacity, transform: screenTransform };
+  const overlaysAllowed = !app.suspended && !app.updateRequired && tutorialIndex === null;
+  const activeRatingCeremony = overlaysAllowed ? app.ratingCeremony : null;
+  const activeRankingScene = overlaysAllowed ? app.rankingScene : null;
 
   if (!app.ready) {
     return (
@@ -1653,6 +1658,21 @@ function Shell() {
               onNext={nextTutorialStep}
               onFinish={finishTutorial}
               onSkip={finishTutorial}
+            />
+          ) : null}
+          {activeRatingCeremony ? (
+            <RatingCeremonyOverlay
+              key={activeRatingCeremony.id}
+              plan={activeRatingCeremony.plan}
+              onDone={() => app.dismissRatingCeremony(activeRatingCeremony.id)}
+            />
+          ) : null}
+          {activeRankingScene ? (
+            <RankingPositionScene
+              key={activeRankingScene.id}
+              change={activeRankingScene.change}
+              rows={activeRankingScene.rows}
+              onDone={() => app.dismissRankingScene(activeRankingScene.id)}
             />
           ) : null}
         </View>

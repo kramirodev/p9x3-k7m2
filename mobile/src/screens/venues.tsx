@@ -15,6 +15,7 @@ import type {
 } from '../api/types';
 import { useApp } from '../state/app';
 import { lobbyIdFromQueue } from '../state/queueState';
+import { CASUAL_NO_OP_NOTICE } from '../state/ceremonies';
 import { eloFromProgress } from '../state/elo';
 import { honorRecordFor, honorWindowStatus } from '../state/honor';
 import { matchOriginDetailLabel, matchOriginLabel } from '../state/matchOrigin';
@@ -966,8 +967,17 @@ function VenueDetail() {
 function BookingRequest() {
   const nav = useNav();
   const gate = useBetaMoneyGate();
-  const { session, matches, queue, matchedEntry, loadBookings, email, emailReady, wallet } =
-    useApp();
+  const {
+    session,
+    matches,
+    queue,
+    matchedEntry,
+    loadBookings,
+    loadWallet,
+    email,
+    emailReady,
+    wallet,
+  } = useApp();
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const venueId = typeof nav.params.venueId === 'string' ? nav.params.venueId : null;
@@ -1085,6 +1095,9 @@ function BookingRequest() {
         ends_at: endsAt,
       });
       await loadBookings();
+      // Confirmação do servidor pode ter consumido ingressos: relê o saldo
+      // para a animação local (cena 6) refletir só o valor confirmado.
+      loadWallet({ force: true }).catch(() => undefined);
       nav.replace('booking-t1t2', { bookingId: booking.id });
     } catch (error) {
       if (error instanceof ApiError && error.code === 'payer_email_required') {
@@ -1187,7 +1200,7 @@ function bookingStatusLabel(status: string): string {
 function BookingActions({ booking }: { booking: Booking }) {
   const nav = useNav();
   const gate = useBetaMoneyGate();
-  const { session, loadBookings, wallet } = useApp();
+  const { session, loadBookings, loadWallet, wallet } = useApp();
   const [busy, setBusy] = useState(false);
   const ownParticipant =
     booking.participants.find((participant) => participant.user_id === session?.userId) ?? null;
@@ -1216,6 +1229,7 @@ function BookingActions({ booking }: { booking: Booking }) {
     try {
       await api.bookings.participantConfirmation(session.accessToken, booking.id, decision);
       await loadBookings();
+      loadWallet({ force: true }).catch(() => undefined);
       if (decision === 'DECLINE') {
         nav.replace('booking-declined', { bookingId: booking.id });
       } else {
@@ -1243,6 +1257,7 @@ function BookingActions({ booking }: { booking: Booking }) {
         'Cancelada pelo jogador no aplicativo.',
       );
       await loadBookings();
+      loadWallet({ force: true }).catch(() => undefined);
       nav.replace('booking-history');
       nav.toast('Reserva cancelada.');
     } catch (error) {
@@ -2203,7 +2218,7 @@ function ResultSelection({
 
 function ReportResult() {
   const nav = useNav();
-  const { session, matches } = useApp();
+  const { session, matches, primaryFormatId, loadRating } = useApp();
   const [selected, setSelected] = useState(0);
   const match = matches.find((item) => item.id === nav.params.matchId) ?? matches[0];
   const [result, setResult] = useState<ResultView | null>(null);
@@ -2225,6 +2240,12 @@ function ReportResult() {
       const outcome = selected === 0 ? 'TEAM_1' : selected === 1 ? 'DRAW' : 'TEAM_2';
       try {
         await api.results.submit(session.accessToken, match.id, result?.round ?? 1, outcome);
+        // O voto pode fechar o resultado no servidor; relê o rating confirmado
+        // para a cerimônia pós-partida (se o servidor ainda não fechou, o poll
+        // de partidas detecta a transição para FINALIZED depois).
+        if (primaryFormatId) {
+          await loadRating(primaryFormatId, { force: true }).catch(() => null);
+        }
         nav.reset('matches');
       } catch (error) {
         toastError(nav, error);
@@ -2363,10 +2384,13 @@ function Dispute() {
 
 function ResultReview() {
   const nav = useNav();
-  const { session, matches } = useApp();
+  const { session, matches, primaryFormatId, loadRating } = useApp();
   const matchId = typeof nav.params.matchId === 'string' ? nav.params.matchId : matches[0]?.id;
   const [result, setResult] = useState<ResultView | null>(null);
   const [loading, setLoading] = useState(!!(session && matchId));
+  const reviewMatch = matches.find((item) => item.id === matchId) ?? null;
+  const casualClosedLobby = !!reviewMatch?.closed_lobby_id;
+  const ratingRefreshedFor = useRef<string | null>(null);
   useEffect(() => {
     if (!session || !matchId) {
       return;
@@ -2389,6 +2413,21 @@ function ResultReview() {
       active = false;
     };
   }, [matchId, session]);
+
+  // Resultado final confirmado: relê o rating do servidor (força rede) para a
+  // cerimônia pós-partida comparar com o último valor confirmado. Lobby
+  // fechado é casual: nenhuma cena, só o aviso.
+  useEffect(() => {
+    if (!result?.final_result || !matchId || casualClosedLobby || !primaryFormatId) {
+      return;
+    }
+    const key = `${matchId}:${result.final_result}`;
+    if (ratingRefreshedFor.current === key) {
+      return;
+    }
+    ratingRefreshedFor.current = key;
+    loadRating(primaryFormatId, { force: true }).catch(() => undefined);
+  }, [casualClosedLobby, loadRating, matchId, primaryFormatId, result?.final_result]);
   if (loading) {
     return (
       <Page brandHeader title="Resultado">
@@ -2457,6 +2496,11 @@ function ResultReview() {
         A divisão só muda depois do resultado fechado. Evidências e votos de terceiros não são
         expostos.
       </Notice>
+      {casualClosedLobby && result.final_result ? (
+        <Notice tone="blue" icon="info">
+          {CASUAL_NO_OP_NOTICE}
+        </Notice>
+      ) : null}
       {result.dispute_id ? (
         <Btn tone="ghost" go="support">
           Falar sobre a disputa
@@ -2491,11 +2535,39 @@ function nextMatchAction(match: MatchSummary): { label: string; go: string } | n
 function Matches() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { matches, loadMatches } = useApp();
+  const { matches, loadMatches, primaryFormatId, loadRating } = useApp();
   const [tab, setTab] = useState('Próximas');
   const [now] = useState(() => Date.now());
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const finalizedRef = useRef<Map<string, boolean> | null>(null);
+  useEffect(() => {
+    const previous = finalizedRef.current;
+    const next = new Map(matches.map((match) => [match.id, match.state === 'FINALIZED']));
+    if (previous) {
+      for (const match of matches) {
+        if (match.state !== 'FINALIZED' || previous.get(match.id) === true) {
+          continue;
+        }
+        if (match.closed_lobby_id) {
+          nav.toast(CASUAL_NO_OP_NOTICE);
+        } else if (primaryFormatId) {
+          loadRating(primaryFormatId, { force: true }).catch(() => undefined);
+        }
+      }
+      // Histórico já finalizado que só aparece na primeira carga da tela:
+      // relê o rating uma vez (mesmo snapshot não abre cena).
+      if (previous.size === 0 && primaryFormatId) {
+        const hasRankedFinalized = matches.some(
+          (match) => match.state === 'FINALIZED' && !match.closed_lobby_id,
+        );
+        if (hasRankedFinalized) {
+          loadRating(primaryFormatId, { force: true }).catch(() => undefined);
+        }
+      }
+    }
+    finalizedRef.current = next;
+  }, [loadRating, matches, nav, primaryFormatId]);
   useEffect(() => {
     let active = true;
     loadMatches()
@@ -3218,7 +3290,7 @@ function MatchDetail() {
 
 function BookingPayment() {
   const nav = useNav();
-  const { session, bookings, loadBookings } = useApp();
+  const { session, bookings, loadBookings, loadWallet } = useApp();
   const bookingId = typeof nav.params.bookingId === 'string' ? nav.params.bookingId : null;
   const [booking, setBooking] = useState<Booking | null>(
     bookings.find((item) => item.id === bookingId) ?? null,
@@ -3305,8 +3377,9 @@ function BookingPayment() {
   useEffect(() => {
     if (state === 'paid') {
       loadBookings().catch(() => undefined);
+      loadWallet({ force: true }).catch(() => undefined);
     }
-  }, [loadBookings, state]);
+  }, [loadBookings, loadWallet, state]);
 
   if (loading) {
     return (

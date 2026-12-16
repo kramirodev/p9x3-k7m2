@@ -2345,6 +2345,7 @@ export function TeamCard({
     role: string;
     identity?: Partial<VisualIdentity> | null;
     avatarUrl?: string | null;
+    status?: ReactNode;
   }[];
   badge?: ReactNode;
 }) {
@@ -2387,6 +2388,7 @@ export function TeamCard({
           role={player.role}
           identity={player.identity}
           avatarUrl={player.avatarUrl}
+          badge={player.status}
         />
       ))}
     </View>

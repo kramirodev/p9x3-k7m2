@@ -41,6 +41,7 @@ import {
 } from '../state/lobbies';
 import { activeLobbyIdForInvite, lobbyInviteErrorCopy } from '../state/lobbyInvites';
 import { matchOriginLabel } from '../state/matchOrigin';
+import { matchFoundFormatLabel, matchFoundPlaceLabel } from '../state/ceremonies';
 import { missionCeremonyAnnouncement, missionTitle } from '../state/progression';
 import {
   levelPercent,
@@ -65,6 +66,8 @@ import { DateField } from '../ui/DateField';
 import { TimeField } from '../ui/TimeField';
 import { TutorialAnchor } from '../ui/tutorialAnchors';
 import { NotificationBell } from '../ui/NotificationBell';
+import { TicketBalance } from '../ui/TicketBalance';
+import { MatchFoundScene, type MatchFoundPlayer } from '../ui/MatchFoundScene';
 import {
   Badge,
   Btn,
@@ -109,6 +112,7 @@ import {
   number,
   roundUpTimeSlot,
   shortDate,
+  shortDateTime,
   timeOnly,
 } from '../ui/datetime';
 import { Text } from '../ui/text';
@@ -331,26 +335,12 @@ function Home() {
         : `${keyBalance} chaves`;
   const bellNode = (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-      <Pressable
-        onPress={() => nav.go('wallet')}
-        accessibilityRole="button"
-        accessibilityLabel="Ingressos e carteira"
-        style={({ pressed }) => ({
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 6,
-          paddingHorizontal: 12,
-          paddingVertical: 8,
-          borderRadius: 999,
-          backgroundColor: palette.surface2,
-          opacity: pressed ? 0.85 : 1,
-        })}
-      >
-        <Icon name="wallet" size={14} color={palette.limeDeep} />
-        <Text style={{ fontSize: 12, lineHeight: 14, fontWeight: '800', color: palette.ink }}>
-          {wallet ? `${wallet.balance} ingressos` : 'Carteira'}
-        </Text>
-      </Pressable>
+      <TicketBalance
+        balance={wallet?.balance ?? null}
+        active={nav.id === 'home'}
+        variant="pill"
+        onPressIdle={() => nav.go('wallet')}
+      />
       <Pressable
         onPress={() => nav.go('lobby-keys')}
         accessibilityRole="button"
@@ -818,30 +808,333 @@ function QueueRestricted() {
   );
 }
 
+/**
+ * Cena 3 — partida encontrada.
+ *
+ * A entrada `matched` confirmada pelo servidor abre esta tela preta por cima
+ * da fila. O formato entra em Anton, horário/local abaixo, jogadores em fila
+ * (cada avatar desliza da direita) e o CTA vermelho sobe no rodapé quando o
+ * último lugar é preenchido. Confirmar chama `POST /matches/{id}/confirm` e
+ * só depois a cena sai por cima para revelar o lobby real (`lobby-detail`).
+ * Expirou, foi recusada ou deu erro: nenhuma cena, só o estado com a ação.
+ */
 function LobbyFound() {
-  return (
-    <Page brandHeader>
+  const nav = useNav();
+  const { session, matchedEntry, catalog, matches, loadQueue, loadMatches, avatar } = useApp();
+  const lobbyParam = typeof nav.params.lobbyId === 'string' ? nav.params.lobbyId : null;
+  const entry =
+    matchedEntry && matchedEntry.lobby && (!lobbyParam || matchedEntry.lobby.id === lobbyParam)
+      ? matchedEntry
+      : null;
+  const lobby = entry?.lobby ?? null;
+  const lobbyId = lobby?.id ?? lobbyParam;
+  const [queueChecked, setQueueChecked] = useState(() => !!matchedEntry || !session);
+  const [queueAttempt, setQueueAttempt] = useState(0);
+  const [detail, setDetail] = useState<MatchSummary | null>(null);
+  const [detailStatus, setDetailStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [retryTick, setRetryTick] = useState(0);
+  const matchListAttemptRef = useRef<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const summaryMatch = useMemo(
+    () => (lobbyId ? (matches.find((match) => match.lobby_id === lobbyId) ?? null) : null),
+    [lobbyId, matches],
+  );
+  const formatInfo = entry
+    ? catalog.find((sport) => sport.formats.some((format) => format.id === entry.format_id))
+    : undefined;
+  const formatDef = formatInfo?.formats.find((format) => format.id === entry?.format_id);
+  const formatLabel = matchFoundFormatLabel(formatInfo?.name, formatDef?.name);
+  // O prazo da partida encontrada é o `confirmation_deadline` do match; o
+  // `expires_at` da entrada da fila é da busca e não vale para a `matched`.
+  const deadlineIso = detail?.confirmation_deadline ?? null;
+  const deadlineMs = deadlineIso ? Date.parse(deadlineIso) : Number.NaN;
+  const expired = Number.isFinite(deadlineMs) && deadlineMs <= now;
+  useActiveInterval(() => setNow(Date.now()), 1000, Number.isFinite(deadlineMs));
+
+  // Sem entrada em memória (ex.: retomada direta), relê a fila confirmada.
+  useEffect(() => {
+    if (matchedEntry || !session) {
+      return;
+    }
+    let active = true;
+    const timer = setTimeout(() => {
+      loadQueue({ force: true })
+        .catch(() => undefined)
+        .finally(() => {
+          if (active) {
+            setQueueChecked(true);
+          }
+        });
+    }, 0);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [loadQueue, matchedEntry, queueAttempt, session]);
+
+  // Localiza a partida real do lobby (`GET /matches`) e carrega o detalhe com
+  // participantes para a cena e para o lobby após confirmar.
+  useEffect(() => {
+    if (!session || !lobbyId || !queueChecked) {
+      return;
+    }
+    let active = true;
+    if (summaryMatch) {
+      if (detail?.id === summaryMatch.id) {
+        return;
+      }
+      const start = setTimeout(() => setDetailStatus('loading'), 0);
+      api.matches
+        .get(session.accessToken, summaryMatch.id)
+        .then((value) => {
+          if (active) {
+            setDetail(value);
+            setDetailStatus('ready');
+          }
+        })
+        .catch(() => {
+          if (active) {
+            setDetailStatus('error');
+          }
+        });
+      return () => {
+        active = false;
+        clearTimeout(start);
+      };
+    }
+    const attemptKey = `${lobbyId}:${retryTick}`;
+    if (matchListAttemptRef.current === attemptKey) {
+      const timer = setTimeout(() => setDetailStatus('error'), 0);
+      return () => {
+        active = false;
+        clearTimeout(timer);
+      };
+    }
+    matchListAttemptRef.current = attemptKey;
+    const start = setTimeout(() => setDetailStatus('loading'), 0);
+    loadMatches({ force: true })
+      .then((list) => {
+        if (!active) {
+          return;
+        }
+        const found = (list ?? []).find((match) => match.lobby_id === lobbyId);
+        if (!found) {
+          setDetailStatus('error');
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setDetailStatus('error');
+        }
+      });
+    return () => {
+      active = false;
+      clearTimeout(start);
+    };
+  }, [detail?.id, loadMatches, lobbyId, queueChecked, retryTick, session, summaryMatch]);
+
+  const resetRetry = () => {
+    setFailed(null);
+    setDetail(null);
+    setDetailStatus('idle');
+    setQueueChecked(!!matchedEntry || !session);
+    setRetryTick((value) => value + 1);
+    setQueueAttempt((value) => value + 1);
+  };
+
+  const confirm = async () => {
+    if (!session || !detail || busy || leaving) {
+      return;
+    }
+    setBusy(true);
+    setFailed(null);
+    try {
+      await api.matches.confirm(session.accessToken, detail.id);
+      loadMatches({ force: true }).catch(() => undefined);
+      loadQueue({ force: true }).catch(() => undefined);
+      setLeaving(true);
+    } catch (error) {
+      setBusy(false);
+      setFailed(
+        error instanceof ApiError &&
+          (error.code === 'action_not_allowed' || error.code === 'invalid_transition')
+          ? 'A confirmação não está mais disponível. A partida pode ter expirado ou sido encerrada.'
+          : error instanceof ApiError && error.code === 'match_not_found'
+            ? 'Esta partida não está mais disponível.'
+            : 'Não foi possível confirmar a presença agora. Nenhuma vaga foi alterada.',
+      );
+    }
+  };
+
+  const decline = async () => {
+    if (!session || !detail || busy || leaving) {
+      return;
+    }
+    setBusy(true);
+    setFailed(null);
+    try {
+      await api.matches.decline(session.accessToken, detail.id);
+      loadMatches({ force: true }).catch(() => undefined);
+      loadQueue({ force: true }).catch(() => undefined);
+      nav.replace('lobby-canceled');
+    } catch {
+      setBusy(false);
+      setFailed('Não foi possível recusar a partida agora. Tente novamente.');
+    }
+  };
+
+  const statePage = (
+    title: string,
+    text: string,
+    icon: 'clock' | 'wifi-off' | 'users' | 'check',
+    retryable: boolean,
+  ) => (
+    <Page brandHeader title="Partida encontrada">
       <StateScreen
-        icon="check"
-        title={'Partida\nencontrada'}
-        text="10 jogadores compatíveis. Confirme sua participação para o JOGA solicitar a quadra."
+        icon={icon}
+        title={title}
+        text={text}
+        actions={
+          retryable ? (
+            <>
+              <Btn tone="primary" onPress={resetRetry}>
+                Tentar novamente
+              </Btn>
+              <Btn tone="ghost" onPress={() => nav.go('queue', { mode: 'casual' })}>
+                Voltar à fila
+              </Btn>
+            </>
+          ) : (
+            <>
+              <Btn tone="primary" onPress={() => nav.go('queue', { mode: 'casual' })}>
+                Buscar outra partida
+              </Btn>
+              <Btn tone="ghost" onPress={() => nav.go('matches')}>
+                Ver minhas partidas
+              </Btn>
+            </>
+          )
+        }
       />
-      <Card>
-        <Kv label="Formato" value="Futebol 5x5" />
-        <Kv label="Horário" value="Ter, 17 nov · 20:00" />
-        <Kv label="Região" value="Centro · até 8 km" />
-        <Kv label="Modo" value="Casual" />
-      </Card>
-      <Notice tone="blue" icon="clock">
-        A quadra ainda não foi acionada.
-      </Notice>
-      <Btn tone="primary" go="lobby-t1">
-        Confirmar participação
-      </Btn>
-      <Btn tone="ghost" go="lobby-detail">
-        Ver detalhes
-      </Btn>
     </Page>
+  );
+
+  if (failed) {
+    return statePage('Confirmação indisponível', failed, 'wifi-off', true);
+  }
+  if (!queueChecked || (!entry && !lobbyParam)) {
+    if (queueChecked) {
+      return statePage(
+        'Partida não encontrada',
+        'A partida encontrada não está mais ativa na sua fila. Busque outra partida ou veja suas partidas.',
+        'clock',
+        false,
+      );
+    }
+    return (
+      <Page brandHeader title="Partida encontrada">
+        <LoadingState label="Buscando a partida encontrada." variant="cards" />
+      </Page>
+    );
+  }
+  if (!lobby || !lobbyId) {
+    return statePage(
+      'Partida não encontrada',
+      'A partida encontrada não está mais ativa na sua fila. Busque outra partida ou veja suas partidas.',
+      'clock',
+      false,
+    );
+  }
+  if (expired) {
+    return statePage(
+      'Tempo esgotado',
+      'O prazo para confirmar esta partida expirou. Nenhuma vaga foi confirmada.',
+      'clock',
+      false,
+    );
+  }
+  if (detailStatus === 'error') {
+    return statePage(
+      'Partida indisponível',
+      'Não foi possível carregar os dados desta partida encontrada. Nenhuma vaga foi confirmada.',
+      'wifi-off',
+      true,
+    );
+  }
+  if (!detail) {
+    return (
+      <Page brandHeader title="Partida encontrada">
+        <LoadingState label="Buscando os jogadores da partida." variant="cards" />
+      </Page>
+    );
+  }
+  const closedState = ['CANCELLED', 'EXPIRED', 'VOIDED'].includes(detail.state);
+  if (closedState || detail.my_status === 'declined') {
+    return statePage(
+      'Partida não está mais disponível',
+      'A partida foi encerrada, expirou ou você não está mais nela. Busque outra partida ou veja suas partidas.',
+      'clock',
+      false,
+    );
+  }
+  if (detail.state === 'READY' && detail.my_status === 'confirmed') {
+    // Já confirmada no servidor: abre direto o lobby real, sem cena.
+    return (
+      <Page brandHeader title="Partida encontrada">
+        <StateScreen
+          icon="check"
+          title="Presença já confirmada"
+          text="Sua presença nesta partida já foi confirmada. Abra o lobby para ver os jogadores e o check-in."
+          actions={
+            <Btn
+              tone="primary"
+              onPress={() => nav.replace('lobby-detail', { matchId: detail.id, formatLabel })}
+            >
+              Abrir lobby
+            </Btn>
+          }
+        />
+      </Page>
+    );
+  }
+  const participants = (detail.participants ?? []).filter((item) => !item.is_substitute);
+  if (participants.length === 0) {
+    return statePage(
+      'Jogadores indisponíveis',
+      'Os jogadores desta partida ainda não estão disponíveis. Tente novamente em instantes.',
+      'users',
+      true,
+    );
+  }
+  const players: MatchFoundPlayer[] = participants.map((participant, index) => ({
+    id: participant.user_id,
+    name: participant.display_name?.trim() || `Jogador ${index + 1}`,
+    avatarUrl: avatarUrlForUser({
+      userId: participant.user_id,
+      avatarUrl: participant.avatar_url,
+      selfUserId: session?.userId,
+      selfAvatarUrl: avatar?.avatar_url,
+    }),
+    identity: identityFromSeed(participant.user_id),
+    checkedIn: !!participant.checked_in_at,
+  }));
+  return (
+    <MatchFoundScene
+      model={{
+        formatLabel,
+        timeLabel: shortDateTime(lobby.scheduled_start_at),
+        placeLabel: matchFoundPlaceLabel(lobby.court_preference ?? entry?.court_preference),
+        players,
+      }}
+      busy={busy}
+      leaving={leaving}
+      onConfirm={confirm}
+      onDecline={decline}
+      onLeaveComplete={() => nav.replace('lobby-detail', { matchId: detail.id, formatLabel })}
+    />
   );
 }
 
@@ -873,6 +1166,7 @@ function LobbyDetail() {
   const grouped = teams(current);
   const closedLobbyName = useClosedLobbyName(session?.accessToken, current?.closed_lobby_id);
   const lobbyId = typeof nav.params.lobbyId === 'string' ? nav.params.lobbyId : current?.lobby_id;
+  const formatLabel = typeof nav.params.formatLabel === 'string' ? nav.params.formatLabel : null;
   const start = current ? new Date(current.scheduled_start_at) : null;
   const cancel = async () => {
     if (session && current) {
@@ -909,7 +1203,7 @@ function LobbyDetail() {
           {start ? `${shortDate(start)} · ${timeOnly(start)}` : 'Horário a confirmar'}
         </Text>
         <Txt variant="tiny" color="softOnInk">
-          {current?.state ?? 'Partida'} · local definido na reserva
+          {`${formatLabel ? `${formatLabel} · ` : ''}${current?.state ?? 'Partida'} · local definido na reserva`}
         </Txt>
       </Card>
       <View style={{ flexDirection: 'row', gap: 7 }}>
@@ -945,6 +1239,17 @@ function LobbyDetail() {
                   selfUserId: session?.userId,
                   selfAvatarUrl: avatar?.avatar_url,
                 }),
+                status: (
+                  <Badge
+                    tone={item.checked_in_at ? 'green' : item.confirmed_at ? 'lime' : 'default'}
+                  >
+                    {item.checked_in_at
+                      ? 'CHECK-IN'
+                      : item.confirmed_at
+                        ? 'CONFIRMADO'
+                        : 'PENDENTE'}
+                  </Badge>
+                ),
               }))}
             />
             <TeamCard
@@ -960,6 +1265,17 @@ function LobbyDetail() {
                   selfUserId: session?.userId,
                   selfAvatarUrl: avatar?.avatar_url,
                 }),
+                status: (
+                  <Badge
+                    tone={item.checked_in_at ? 'green' : item.confirmed_at ? 'lime' : 'default'}
+                  >
+                    {item.checked_in_at
+                      ? 'CHECK-IN'
+                      : item.confirmed_at
+                        ? 'CONFIRMADO'
+                        : 'PENDENTE'}
+                  </Badge>
+                ),
               }))}
             />
           </>
