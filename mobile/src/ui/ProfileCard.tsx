@@ -10,6 +10,7 @@ import { PlayerAvatar } from './PlayerAvatar';
 import { InsigniaMark } from './InsigniaMark';
 import {
   profileCardBadgeSummary,
+  profileCardBadges,
   profileCardChrome,
   profileCardEloBlock,
   profileCardEloLabel,
@@ -85,19 +86,22 @@ const DESIGN_WIDTH = PROFILE_CARD_DESIGN_WIDTH;
 const DESIGN_HEIGHT = PROFILE_CARD_DESIGN_HEIGHT;
 const DESIGN_PAD = 14;
 
-const EMBLEM_SIZE = 112;
-const NAME_SIZE = 36;
-const NAME_LINE = 34;
+const EMBLEM_SIZE = 90;
+const NAME_SIZE = 34;
+const NAME_LINE = 32;
 const KICKER_SIZE = 9.5;
 const META_SIZE = 10.5;
-const METRIC_NUMBER = 30;
+const METRIC_NUMBER = 26;
 const METRIC_LABEL = 9;
 const METRIC_SUB = 10;
 const CHECKIN_SIZE = 11.5;
 const WALLET_SIZE = 9.5;
-const BADGE_ICON = 44;
+/** Medalha do card quase 2x o slot antigo (44) + o nome abaixo, em até 2 linhas. */
+const BADGE_ICON = 76;
 const BADGE_TEXT = 9.5;
-const COLUMN_VALUE = 22;
+const BADGE_NAME = 11;
+const BADGE_NAME_LINE = 13;
+const COLUMN_VALUE = 20;
 const COLUMN_LABEL = 8.5;
 const ELO_ART_SIZE = 42;
 const ELO_TITLE = 22;
@@ -207,18 +211,15 @@ export function ProfileCard({
   const levelLine = data.level != null ? `Nível ${data.level}` : '';
   const clanLine = data.clanName && data.clanName !== '—' ? data.clanName : '';
   const metaLine = [tagText, levelLine, clanLine].filter(Boolean).join(' · ');
-  const badges = (data.badges ?? []).filter(Boolean).slice(0, 3);
-  const badgeSlots: (string | null)[] = Array.from(
-    { length: 3 },
-    (_, index) => badges[index] ?? null,
-  );
+  const badgeSlots = profileCardBadges(data.badges);
+  const badgeEquipped = badgeSlots.filter(Boolean).length;
   const streakValue = data.winstreak != null ? String(data.winstreak) : '—';
   const presence = data.presence?.trim() || '—';
   const walletLine =
     data.walletTickets != null
       ? `${data.walletTickets} ${data.walletTickets === 1 ? 'ingresso' : 'ingressos'} na carteira`
       : '';
-  const badgeSummary = profileCardBadgeSummary(data.badgeCount, badges.length);
+  const badgeSummary = profileCardBadgeSummary(data.badgeCount, badgeEquipped);
   const chrome = profileCardChrome(variant, { badgeSummary, presence, walletLine });
   const seasonBadge = profileCardSeasonBadge(data.seasonLabel);
   const themeLabel = profileCardThemeLabel(requestedCard);
@@ -374,7 +375,7 @@ export function ProfileCard({
           </View>
 
           {/* 2. Emblema/avatar grande à esquerda; colocação, nome e tag à direita. */}
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 8 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 4 }}>
             {onPressAvatar && !imageMode ? (
               <Pressable
                 onPress={onPressAvatar}
@@ -428,7 +429,7 @@ export function ProfileCard({
                 style={[
                   artShadow,
                   {
-                    marginTop: 5,
+                    marginTop: 4,
                     fontFamily: displayFamily,
                     fontSize: NAME_SIZE,
                     lineHeight: NAME_LINE,
@@ -468,10 +469,10 @@ export function ProfileCard({
           {/* 3. Win streak sempre; check-in e carteira só na variante own. */}
           <View
             style={{
-              marginTop: 10,
+              marginTop: 6,
               borderTopWidth: 1,
               borderTopColor: artDivider,
-              paddingTop: 8,
+              paddingTop: 5,
               flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'space-between',
@@ -581,13 +582,13 @@ export function ProfileCard({
             ) : null}
           </View>
 
-          {/* 4. Insígnias: resumo e "Ver todas" só no own; os três slots em ambos. */}
+          {/* 4. Insígnias: resumo e "Ver todas" só no own; três slots com arte + nome. */}
           <View
             style={{
-              marginTop: 9,
+              marginTop: 6,
               borderTopWidth: 1,
               borderTopColor: artDivider,
-              paddingTop: 8,
+              paddingTop: 6,
             }}
           >
             {chrome.badgeSummary ? (
@@ -686,38 +687,62 @@ export function ProfileCard({
             <View
               style={{
                 flexDirection: 'row',
-                alignItems: 'center',
+                alignItems: 'flex-start',
                 justifyContent: 'center',
-                gap: 12,
-                marginTop: chrome.badgeSummary ? 8 : 0,
+                gap: 8,
+                marginTop: chrome.badgeSummary ? 5 : 0,
               }}
             >
               {badgeSlots.map((badge, index) => (
                 <View
                   key={`${badge ?? 'empty'}-${index}`}
-                  style={{ width: BADGE_ICON, height: BADGE_ICON }}
+                  style={{ flex: 1, minWidth: 0, alignItems: 'center', gap: 4 }}
                   accessible
                   accessibilityLabel={badge ? `Insígnia ${badge}` : 'Espaço de insígnia vago'}
                 >
+                  <View style={{ width: BADGE_ICON, height: BADGE_ICON }}>
+                    {badge ? (
+                      <InsigniaMark
+                        name={badge}
+                        size={BADGE_ICON}
+                        fallback={<Icon name="medal" size={BADGE_ICON * 0.7} color={artMuted} />}
+                      />
+                    ) : (
+                      <Image
+                        source={INSIGNIA_ART.fundador}
+                        style={{
+                          width: BADGE_ICON,
+                          height: BADGE_ICON,
+                          opacity: 0.18,
+                          tintColor: artMuted,
+                        }}
+                        resizeMode="contain"
+                        accessibilityIgnoresInvertColors
+                      />
+                    )}
+                  </View>
                   {badge ? (
-                    <InsigniaMark
-                      name={badge}
-                      size={BADGE_ICON}
-                      fallback={<Icon name="medal" size={BADGE_ICON * 0.7} color={artMuted} />}
-                    />
-                  ) : (
-                    <Image
-                      source={INSIGNIA_ART.fundador}
-                      style={{
-                        width: BADGE_ICON,
-                        height: BADGE_ICON,
-                        opacity: 0.18,
-                        tintColor: artMuted,
-                      }}
-                      resizeMode="contain"
-                      accessibilityIgnoresInvertColors
-                    />
-                  )}
+                    <Text
+                      numberOfLines={2}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.78}
+                      maxFontSizeMultiplier={1}
+                      style={[
+                        artShadow,
+                        {
+                          alignSelf: 'stretch',
+                          fontSize: BADGE_NAME,
+                          lineHeight: BADGE_NAME_LINE,
+                          fontWeight: '700',
+                          color: artText,
+                          textAlign: 'center',
+                          includeFontPadding: false,
+                        },
+                      ]}
+                    >
+                      {badge}
+                    </Text>
+                  ) : null}
                 </View>
               ))}
             </View>
@@ -726,10 +751,10 @@ export function ProfileCard({
           {/* 5. Três colunas: valor real ou "—" para ausência, sem inventar número. */}
           <View
             style={{
-              marginTop: 9,
+              marginTop: 6,
               borderTopWidth: 1,
               borderTopColor: artDivider,
-              paddingTop: 8,
+              paddingTop: 5,
               flexDirection: 'row',
             }}
           >
@@ -922,7 +947,7 @@ export function ProfileCard({
               marginTop: 'auto',
               borderTopWidth: 1,
               borderTopColor: artDivider,
-              paddingTop: 7,
+              paddingTop: 5,
               flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'space-between',

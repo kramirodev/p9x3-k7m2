@@ -202,6 +202,24 @@ export function profileCardEloBlock(input: {
   return { title, op };
 }
 
+/** Número de slots de insígnia no card do perfil. */
+export const PROFILE_CARD_BADGE_SLOTS = 3;
+
+/**
+ * Slots de insígnia do card: até 3 nomes, sem espaços nas pontas nem vazios,
+ * preservando o nome como o servidor entrega (para o card quebrar em até 2
+ * linhas sem truncar). Espaços sem insígnia viram `null`.
+ */
+export function profileCardBadges(
+  badges: readonly (string | null | undefined)[] | null | undefined,
+): (string | null)[] {
+  const names = (badges ?? [])
+    .map((name) => (name ?? '').trim().replace(/\s+/g, ' '))
+    .filter(Boolean)
+    .slice(0, PROFILE_CARD_BADGE_SLOTS);
+  return Array.from({ length: PROFILE_CARD_BADGE_SLOTS }, (_, index) => names[index] ?? null);
+}
+
 /** Resumo de insígnias da variante `own`. */
 export function profileCardBadgeSummary(
   badgeCount: number | null | undefined,
