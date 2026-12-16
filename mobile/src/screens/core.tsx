@@ -25,6 +25,7 @@ import {
   equippedBadgeNames,
   friendSearchPrefill,
   profileClanName,
+  profileMainSportLabel,
   profileTagForCard,
   profileTagLabel,
   publicCardFields,
@@ -107,7 +108,6 @@ import {
   dateOnly,
   divisionLabel,
   formatSeasonCountdown,
-  levelLabel,
   localDateToKey,
   number,
   roundUpTimeSlot,
@@ -119,7 +119,12 @@ import { Text } from '../ui/text';
 import { MissionFillBar, useMissionCompletion } from '../ui/MissionCompletion';
 import { displayFamily } from '../ui/theme';
 import { tierLabel } from '../ui/TierEmblem';
-import { CardShareSheet, StoryShareCard } from '../ui/CardShareSheet';
+import {
+  CardShareSheet,
+  STORY_LAYOUT_HEIGHT,
+  STORY_LAYOUT_WIDTH,
+  StoryShareCard,
+} from '../ui/CardShareSheet';
 import { CardThemePicker } from '../ui/CardThemePicker';
 import { ProfileCard, type ProfileCardData } from '../ui/ProfileCard';
 import { PlayerAvatar } from '../ui/PlayerAvatar';
@@ -2536,11 +2541,15 @@ function ProfileMe() {
     hydrated,
     visualCatalog,
     avatar,
+    session,
   } = useApp();
   const [shareOpen, setShareOpen] = useState(false);
+  const [globalPosition, setGlobalPosition] = useState<number | null>(null);
   const captureTarget = useRef<ComponentRef<typeof View>>(null);
   const storyTarget = useRef<ComponentRef<typeof View>>(null);
   const formatId = primaryFormatId;
+  const token = session?.accessToken ?? null;
+  const userId = session?.userId ?? null;
   useEffect(() => {
     if (formatId) {
       loadRating(formatId).catch(() => undefined);
@@ -2553,6 +2562,32 @@ function ProfileMe() {
     loadSeason().catch(() => undefined);
   }, [loadSeason]);
   const rating = formatId ? ratings[formatId] : undefined;
+  // Posição no ranking GLOBAL (sem filtro de formato): é `me.position` de
+  // `GET /rankings`; `rating.position` é só do formato e não serve para o
+  // rodapé "#N GERAL".
+  useEffect(() => {
+    if (!token || !userId) {
+      return;
+    }
+    let active = true;
+    api.ratings
+      .ranking(token, { limit: 1, offset: 0 })
+      .then((result) => {
+        if (active) {
+          setGlobalPosition(result?.me?.position ?? null);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setGlobalPosition(null);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [token, userId, rating?.last_rated_at]);
+  const sportLabel = profileMainSportLabel(profile, formatId);
+  const bio = profile?.bio?.trim() ?? '';
   const snapshot = seasonSnapshot(track, progress);
   const trail = trailSummary(track, snapshot.level, snapshot.xp, snapshot.nextXp);
   const name = profile?.display_name ?? onboarding.displayName ?? 'Jogador';
@@ -2616,7 +2651,8 @@ function ProfileMe() {
     level: progress?.level ?? null,
     qualifier,
     seasonLabel,
-    position: rating?.position ?? null,
+    position: globalPosition,
+    sportLabel,
     op: rating?.op ?? null,
     elo: rating?.elo ?? null,
     subdivision: rating?.subdivision ?? null,
@@ -2672,7 +2708,13 @@ function ProfileMe() {
             pointerEvents="none"
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
-            style={{ position: 'absolute', left: 0, top: 0 }}
+            style={{
+              position: 'absolute',
+              left: 0,
+              top: 0,
+              width: STORY_LAYOUT_WIDTH,
+              height: STORY_LAYOUT_HEIGHT,
+            }}
           >
             <StoryShareCard data={cardData} />
           </View>
@@ -2700,6 +2742,12 @@ function ProfileMe() {
             onPressBadges={() => nav.go('badges')}
           />
         </TutorialAnchor>
+
+        {bio ? (
+          <View accessible accessibilityLabel={`Bio: ${bio}`}>
+            <Text style={{ fontSize: 15, lineHeight: 22, color: palette.ink }}>{bio}</Text>
+          </View>
+        ) : null}
 
         <Card
           padding={14}
@@ -2865,7 +2913,7 @@ function ProfileMe() {
 
 function ProfileOther() {
   const nav = useNav();
-  const { cardThemeId: ownCardThemeId } = useTheme();
+  const { palette, cardThemeId: ownCardThemeId } = useTheme();
   const {
     profile,
     clan,
@@ -2890,6 +2938,7 @@ function ProfileOther() {
   // O olhinho abre o próprio perfil; a rota também serve o perfil de terceiros.
   const isSelf = nav.params.self === true || (!!userId && userId === session?.userId);
   const [player, setPlayer] = useState<PublicPlayer | null>(null);
+  const [selfPosition, setSelfPosition] = useState<number | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(isSelf ? 'ready' : 'loading');
   const [errorCode, setErrorCode] = useState('');
   const [relation, setRelation] = useState<string | null>(isSelf ? 'none' : null);
@@ -2925,6 +2974,29 @@ function ProfileOther() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadPlayer();
   }, [loadPlayer]);
+
+  // No próprio perfil (rota do olhinho), busca a posição no ranking global.
+  useEffect(() => {
+    if (!isSelf || !token) {
+      return;
+    }
+    let active = true;
+    api.ratings
+      .ranking(token, { limit: 1, offset: 0 })
+      .then((result) => {
+        if (active) {
+          setSelfPosition(result?.me?.position ?? null);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setSelfPosition(null);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [isSelf, token, session?.userId]);
 
   const reloadSocial = useCallback(() => {
     void loadSocial().catch(() => undefined);
@@ -2993,7 +3065,8 @@ function ProfileOther() {
     level: isSelf ? (progress?.level ?? null) : publicCard.level,
     qualifier: isSelf ? selfQualifier : publicCard.qualifier,
     seasonLabel: isSelf ? seasonLabelFor() : publicCard.seasonLabel,
-    position: isSelf ? (selfRating?.position ?? null) : null,
+    position: isSelf ? selfPosition : publicCard.position,
+    sportLabel: isSelf ? profileMainSportLabel(profile, primaryFormatId) : publicCard.sportLabel,
     op: isSelf ? (selfRating?.op ?? null) : null,
     elo: isSelf ? (selfRating?.elo ?? null) : null,
     subdivision: isSelf ? (selfRating?.subdivision ?? null) : null,
@@ -3017,6 +3090,7 @@ function ProfileOther() {
   // O cartão do perfil usa a arte confirmada (própria ou do jogador observado),
   // nunca o tema claro/escuro do app.
   const cardThemeId = isSelf ? ownCardThemeId : publicCard.themeId;
+  const bio = (isSelf ? profile?.bio : player?.bio)?.trim() ?? '';
   const openEditor = () => {
     const target = avatarTargetFor('me');
     if (target) {
@@ -3089,6 +3163,11 @@ function ProfileOther() {
         avatarLabel={isSelf ? 'Editar perfil' : undefined}
         onPressAvatar={isSelf ? openEditor : undefined}
       />
+      {bio ? (
+        <View accessible accessibilityLabel={`Bio: ${bio}`}>
+          <Text style={{ fontSize: 15, lineHeight: 22, color: palette.ink }}>{bio}</Text>
+        </View>
+      ) : null}
       <Row between>
         <Badge>{publicProfileStatusLabel(publicStatus)}</Badge>
         {publicClan?.tag && clanName !== 'Sem clã' && clanName !== '—' ? (
@@ -3203,8 +3282,18 @@ function ProfileOther() {
 function ProfileEdit() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { profile, session, loadProfile, email, visual, visualCatalog, avatar, setAvatar, badges } =
-    useApp();
+  const {
+    profile,
+    session,
+    loadProfile,
+    applyProfile,
+    email,
+    visual,
+    visualCatalog,
+    avatar,
+    setAvatar,
+    badges,
+  } = useApp();
   const [name, setName] = useState(profile?.display_name ?? '');
   const [bio, setBio] = useState(profile?.bio ?? '');
   const [mainFormatId, setMainFormatId] = useState<string | null>(() =>
@@ -3220,7 +3309,6 @@ function ProfileEdit() {
   }, [loadProfile]);
   const equippedBadges = badges.filter((badge) => badge.equipped_slot !== null).length;
   const sports = profile?.sports ?? [];
-  const selectedSport = sports.find((sport) => sport.format_id === mainFormatId) ?? null;
   const save = async () => {
     setBusy(true);
     setError(null);
@@ -3231,11 +3319,13 @@ function ProfileEdit() {
           mainFormatId,
           profile?.sports ?? [],
         );
-        await api.profile.update(session.accessToken, name, bio);
+        // O PUT devolve o perfil atualizado; aplicar essa resposta (e o cache)
+        // garante que nome/bio/esporte principal apareçam ao voltar ao perfil.
+        let updated = await api.profile.update(session.accessToken, name, bio);
         if (mainFormat) {
-          await api.profile.setMainFormat(session.accessToken, mainFormat);
+          updated = await api.profile.setMainFormat(session.accessToken, mainFormat);
         }
-        await loadProfile();
+        applyProfile(updated);
       }
       nav.back();
     } catch (cause) {
@@ -3298,14 +3388,11 @@ function ProfileEdit() {
           <View style={{ marginTop: 12 }}>
             <CardThemePicker />
           </View>
-          <Txt variant="tiny" style={{ marginTop: 8 }}>
-            A troca é confirmada pelo servidor na hora.
-          </Txt>
         </Card>
         <Card>
           <Txt variant="h3">Esporte principal</Txt>
           <Txt variant="tiny" style={{ marginTop: 4 }}>
-            Aparece no seu card e no seu rating padrão.
+            Escolha o esporte exibido no card.
           </Txt>
           {sports.length === 0 ? (
             <>
@@ -3330,7 +3417,7 @@ function ProfileEdit() {
                       onPress={() => setMainFormatId(sport.format_id)}
                       accessibilityRole="radio"
                       accessibilityState={{ selected: active, checked: active }}
-                      accessibilityLabel={`${sport.sport_name} · ${sport.format_name} · ${levelLabel(sport.level)}`}
+                      accessibilityLabel={`${sport.sport_name} · ${sport.format_name}`}
                       style={({ pressed }) => ({
                         flexDirection: 'row',
                         alignItems: 'center',
@@ -3346,7 +3433,7 @@ function ProfileEdit() {
                           {sport.sport_name}
                         </Text>
                         <Text style={{ fontSize: 13, color: palette.muted }}>
-                          {sport.format_name} · {levelLabel(sport.level)}
+                          {sport.format_name}
                         </Text>
                       </View>
                       {active ? <Badge tone="lime">PRINCIPAL</Badge> : null}
@@ -3354,11 +3441,6 @@ function ProfileEdit() {
                   );
                 })}
               </View>
-              <Txt variant="tiny" style={{ marginTop: 8 }}>
-                {selectedSport
-                  ? `Selecionado: ${selectedSport.sport_name} · ${selectedSport.format_name}`
-                  : 'Nenhum esporte principal selecionado ainda.'}
-              </Txt>
             </>
           )}
         </Card>
@@ -3613,18 +3695,11 @@ function FrameEditor() {
   );
 }
 
-const LEVEL_OPTIONS: [string, string][] = [
-  ['beginner', 'Iniciante'],
-  ['intermediate', 'Intermediário'],
-  ['advanced', 'Avançado'],
-];
-
-const COURT_OPTIONS: [string, string][] = [
-  ['ANY', 'Tanto faz'],
-  ['PUBLIC_ONLY', 'Públicas'],
-  ['PRIVATE_ONLY', 'Particulares'],
-];
-
+/**
+ * Nível autodeclarado e preferência de quadra seguem no payload de
+ * `PUT /me/sports` (contrato do backend e da fila), mas não são editados na
+ * tela de perfil: preservamos os valores já salvos ou um default seguro.
+ */
 type SportSelection = { level: string; court_preference: string };
 
 function Sports() {
@@ -3709,16 +3784,6 @@ function Sports() {
     [profile],
   );
 
-  const updateFormat = useCallback((formatId: string, patch: Partial<SportSelection>) => {
-    setSelected((current) => {
-      const existing = current[formatId];
-      if (!existing) {
-        return current;
-      }
-      return { ...current, [formatId]: { ...existing, ...patch } };
-    });
-  }, []);
-
   const save = async () => {
     if (savingRef.current) {
       return;
@@ -3783,9 +3848,6 @@ function Sports() {
 
   return (
     <Page brandHeader title="Modalidades e formatos">
-      <Notice tone="blue" icon="info">
-        Escolha formatos, nível e quadra.
-      </Notice>
       {error ? (
         <Notice tone="orange" icon="alert">
           {error}
@@ -3843,42 +3905,11 @@ function Sports() {
                 <Txt variant="tiny" style={{ marginTop: 4 }}>
                   {format.total_participants} jogadores · {format.play_minutes} min de jogo
                 </Txt>
-                <Txt variant="label" style={{ marginTop: 10 }}>
-                  Nível autodeclarado
-                </Txt>
-                <ChipRow style={{ marginTop: 6 }}>
-                  {LEVEL_OPTIONS.map(([value, label]) => (
-                    <Chip
-                      key={value}
-                      on={current.level === value}
-                      onPress={() => updateFormat(format.id, { level: value })}
-                    >
-                      {label}
-                    </Chip>
-                  ))}
-                </ChipRow>
-                <Txt variant="label" style={{ marginTop: 10 }}>
-                  Preferência de quadra
-                </Txt>
-                <ChipRow style={{ marginTop: 6 }}>
-                  {COURT_OPTIONS.map(([value, label]) => (
-                    <Chip
-                      key={value}
-                      on={current.court_preference === value}
-                      onPress={() => updateFormat(format.id, { court_preference: value })}
-                    >
-                      {label}
-                    </Chip>
-                  ))}
-                </ChipRow>
               </View>
             );
           })}
         </Card>
       ))}
-      <Notice tone="orange" icon="info">
-        Nível autodeclarado; a divisão aparece na ranqueada.
-      </Notice>
       <Btn tone="primary" onPress={save} disabled={busy || loading}>
         {busy ? 'Salvando…' : 'Salvar modalidades'}
       </Btn>

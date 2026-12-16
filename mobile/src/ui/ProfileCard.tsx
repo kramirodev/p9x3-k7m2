@@ -12,6 +12,7 @@ import {
   profileCardBadgeSummary,
   profileCardChrome,
   profileCardEloBlock,
+  profileCardEloLabel,
   profileCardHeightForWidth,
   profileCardMetrics,
   profileCardPositionLabel,
@@ -25,7 +26,7 @@ import {
 import { Text } from './text';
 import { displayFamily, space } from './theme';
 import { ThemeArt, useThemeArtPrefetch } from './themeArtView';
-import { cardThemeById, DEFAULT_CARD_THEME_ID, resolveCardThemeId } from './themes';
+import { DEFAULT_CARD_THEME_ID, resolveCardThemeAppearance, resolveCardThemeId } from './themes';
 import { ELO_ART, eloKeyForTier, INSIGNIA_ART } from './tierArt';
 
 export type ProfileCardData = {
@@ -71,6 +72,8 @@ export type ProfileCardData = {
   seasonCountdown?: string | null;
   /** "SEU ELO" no próprio perfil; "ELO" no perfil observado. */
   isSelf?: boolean;
+  /** Esporte + formato do elo (ex.: "Futevôlei 2x2"); ausente = não exibir. */
+  sportLabel?: string | null;
   visual: Partial<VisualIdentity> | null | undefined;
   catalog?: VisualCatalog;
   avatarUrl?: string | null;
@@ -139,18 +142,22 @@ export function ProfileCard({
   /** Toque em "Ver todas"; só a aba do próprio perfil passa a ação. */
   onPressBadges?: () => void;
 }) {
-  const { cardThemeId } = useTheme();
+  const { cardThemeId, palette: appPalette, dark: appDark } = useTheme();
   const editable = canEditProfileCard(variant);
   // `themeId` vem do dono do cartão (perfil observado ou compartilhável):
   // `null`/ausente cai no padrão, nunca no card de quem está olhando.
   const requestedCard =
     themeId === undefined ? cardThemeId : resolveCardThemeId(themeId ?? DEFAULT_CARD_THEME_ID);
-  const theme = cardThemeById(requestedCard);
+  const appearance = resolveCardThemeAppearance(requestedCard, {
+    palette: appPalette,
+    dark: appDark,
+  });
+  const art = appearance.art;
   // Aquece a arte do card conhecido antes da captura do compartilhável; a
-  // chamada é deduplicada e não bloqueia.
-  useThemeArtPrefetch(theme.art);
-  const palette = theme.palette;
-  const dark = theme.dark;
+  // chamada é deduplicada e não bloqueia. O card padrão não tem arte.
+  useThemeArtPrefetch(art);
+  const palette = appearance.palette;
+  const dark = appearance.dark;
   const window = useWindowDimensions();
   // A mesma conta de largura da `Page` (20px de cada lado), para o desenho não
   // passar da borda do card quando ele é usado no perfil observado.
@@ -163,11 +170,13 @@ export function ProfileCard({
   const artText = dark ? palette.onInk : palette.ink;
   const artMuted = dark ? palette.softOnInk : palette.muted;
   const artDivider = dark ? palette.lineOnInk : palette.line;
-  const artShadow = {
-    textShadowColor: dark ? 'rgba(0, 0, 0, 0.82)' : 'rgba(255, 255, 255, 0.92)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 6,
-  };
+  const artShadow = art
+    ? {
+        textShadowColor: dark ? 'rgba(0, 0, 0, 0.82)' : 'rgba(255, 255, 255, 0.92)',
+        textShadowOffset: { width: 0, height: 1 },
+        textShadowRadius: 6,
+      }
+    : undefined;
   const eloSource = data.qualifier ?? data.tier;
   const provisionalFromQualifier = (data.qualifier ?? '').toUpperCase() === 'PROVISÓRIO';
   const eloDisplay = eloFromProgress(eloSource, data.divisionProgress, provisionalFromQualifier);
@@ -214,8 +223,12 @@ export function ProfileCard({
     wins: data.wins,
     presence: data.presence,
   });
-  const eloBlockLabel = data.isSelf === false ? 'ELO' : 'SEU ELO';
-  const eloBlockAccessibility = `${eloBlockLabel}: ${placementLabel}${
+  const eloBlockLabel = profileCardEloLabel({
+    isSelf: data.isSelf,
+    sportLabel: data.sportLabel,
+  });
+  const eloBlockContext = data.isSelf === false ? 'ELO' : 'SEU ELO';
+  const eloBlockAccessibility = `${eloBlockContext}${data.sportLabel?.trim() ? ` (${data.sportLabel.trim()})` : ''}: ${placementLabel}${
     eloBlock.op && eloBlock.op !== '—' ? ` · ${eloBlock.op} OP` : ''
   }`;
   const emblem = (
@@ -237,54 +250,59 @@ export function ProfileCard({
         width: imageMode ? cardWidth : undefined,
         height: cardHeight,
         overflow: 'hidden',
+        backgroundColor: palette.bg,
       }}
     >
-      <View
-        pointerEvents="none"
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-        style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
-      >
-        <ThemeArt art={theme.art} />
-      </View>
-      {/* O véu cobre a arte inteira e fecha mais no rodapé, onde ficam as
-          colunas e o elo. */}
-      <View
-        pointerEvents="none"
-        style={{
-          position: 'absolute',
-          top: 0,
-          right: 0,
-          bottom: 0,
-          left: 0,
-          backgroundColor: palette.bg,
-          opacity: dark ? 0.45 : 0.34,
-        }}
-      />
-      <View
-        pointerEvents="none"
-        style={{
-          position: 'absolute',
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: '55%',
-          backgroundColor: palette.bg,
-          opacity: dark ? 0.2 : 0.16,
-        }}
-      />
-      <View
-        pointerEvents="none"
-        style={{
-          position: 'absolute',
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: '22%',
-          backgroundColor: palette.bg,
-          opacity: dark ? 0.16 : 0.12,
-        }}
-      />
+      {art ? (
+        <>
+          <View
+            pointerEvents="none"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
+          >
+            <ThemeArt art={art} />
+          </View>
+          {/* O véu cobre a arte inteira e fecha mais no rodapé, onde ficam as
+              colunas e o elo. O card padrão não tem arte: usa só o tema. */}
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              top: 0,
+              right: 0,
+              bottom: 0,
+              left: 0,
+              backgroundColor: palette.bg,
+              opacity: dark ? 0.45 : 0.34,
+            }}
+          />
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: '55%',
+              backgroundColor: palette.bg,
+              opacity: dark ? 0.2 : 0.16,
+            }}
+          />
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: '22%',
+              backgroundColor: palette.bg,
+              opacity: dark ? 0.16 : 0.12,
+            }}
+          />
+        </>
+      ) : null}
 
       <View
         style={{
@@ -809,6 +827,8 @@ export function ProfileCard({
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text
                   numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.65}
                   maxFontSizeMultiplier={1}
                   style={[
                     artShadow,

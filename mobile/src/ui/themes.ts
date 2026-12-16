@@ -52,6 +52,11 @@ export type CardTheme = {
   id: CardThemeId;
   /** Nome curto em pt-BR usado no seletor, no card e na trilha. */
   name: string;
+  /**
+   * Arte canônica do card. O card padrão não a renderiza (usa as cores do tema
+   * do app via `resolveCardThemeAppearance`/`cardThemeArtwork`); o campo fica
+   * tipado como `ThemeArtKey` para a trilha e a cerimônia dos cards reais.
+   */
   art: ThemeArtKey;
   dark: boolean;
   palette: Palette;
@@ -62,6 +67,50 @@ export type CardTheme = {
   /** Código do SeasonItem no backend (`category='card'`); `null` no padrão. */
   itemCode: string | null;
 };
+
+export type CardThemeAppTheme = { palette: Palette; dark: boolean };
+
+export type CardThemeAppearance = {
+  card: CardTheme;
+  /** `null` no card padrão: sem arte/imagem, só as cores do tema do app. */
+  art: ThemeArtKey | null;
+  dark: boolean;
+  palette: Palette;
+  isDefault: boolean;
+};
+
+/**
+ * Aparência efetiva do card: o card padrão (id interno legado `noite-quadra`)
+ * não tem arte própria e usa a paleta claro/escuro do tema atual do app. Os
+ * seis cards da temporada mantêm arte e paleta canônicas.
+ */
+export function resolveCardThemeAppearance(
+  id: string | null | undefined,
+  appTheme: CardThemeAppTheme,
+): CardThemeAppearance {
+  const card = cardThemeById(id);
+  if (card.id === DEFAULT_CARD_THEME_ID) {
+    return {
+      card,
+      art: null,
+      dark: appTheme.dark,
+      palette: appTheme.palette,
+      isDefault: true,
+    };
+  }
+  return {
+    card,
+    art: card.art,
+    dark: card.dark,
+    palette: card.palette,
+    isDefault: false,
+  };
+}
+
+/** Arte renderizada do card; o padrão não tem arte (só as cores do tema). */
+export function cardThemeArtwork(card: CardTheme): ThemeArtKey | null {
+  return card.id === DEFAULT_CARD_THEME_ID ? null : card.art;
+}
 
 /**
  * Resolve qualquer `theme_id` para um card canônico: nulo, cache antigo, arte
@@ -361,10 +410,14 @@ const voleiPalette: Palette = {
 export const CARD_THEMES: readonly CardTheme[] = [
   {
     id: DEFAULT_CARD_THEME_ID,
-    name: 'Noite na quadra',
+    name: 'Padrão',
+    // Arte legada mantida só como referência interna do catálogo; o card
+    // padrão nunca a desenha (ver `cardThemeArtwork`).
     art: 'noite-quadra',
-    dark: true,
-    palette: noiteQuadra,
+    // Valores neutros de fallback: a renderização efetiva do card padrão usa
+    // sempre `resolveCardThemeAppearance` com o tema claro/escuro do app.
+    dark: false,
+    palette: light,
     level: null,
     track: null,
     itemCode: null,

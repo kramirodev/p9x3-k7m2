@@ -8,6 +8,7 @@ import { Text } from './text';
 import { ThemeArt } from './themeArtView';
 import {
   CARD_THEMES,
+  cardThemeArtwork,
   cardThemeUnlockHint,
   isCardThemeLocked,
   resolveCardThemeId,
@@ -22,7 +23,7 @@ function optionSubtitle(card: CardTheme, selected: boolean, locked: boolean): st
     return 'Card aplicado no seu perfil';
   }
   if (card.level == null) {
-    return 'Card padrão · sempre disponível';
+    return 'Usa as cores do tema (claro/escuro)';
   }
   if (locked) {
     return cardThemeUnlockHint(card);
@@ -89,6 +90,7 @@ export function CardThemePicker() {
           const selected = card.id === selectedId;
           const busy = busyId === card.id;
           const disabled = busyId !== null || (locked && !selected);
+          const artwork = cardThemeArtwork(card);
           return (
             <Pressable
               key={card.id}
@@ -122,10 +124,53 @@ export function CardThemePicker() {
                   borderRadius: 8,
                   overflow: 'hidden',
                   backgroundColor: palette.surface2,
+                  borderWidth: 1,
+                  borderColor: palette.line,
                   opacity: locked && !selected ? 0.55 : 1,
                 }}
               >
-                <ThemeArt art={card.art} />
+                {artwork ? (
+                  <ThemeArt art={artwork} />
+                ) : (
+                  <View
+                    accessibilityElementsHidden
+                    importantForAccessibility="no-hide-descendants"
+                    style={{
+                      flex: 1,
+                      backgroundColor: palette.bg,
+                      padding: 7,
+                      justifyContent: 'space-between',
+                    }}
+                  >
+                    <View
+                      style={{
+                        width: 14,
+                        height: 2,
+                        borderRadius: 1,
+                        backgroundColor: palette.lime,
+                      }}
+                    />
+                    <View style={{ gap: 3 }}>
+                      <View
+                        style={{
+                          height: 4,
+                          width: '78%',
+                          borderRadius: 2,
+                          backgroundColor: palette.ink,
+                        }}
+                      />
+                      <View
+                        style={{
+                          height: 3,
+                          width: '55%',
+                          borderRadius: 2,
+                          backgroundColor: palette.muted,
+                        }}
+                      />
+                    </View>
+                    <View style={{ height: 1, backgroundColor: palette.line }} />
+                  </View>
+                )}
               </View>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text

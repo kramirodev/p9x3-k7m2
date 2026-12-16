@@ -1184,6 +1184,11 @@ export type PublicPlayerCard = {
   win_streak: number | null;
   /** Insígnias equipadas, na ordem dos quadros do cartão. */
   badges: PublicCardBadge[];
+  /** Posição global no ranking, quando o backend expuser; ausente = não exibir. */
+  position?: number | null;
+  /** Esporte e formato do elo público, quando o backend expuser. */
+  sport_name?: string | null;
+  format_name?: string | null;
 };
 
 /**
@@ -1198,6 +1203,8 @@ export type PublicPlayer = {
   relation: PlayerRelation;
   clan: PublicClan | null;
   avatar_url?: string | null;
+  /** Bio pública, quando o backend expuser; ausente = não exibir. */
+  bio?: string | null;
   /** Opcional até o backend publicar o snapshot; ausente = cartão incompleto. */
   card?: PublicPlayerCard | null;
 };
