@@ -136,6 +136,15 @@ export const dark: Palette = {
   progressTrack: '#1A1A1F',
 };
 
+/**
+ * Texto sobre preenchimento `palette.ink` (botões/pills sólidos). No claro o
+ * ink é escuro e o texto é `onInk`; no escuro o ink é claro, então o texto
+ * precisa ser `bg` para não ficar branco sobre branco.
+ */
+export function inkTextColor(palette: Palette, dark: boolean): string {
+  return dark ? palette.bg : palette.onInk;
+}
+
 /** Preto universal de sombra (não muda com o tema). */
 export const shadowColor = '#000000';
 
