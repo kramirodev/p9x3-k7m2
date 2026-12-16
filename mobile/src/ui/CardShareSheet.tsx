@@ -25,7 +25,7 @@ import { Btn, BtnRow } from './kit';
 import { ProfileCard, type ProfileCardData } from './ProfileCard';
 import { Text } from './text';
 import { ThemeArt } from './themeArtView';
-import { resolveCardThemeAppearance } from './themes';
+import { resolveCardSurface, resolveCardThemeAppearance } from './themes';
 
 export {
   SHARE_IMAGE_HEIGHT,
@@ -55,14 +55,14 @@ export function StoryShareCard({ data }: { data: ProfileCardData }) {
     palette: appPalette,
     dark: appDark,
   });
-  const palette = appearance.palette;
+  const surface = resolveCardSurface(appearance);
   const art = appearance.art;
   return (
     <View
       style={{
         width: STORY_LAYOUT_WIDTH,
         height: STORY_LAYOUT_HEIGHT,
-        backgroundColor: palette.bg,
+        backgroundColor: surface.background,
         overflow: 'hidden',
       }}
     >
@@ -74,18 +74,20 @@ export function StoryShareCard({ data }: { data: ProfileCardData }) {
           >
             <ThemeArt art={art} />
           </View>
-          <View
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              top: 0,
-              right: 0,
-              bottom: 0,
-              left: 0,
-              backgroundColor: palette.bg,
-              opacity: appearance.dark ? 0.42 : 0.3,
-            }}
-          />
+          {surface.storyVeil ? (
+            <View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                top: 0,
+                right: 0,
+                bottom: 0,
+                left: 0,
+                backgroundColor: surface.storyVeil.color,
+                opacity: surface.storyVeil.opacity,
+              }}
+            />
+          ) : null}
         </>
       ) : null}
       {/* Área segura do story: topo ~83px e rodapé ~500px no desenho 640.
