@@ -57,6 +57,7 @@ import { cents, dateOnly, shortDateTime } from '../ui/datetime';
 import { catalogStatusLabel, paymentMethodLabel } from '../ui/catalog';
 import { ScreenHero, SectionTitle } from '../ui/editorial';
 import { Icon } from '../ui/icons';
+import { TicketBalance } from '../ui/TicketBalance';
 import { TutorialAnchor } from '../ui/tutorialAnchors';
 import {
   BAND_LABELS,
@@ -604,6 +605,8 @@ function Wallet() {
           }
         />
       </TutorialAnchor>
+
+      <TicketBalance balance={wallet?.balance ?? null} active={nav.id === 'wallet'} variant="row" />
 
       <Card padding={16}>
         <View

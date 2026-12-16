@@ -74,6 +74,11 @@ import {
 } from '../state/socialOverlay';
 import { eloFromProgress, rankingEntryDisplay } from '../state/elo';
 import {
+  rankingPositionChange,
+  rankingSceneRows,
+  type RankingSceneRowInput,
+} from '../state/ceremonies';
+import {
   DEFAULT_RANKING_FILTERS,
   RANKING_ELO_OPTIONS,
   RANKING_POSITION_OPTIONS,
@@ -5116,15 +5121,49 @@ type RankingPlayerResult = {
 };
 
 let rankingFiltersCache: RankingFilters = DEFAULT_RANKING_FILTERS;
+/**
+ * Última posição confirmada por conta + filtros do ranking global. É a base
+ * confiável para a cena 5 detectar subida/queda/entrada/saída sem endpoint
+ * novo: a primeira leitura semeia; só uma leitura posterior diferente celebra.
+ */
+const rankingConfirmedPositions = new Map<string, number | null>();
 
 function rankingEntryRowKey(item: RankingEntry): string {
   return `${item.user_id}|${item.position}|${item.format_id}|${item.sport_slug}`;
 }
 
+function rankingSceneInput(item: RankingEntry): RankingSceneRowInput {
+  const legacyElo = eloFromProgress(item.division, item.progress ?? null);
+  const serverElo = rankingEntryDisplay({
+    op: item.op,
+    elo: item.elo,
+    subdivision: item.subdivision,
+    inLegend: item.in_legend,
+  });
+  const eloLabel = serverElo.eloLabel ?? legacyElo.label;
+  return {
+    position: item.position,
+    userId: item.user_id,
+    name: item.display_name ?? 'Jogador',
+    eloLabel,
+    opLabel: serverElo.opLabel,
+    metaLabel: rankingEntryMetaLabel(eloLabel, item.sport_name, item.format_name),
+    statsLabel: rankingPlayerStatsLabel(item.matches_played, item.winrate),
+  };
+}
+
 function Ranking() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { session, primaryFormatId, clan, visualCatalog, avatar, catalog } = useApp();
+  const {
+    session,
+    primaryFormatId,
+    clan,
+    visualCatalog,
+    avatar,
+    catalog,
+    showRankingPositionScene,
+  } = useApp();
   const token = session?.accessToken ?? null;
   const { formats, busy: catalogBusy, failed: catalogFailed, retry } = useFormatOptions();
   const [selected, setSelected] = useState<string | null>(null);
@@ -5226,6 +5265,28 @@ function Ranking() {
           me: response.me,
           scope: response.scope,
         });
+        // Cena 5: só compara leituras confirmadas do servidor; erro não entra
+        // aqui (o mapa fica no último valor confirmado). Se não mudou, não abre.
+        const selfId = session?.userId ?? null;
+        const watchKey = `${selfId ?? 'anon'}|${filtersKey}`;
+        const nextPosition = response.me?.position ?? null;
+        const hadPrevious = rankingConfirmedPositions.has(watchKey);
+        const previousPosition = rankingConfirmedPositions.get(watchKey) ?? null;
+        rankingConfirmedPositions.set(watchKey, nextPosition);
+        if (hadPrevious) {
+          const change = rankingPositionChange(previousPosition, nextPosition);
+          if (change) {
+            const rows = rankingSceneRows(
+              response.entries.map(rankingSceneInput),
+              response.me ? rankingSceneInput(response.me) : null,
+              selfId,
+              change,
+            );
+            if (rows.some((row) => row.isMe)) {
+              showRankingPositionScene(change, rows);
+            }
+          }
+        }
       })
       .catch(() => {
         if (run !== playerSeq.current) {
@@ -5240,7 +5301,7 @@ function Ranking() {
           scope: null,
         });
       });
-  }, [token, requestKey, filters]);
+  }, [token, requestKey, filters, filtersKey, session?.userId, showRankingPositionScene]);
 
   const loadMore = () => {
     if (!token || loadMoreLock.current || !resultReady || result!.status !== 'ready') {

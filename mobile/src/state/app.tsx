@@ -41,6 +41,14 @@ import {
   type AccessibilityPreferences,
 } from '../accessibility';
 import { levelUpSignal, missionSignals, pruneMissionEvents, seedMissionCodes } from './progression';
+import {
+  ratingCeremonyPlan,
+  ticketMovement,
+  type CeremonyPlan,
+  type RankingPositionChange,
+  type RankingSceneRow,
+  type TicketMovement,
+} from './ceremonies';
 import type {
   Availability,
   AvatarMetadata,
@@ -167,6 +175,16 @@ export type CatalogRefreshOptions = RefreshOptions & { awaitRefresh?: boolean };
  */
 export type LevelUpEvent = { id: number; from: number; to: number };
 export type MissionDoneEvent = { id: number; code: string; xp: number };
+/** Cena 1/2 disparada só quando uma leitura nova do servidor muda OP/elo/posição. */
+export type RatingCeremonyEvent = { id: number; formatId: string; plan: CeremonyPlan };
+/** Movimento local de ingressos (cena 6), sem overlay. */
+export type TicketEvent = { id: number; movement: TicketMovement; createdAt: number };
+/** Cena 5 (ranking global) com a leitura nova já confirmada pelo servidor. */
+export type RankingPositionSceneEvent = {
+  id: number;
+  change: RankingPositionChange;
+  rows: RankingSceneRow[];
+};
 
 type AppValue = {
   ready: boolean;
@@ -212,6 +230,13 @@ type AppValue = {
   missionQueue: MissionDoneEvent[];
   dismissLevelUp: () => void;
   ackMissionDone: () => void;
+  ratingCeremony: RatingCeremonyEvent | null;
+  dismissRatingCeremony: (id?: number) => void;
+  ticketEvent: TicketEvent | null;
+  dismissTicketEvent: (id?: number) => void;
+  rankingScene: RankingPositionSceneEvent | null;
+  showRankingPositionScene: (change: RankingPositionChange, rows: RankingSceneRow[]) => void;
+  dismissRankingScene: (id?: number) => void;
   matches: MatchSummary[];
   /** Entradas `waiting` confirmadas pelo servidor (contrato 0057). */
   queue: QueueEntry[];
@@ -304,7 +329,7 @@ type AppValue = {
   saveVisual: (
     patch: Partial<VisualIdentity>,
   ) => Promise<{ identity: VisualIdentity; synced: boolean; error?: string }>;
-  loadRating: (formatId: string) => Promise<MyRating | null>;
+  loadRating: (formatId: string, options?: RefreshOptions) => Promise<MyRating | null>;
   refreshCore: (options?: RefreshOptions) => Promise<void>;
   /** Recursos cuja revalidação falhou; a tela mostra o snapshot com aviso. */
   cacheFailed: Record<string, boolean>;
@@ -379,6 +404,13 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [missions, setMissions] = useState<Mission[]>([]);
   const [levelUp, setLevelUp] = useState<LevelUpEvent | null>(null);
   const [missionQueue, setMissionQueue] = useState<MissionDoneEvent[]>([]);
+  const [ratingCeremony, setRatingCeremony] = useState<RatingCeremonyEvent | null>(null);
+  const [ticketEvent, setTicketEvent] = useState<TicketEvent | null>(null);
+  const [rankingScene, setRankingScene] = useState<RankingPositionSceneEvent | null>(null);
+  /** Último snapshot confirmado por conta/formato (base honesta para o diff). */
+  const confirmedRatingsRef = useRef<Record<string, { userId: string; rating: MyRating }>>({});
+  const confirmedWalletRef = useRef<{ userId: string; balance: number } | null>(null);
+  const walletRef = useRef<Wallet | null>(null);
   const progressSignalRef = useRef<{ userId: string | null; level: number }>({
     userId: null,
     level: 0,
@@ -761,6 +793,79 @@ export function AppProvider({ children }: PropsWithChildren) {
   const ackMissionDone = useCallback(() => {
     setMissionQueue((current) => current.slice(1));
   }, []);
+  const dismissRatingCeremony = useCallback((id?: number) => {
+    setRatingCeremony((current) => (current && (id == null || current.id === id) ? null : current));
+  }, []);
+  const dismissTicketEvent = useCallback((id?: number) => {
+    setTicketEvent((current) => (current && (id == null || current.id === id) ? null : current));
+  }, []);
+  const showRankingPositionScene = useCallback(
+    (change: RankingPositionChange, rows: RankingSceneRow[]) => {
+      if (!rows.some((row) => row.isMe)) {
+        return;
+      }
+      signalSeq.current += 1;
+      setRankingScene({ id: signalSeq.current, change, rows });
+    },
+    [],
+  );
+  const dismissRankingScene = useCallback((id?: number) => {
+    setRankingScene((current) => (current && (id == null || current.id === id) ? null : current));
+  }, []);
+
+  /**
+   * Aplica uma leitura de carteira e, só quando a leitura é nova do servidor e
+   * já havia saldo confirmado nesta sessão, emite o movimento local da cena 6.
+   * Erro/ausência de saldo nunca chega aqui e por isso nunca anima.
+   */
+  const applyConfirmedWallet = useCallback(
+    (nextWallet: Wallet, fresh: boolean) => {
+      walletRef.current = nextWallet;
+      setWallet(nextWallet);
+      if (!userId) {
+        return;
+      }
+      const previous = confirmedWalletRef.current;
+      if (!previous || previous.userId !== userId) {
+        confirmedWalletRef.current = { userId, balance: nextWallet.balance };
+        return;
+      }
+      if (!fresh) {
+        return;
+      }
+      const movement = ticketMovement(previous.balance, nextWallet.balance);
+      confirmedWalletRef.current = { userId, balance: nextWallet.balance };
+      if (movement) {
+        signalSeq.current += 1;
+        setTicketEvent({ id: signalSeq.current, movement, createdAt: Date.now() });
+      }
+    },
+    [userId],
+  );
+
+  const applyConfirmedRating = useCallback(
+    (formatId: string, rating: MyRating, fresh: boolean) => {
+      if (sessionRef.current?.userId !== userId) {
+        return;
+      }
+      setRatings((current) => ({ ...current, [formatId]: rating }));
+      const previous = confirmedRatingsRef.current[formatId];
+      if (!previous || previous.userId !== userId) {
+        confirmedRatingsRef.current[formatId] = { userId, rating };
+        return;
+      }
+      if (!fresh) {
+        return;
+      }
+      const plan = ratingCeremonyPlan(previous.rating, rating);
+      confirmedRatingsRef.current[formatId] = { userId, rating };
+      if (plan) {
+        signalSeq.current += 1;
+        setRatingCeremony({ id: signalSeq.current, formatId, plan });
+      }
+    },
+    [userId],
+  );
 
   const setSession = useCallback(async (tokens: Parameters<typeof saveSession>[0]) => {
     const stored = await saveSession(tokens);
@@ -779,7 +884,13 @@ export function AppProvider({ children }: PropsWithChildren) {
     // para a próxima conta.
     clearAvatarImageCache();
     avatarEditRef.current += 1;
+    walletRef.current = null;
+    confirmedWalletRef.current = null;
+    confirmedRatingsRef.current = {};
     setWallet(null);
+    setRatingCeremony(null);
+    setTicketEvent(null);
+    setRankingScene(null);
     setLobbyKeysBalance(null);
     setProgress(null);
     setTrack(null);
@@ -1057,17 +1168,25 @@ export function AppProvider({ children }: PropsWithChildren) {
         ttlMs: CACHE_TTL.wallet,
         force: options?.force,
         shouldApply: () => sessionRef.current?.userId === userId,
-        onUpdate: cacheApply('wallet', setWallet),
+        onUpdate: (data) => {
+          if (sessionRef.current?.userId === userId) {
+            applyConfirmedWallet(data, true);
+          }
+        },
         onRevalidateError: () => markCacheFailure('wallet'),
       });
       if (sessionRef.current?.userId !== userId) {
         return null;
       }
-      setWallet(result.data);
+      // Miss de rede já aplicou pelo `onUpdate`; cache (inclusive stale) só
+      // semeia o saldo confirmado e não dispara animação sozinho.
+      if (result.source !== 'network') {
+        applyConfirmedWallet(result.data, false);
+      }
       noteCacheRead('wallet', result);
       return result.data;
     },
-    [token, userId, markCacheFailure, cacheApply, noteCacheRead],
+    [token, userId, markCacheFailure, applyConfirmedWallet, noteCacheRead],
   );
 
   const loadSeason = useCallback(
@@ -1822,27 +1941,28 @@ export function AppProvider({ children }: PropsWithChildren) {
   );
 
   const loadRating = useCallback(
-    async (formatId: string) => {
+    async (formatId: string, options?: RefreshOptions) => {
       if (!token || !userId) {
         return null;
       }
       const key = userCacheKey(`rating.${formatId}`, userId) as string;
       const result = await cache.load(key, () => api.ratings.me(token, formatId), {
         ttlMs: CACHE_TTL.rating,
+        force: options?.force,
         shouldApply: () => sessionRef.current?.userId === userId,
-        onUpdate: cacheApply('rating', (data) =>
-          setRatings((current) => ({ ...current, [formatId]: data })),
-        ),
+        onUpdate: (data) => applyConfirmedRating(formatId, data, true),
         onRevalidateError: () => markCacheFailure('rating'),
       });
       if (sessionRef.current?.userId !== userId) {
         return null;
       }
-      setRatings((current) => ({ ...current, [formatId]: result.data }));
+      if (result.source !== 'network') {
+        applyConfirmedRating(formatId, result.data, false);
+      }
       noteCacheRead('rating', result);
       return result.data;
     },
-    [token, userId, markCacheFailure, cacheApply, noteCacheRead],
+    [token, userId, markCacheFailure, applyConfirmedRating, noteCacheRead],
   );
 
   /**
@@ -1928,7 +2048,7 @@ export function AppProvider({ children }: PropsWithChildren) {
 
     const nextWallet = patch.wallet;
     if (nextWallet) {
-      setWallet((current) => mergeWallet(current, nextWallet));
+      applyConfirmedWallet(mergeWallet(walletRef.current, nextWallet), true);
       noteBootstrapFresh('wallet');
     }
 
@@ -1987,7 +2107,14 @@ export function AppProvider({ children }: PropsWithChildren) {
     }
 
     return 'bootstrap';
-  }, [token, userId, commitQueueSnapshot, noteBootstrapFresh, applyServerCardState]);
+  }, [
+    token,
+    userId,
+    commitQueueSnapshot,
+    noteBootstrapFresh,
+    applyServerCardState,
+    applyConfirmedWallet,
+  ]);
 
   const refreshCore = useCallback(
     async (options?: RefreshOptions) => {
@@ -2583,6 +2710,13 @@ export function AppProvider({ children }: PropsWithChildren) {
       missionQueue,
       dismissLevelUp,
       ackMissionDone,
+      ratingCeremony,
+      dismissRatingCeremony,
+      ticketEvent,
+      dismissTicketEvent,
+      rankingScene,
+      showRankingPositionScene,
+      dismissRankingScene,
       matches,
       queue,
       matchedEntry,
@@ -2695,6 +2829,13 @@ export function AppProvider({ children }: PropsWithChildren) {
       missionQueue,
       dismissLevelUp,
       ackMissionDone,
+      ratingCeremony,
+      dismissRatingCeremony,
+      ticketEvent,
+      dismissTicketEvent,
+      rankingScene,
+      showRankingPositionScene,
+      dismissRankingScene,
       matches,
       queue,
       matchedEntry,

@@ -876,7 +876,7 @@ export function CatalogCheckoutScreen() {
       SecureStore.deleteItemAsync(storedOrderKey).catch(() => undefined),
       clearIdempotencyKeys(kind, code),
       loadBillingCatalog().catch(() => null),
-      loadWallet().catch(() => null),
+      loadWallet({ force: true }).catch(() => null),
     ]);
   }, [code, kind, loadBillingCatalog, loadWallet, storedOrderKey]);
 

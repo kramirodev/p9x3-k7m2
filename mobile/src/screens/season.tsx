@@ -1395,7 +1395,7 @@ function useCeremony() {
 
 function RewardClaim() {
   const nav = useNav();
-  const { session, track, progress, loadSeason, loadProfile } = useApp();
+  const { session, track, progress, loadSeason, loadProfile, loadWallet } = useApp();
   const paramLevel = typeof nav.params.level === 'number' ? nav.params.level : null;
   const paramXpRequired = typeof nav.params.xpRequired === 'number' ? nav.params.xpRequired : null;
   const trackItem =
@@ -1446,6 +1446,9 @@ function RewardClaim() {
       // Um card resgatado entra em `owned_theme_ids`; relê o perfil do servidor
       // para o seletor de card refletir a nova posse sem cache local.
       void loadProfile({ force: true }).catch(() => undefined);
+      // Recompensa com ingressos: relê o saldo confirmado para a cena 6 animar
+      // só no ícone/saldo quando a carteira aparecer.
+      void loadWallet({ force: true }).catch(() => undefined);
       // Só depois da confirmação do servidor a cerimônia recebe o payload real.
       nav.replace('reward-claimed', {
         ...rewardClaimPayload(claimed, { level, itemName, track: itemTrack }),
