@@ -15,6 +15,8 @@ export const CACHE_TTL = {
   notifications: 30_000,
   /** Temporada/progresso: missões e XP não mudam a cada segundo. */
   season: 120_000,
+  /** Coleção de insígnias: só muda em equipar/remover (que atualiza o cache). */
+  insignias: 120_000,
   seasonPass: 60_000,
   passPlans: 300_000,
   pass: 60_000,
