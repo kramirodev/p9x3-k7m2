@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Image, Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { api, ApiError } from '../api/client';
 import type { Insignia } from '../api/types';
+import { cache, CACHE_TTL, userCacheKey } from '../cache';
+import { useEntryPerf } from '../perf/useEntryPerf';
 import { useApp } from '../state/app';
 import { insigniaSheetSections } from '../state/insigniaCopy';
 import { useNav, useTheme } from '../state/context';
@@ -44,12 +46,14 @@ const SCREEN_ID = 'badges';
 
 type CollectionStatus = 'loading' | 'ready' | 'error' | 'unavailable';
 
+type InsigniaCollection = { insignias: Insignia[] };
+
 function isNotFound(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
 }
 
 /** Arte da insígnia com fallback local quando o `art_ref` não tem asset. */
-function InsigniaArt({ item, size }: { item: Insignia; size: number }) {
+const InsigniaArt = memo(function InsigniaArt({ item, size }: { item: Insignia; size: number }) {
   const { palette } = useTheme();
   const gradientId = `insignia-lock-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const locked = !item.earned;
@@ -100,7 +104,7 @@ function InsigniaArt({ item, size }: { item: Insignia; size: number }) {
       }
     />
   );
-}
+});
 
 /** Prévia da arte local quando o servidor não entrega a coleção. */
 function LocalArtPreview() {
@@ -130,6 +134,214 @@ function LocalArtPreview() {
 }
 
 /**
+ * Bloco fixo da coleção (perfil + grade). Fica memoizado para que abrir o
+ * sheet de detalhe não recrie as 10 imagens e os cartões da tela inteira.
+ */
+const InsigniaCollectionContent = memo(function InsigniaCollectionContent({
+  items,
+  slots,
+  earned,
+  onOpen,
+}: {
+  items: Insignia[];
+  slots: (Insignia | null)[];
+  earned: number;
+  onOpen: (item: Insignia) => void;
+}) {
+  const { palette } = useTheme();
+  return (
+    <>
+      <Card tone="flat" padding={14}>
+        <Row between gap={8}>
+          <Txt variant="h3">No seu perfil</Txt>
+          <Txt variant="tiny">
+            {slots.filter(Boolean).length} de {INSIGNIA_SLOTS.length}
+          </Txt>
+        </Row>
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+          {slots.map((item, index) => {
+            const slot = INSIGNIA_SLOTS[index];
+            if (!item) {
+              return (
+                <View
+                  key={`slot-${slot}`}
+                  accessible
+                  accessibilityLabel={`Espaço ${slot} livre`}
+                  style={{
+                    flex: 1,
+                    minHeight: 84,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 4,
+                    padding: 8,
+                    borderRadius: 14,
+                    borderWidth: 1,
+                    borderStyle: 'dashed',
+                    borderColor: palette.line,
+                  }}
+                >
+                  <Icon name="plus" size={18} color={palette.muted} />
+                  <Txt variant="tiny" align="center">
+                    Livre
+                  </Txt>
+                </View>
+              );
+            }
+            return (
+              <Pressable
+                key={`slot-${slot}`}
+                onPress={() => onOpen(item)}
+                accessibilityRole="button"
+                accessibilityLabel={`Espaço ${slot}: ${item.name}, equipada. Toque para ver, trocar ou remover.`}
+                accessibilityState={{ selected: true }}
+                style={({ pressed }) => ({
+                  flex: 1,
+                  minHeight: 84,
+                  alignItems: 'center',
+                  gap: 4,
+                  padding: 8,
+                  borderRadius: 14,
+                  borderWidth: 1,
+                  borderColor: palette.line,
+                  backgroundColor: palette.surface,
+                  opacity: pressed ? 0.92 : 1,
+                })}
+              >
+                <InsigniaArt item={item} size={40} />
+                <Text
+                  numberOfLines={2}
+                  style={{
+                    fontSize: 11,
+                    lineHeight: 14,
+                    fontWeight: '700',
+                    textAlign: 'center',
+                    color: palette.ink,
+                  }}
+                >
+                  {item.name}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <Txt variant="tiny" style={{ marginTop: 8 }}>
+          Equipar outra insígnia no mesmo espaço substitui a atual; o espaço também pode ficar
+          livre.
+        </Txt>
+      </Card>
+
+      <Row between gap={8}>
+        <Txt variant="h3">Coleção</Txt>
+        <Badge tone={earned > 0 ? 'lime' : 'default'}>
+          {earned} DE {items.length}
+        </Badge>
+      </Row>
+
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {items.map((item) => {
+          const equipped = item.equipped_slot !== null;
+          return (
+            <Pressable
+              key={item.code}
+              onPress={() => onOpen(item)}
+              accessibilityRole="button"
+              accessibilityLabel={`${item.name}. ${
+                item.earned ? 'Conquistada' : 'Bloqueada, não pode ser equipada'
+              }.${equipped ? ` Equipada no espaço ${item.equipped_slot}.` : ''}`}
+              accessibilityHint="Abre nome, descrição e critério."
+              accessibilityState={{ selected: equipped }}
+              style={({ pressed }) => ({
+                width: '31%',
+                minWidth: 96,
+                flexGrow: 1,
+                alignItems: 'center',
+                gap: 6,
+                paddingVertical: 12,
+                paddingHorizontal: 6,
+                borderRadius: 16,
+                borderWidth: 1,
+                borderColor: equipped ? palette.lineStrong : palette.line,
+                backgroundColor: palette.surface2,
+                opacity: pressed ? 0.92 : 1,
+              })}
+            >
+              <View
+                style={{
+                  width: 72,
+                  height: 72,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <InsigniaArt item={item} size={72} />
+                {item.earned ? null : (
+                  <View
+                    style={{
+                      position: 'absolute',
+                      right: 0,
+                      bottom: 0,
+                      width: 22,
+                      height: 22,
+                      borderRadius: 11,
+                      backgroundColor: palette.surface3,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Icon name="lock" size={12} color={palette.muted} />
+                  </View>
+                )}
+                {equipped ? (
+                  <View
+                    style={{
+                      position: 'absolute',
+                      left: 0,
+                      top: 0,
+                      paddingHorizontal: 6,
+                      paddingVertical: 2,
+                      borderRadius: 999,
+                      backgroundColor: palette.lime,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 9,
+                        lineHeight: 11,
+                        fontWeight: '800',
+                        color: palette.brandInk,
+                      }}
+                    >
+                      {item.equipped_slot}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+              <Text
+                numberOfLines={2}
+                style={{
+                  fontSize: 12,
+                  lineHeight: 15,
+                  fontWeight: item.earned ? '800' : '600',
+                  textAlign: 'center',
+                  color: item.earned ? palette.ink : palette.muted,
+                }}
+              >
+                {item.name}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      <Txt variant="tiny">
+        Toque para ver o critério. Insígnias bloqueadas não podem ser equipadas até serem
+        conquistadas.
+      </Txt>
+    </>
+  );
+});
+
+/**
  * Coleção de insígnias (Fase 7.1).
  *
  * A lista, o estado, o critério e o id equipável vêm de
@@ -142,46 +354,110 @@ export function InsigniasScreen() {
   const { palette } = useTheme();
   const { session, loadSeason } = useApp();
   const token = session?.accessToken ?? null;
+  const userId = session?.userId ?? null;
+  const cacheKey = useMemo(() => userCacheKey('insignias', userId), [userId]);
 
-  const [items, setItems] = useState<Insignia[]>([]);
-  const [status, setStatus] = useState<CollectionStatus>(token ? 'loading' : 'error');
+  // Reabrir a tela com o snapshot em memória pinta o conteúdo já no primeiro
+  // frame; sem cache fresco, mantém o skeleton e busca no servidor.
+  const [cachedOnMount] = useState<Insignia[] | null>(() => {
+    if (!token || !cacheKey) {
+      return null;
+    }
+    const cached = cache.peek<InsigniaCollection>(cacheKey)?.value.insignias;
+    return Array.isArray(cached) ? cached : null;
+  });
+  const [items, setItems] = useState<Insignia[]>(cachedOnMount ?? []);
+  const [status, setStatus] = useState<CollectionStatus>(() => {
+    if (!token) {
+      return 'error';
+    }
+    if (cachedOnMount === null) {
+      return 'loading';
+    }
+    return cachedOnMount.length ? 'ready' : 'unavailable';
+  });
   const [loadError, setLoadError] = useState<string | null>(
     token ? null : insigniasLoadErrorCopy('unauthorized', 401),
   );
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busySlot, setBusySlot] = useState<number | null>(null);
+  const itemsRef = useRef(items);
+  const activeRef = useRef(true);
+
+  useEffect(() => {
+    activeRef.current = true;
+    return () => {
+      activeRef.current = false;
+    };
+  }, []);
+
+  const applyCollection = useCallback((collection: Insignia[]) => {
+    if (!activeRef.current) {
+      return;
+    }
+    itemsRef.current = collection;
+    setItems(collection);
+    setStatus(collection.length ? 'ready' : 'unavailable');
+    setLoadError(null);
+  }, []);
 
   const load = useCallback(
-    (silent = false) => {
+    (silent = false, force = false) => {
       if (!token) {
         return;
       }
+      const handleFailure = (error: unknown) => {
+        if (!activeRef.current) {
+          return;
+        }
+        // 404: servidor sem a rota. Não inventa coleção nem conquista.
+        if (isNotFound(error)) {
+          if (cacheKey) {
+            void cache.invalidate(cacheKey);
+          }
+          applyCollection([]);
+          return;
+        }
+        if (silent) {
+          return;
+        }
+        if (itemsRef.current.length > 0) {
+          // Mantém a coleção já visível se a atualização em segundo plano falhar.
+          return;
+        }
+        const code = error instanceof ApiError ? error.code : '';
+        const http = error instanceof ApiError ? error.status : 0;
+        setStatus('error');
+        setLoadError(insigniasLoadErrorCopy(code, http));
+      };
+      if (!cacheKey) {
+        api.progress
+          .insignias(token)
+          .then((collection) => applyCollection(collection.insignias))
+          .catch(handleFailure);
+        return;
+      }
+      if (!force) {
+        const cached = cache.peek<InsigniaCollection>(cacheKey);
+        if (cached) {
+          applyCollection(cached.value.insignias);
+          if (!cached.stale) {
+            return;
+          }
+        }
+      }
+      // A rede atualiza o conteúdo na hora; a gravação no armazenamento fica
+      // em segundo plano para não atrasar a pintura da tela.
       api.progress
         .insignias(token)
         .then((collection) => {
-          setItems(collection.insignias);
-          setStatus(collection.insignias.length ? 'ready' : 'unavailable');
-          setLoadError(null);
+          applyCollection(collection.insignias);
+          void cache.seed(cacheKey, collection, CACHE_TTL.insignias);
         })
-        .catch((error: unknown) => {
-          // 404: servidor sem a rota. Não inventa coleção nem conquista.
-          if (isNotFound(error)) {
-            setItems([]);
-            setStatus('unavailable');
-            setLoadError(null);
-            return;
-          }
-          if (silent) {
-            return;
-          }
-          const code = error instanceof ApiError ? error.code : '';
-          const http = error instanceof ApiError ? error.status : 0;
-          setStatus('error');
-          setLoadError(insigniasLoadErrorCopy(code, http));
-        });
+        .catch(handleFailure);
     },
-    [token],
+    [applyCollection, cacheKey, token],
   );
 
   useEffect(() => {
@@ -189,8 +465,10 @@ export function InsigniasScreen() {
   }, [load]);
 
   useScreenFocus(SCREEN_ID, () => {
-    load(true);
+    load(true, true);
   });
+
+  useEntryPerf('badges', status !== 'loading');
 
   const selected = useMemo(
     () => items.find((item) => item.code === selectedCode) ?? null,
@@ -211,21 +489,24 @@ export function InsigniasScreen() {
   const equippedSlot = selected?.equipped_slot ?? null;
   const earned = earnedInsigniaCount(items);
 
-  const openItem = (item: Insignia) => {
-    if (busySlot !== null) {
-      return;
-    }
-    setActionError(null);
-    setSelectedCode(item.code);
-  };
+  const openItem = useCallback(
+    (item: Insignia) => {
+      if (busySlot !== null) {
+        return;
+      }
+      setActionError(null);
+      setSelectedCode(item.code);
+    },
+    [busySlot],
+  );
 
-  const closeSheet = () => {
+  const closeSheet = useCallback(() => {
     if (busySlot !== null) {
       return;
     }
     setSelectedCode(null);
     setActionError(null);
-  };
+  }, [busySlot]);
 
   const equip = async (slot: number) => {
     if (!token || !selected || !selectedBadgeId || busySlot !== null) {
@@ -238,9 +519,13 @@ export function InsigniasScreen() {
       const confirmedSlot = updated.equipped_slot ?? slot;
       // Reflete o estado devolvido pelo servidor; depois busca a verdade da
       // coleção em segundo plano para o caso de outra aba ter mudado algo.
-      setItems((current) => [...applyEquippedSlot(current, selected.code, confirmedSlot)]);
+      const next = [...applyEquippedSlot(itemsRef.current, selected.code, confirmedSlot)];
+      applyCollection(next);
+      if (cacheKey) {
+        void cache.seed(cacheKey, { insignias: next }, CACHE_TTL.insignias);
+      }
       nav.toast(`${selected.name} equipada no espaço ${confirmedSlot}.`);
-      load(true);
+      load(true, true);
       void loadSeason().catch(() => undefined);
     } catch (error) {
       const code = error instanceof ApiError ? error.code : '';
@@ -260,9 +545,13 @@ export function InsigniasScreen() {
     try {
       // 204 é a confirmação: só agora o espaço sai da UI.
       await api.progress.unequipBadge(token, slot);
-      setItems((current) => [...applyUnequippedSlot(current, slot)]);
+      const next = [...applyUnequippedSlot(itemsRef.current, slot)];
+      applyCollection(next);
+      if (cacheKey) {
+        void cache.seed(cacheKey, { insignias: next }, CACHE_TTL.insignias);
+      }
       nav.toast(`${selected.name} removida do espaço ${slot}.`);
-      load(true);
+      load(true, true);
       void loadSeason().catch(() => undefined);
     } catch (error) {
       const code = error instanceof ApiError ? error.code : '';
@@ -289,7 +578,7 @@ export function InsigniasScreen() {
                 tone="primary"
                 onPress={() => {
                   setStatus('loading');
-                  load();
+                  load(false, true);
                 }}
               >
                 Tentar de novo
@@ -308,7 +597,7 @@ export function InsigniasScreen() {
                   tone="primary"
                   onPress={() => {
                     setStatus('loading');
-                    load();
+                    load(false, true);
                   }}
                 >
                   Tentar de novo
@@ -323,194 +612,12 @@ export function InsigniasScreen() {
         ) : null}
 
         {status === 'ready' ? (
-          <>
-            <Card tone="flat" padding={14}>
-              <Row between gap={8}>
-                <Txt variant="h3">No seu perfil</Txt>
-                <Txt variant="tiny">
-                  {slots.filter(Boolean).length} de {INSIGNIA_SLOTS.length}
-                </Txt>
-              </Row>
-              <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
-                {slots.map((item, index) => {
-                  const slot = INSIGNIA_SLOTS[index];
-                  if (!item) {
-                    return (
-                      <View
-                        key={`slot-${slot}`}
-                        accessible
-                        accessibilityLabel={`Espaço ${slot} livre`}
-                        style={{
-                          flex: 1,
-                          minHeight: 84,
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: 4,
-                          padding: 8,
-                          borderRadius: 14,
-                          borderWidth: 1,
-                          borderStyle: 'dashed',
-                          borderColor: palette.line,
-                        }}
-                      >
-                        <Icon name="plus" size={18} color={palette.muted} />
-                        <Txt variant="tiny" align="center">
-                          Livre
-                        </Txt>
-                      </View>
-                    );
-                  }
-                  return (
-                    <Pressable
-                      key={`slot-${slot}`}
-                      onPress={() => openItem(item)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Espaço ${slot}: ${item.name}, equipada. Toque para ver, trocar ou remover.`}
-                      accessibilityState={{ selected: true }}
-                      style={({ pressed }) => ({
-                        flex: 1,
-                        minHeight: 84,
-                        alignItems: 'center',
-                        gap: 4,
-                        padding: 8,
-                        borderRadius: 14,
-                        borderWidth: 1,
-                        borderColor: palette.line,
-                        backgroundColor: palette.surface,
-                        opacity: pressed ? 0.92 : 1,
-                      })}
-                    >
-                      <InsigniaArt item={item} size={40} />
-                      <Text
-                        numberOfLines={2}
-                        style={{
-                          fontSize: 11,
-                          lineHeight: 14,
-                          fontWeight: '700',
-                          textAlign: 'center',
-                          color: palette.ink,
-                        }}
-                      >
-                        {item.name}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-              <Txt variant="tiny" style={{ marginTop: 8 }}>
-                Equipar outra insígnia no mesmo espaço substitui a atual; o espaço também pode ficar
-                livre.
-              </Txt>
-            </Card>
-
-            <Row between gap={8}>
-              <Txt variant="h3">Coleção</Txt>
-              <Badge tone={earned > 0 ? 'lime' : 'default'}>
-                {earned} DE {items.length}
-              </Badge>
-            </Row>
-
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              {items.map((item) => {
-                const equipped = item.equipped_slot !== null;
-                return (
-                  <Pressable
-                    key={item.code}
-                    onPress={() => openItem(item)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${item.name}. ${
-                      item.earned ? 'Conquistada' : 'Bloqueada, não pode ser equipada'
-                    }.${equipped ? ` Equipada no espaço ${item.equipped_slot}.` : ''}`}
-                    accessibilityHint="Abre nome, descrição e critério."
-                    accessibilityState={{ selected: equipped }}
-                    style={({ pressed }) => ({
-                      width: '31%',
-                      minWidth: 96,
-                      flexGrow: 1,
-                      alignItems: 'center',
-                      gap: 6,
-                      paddingVertical: 12,
-                      paddingHorizontal: 6,
-                      borderRadius: 16,
-                      borderWidth: 1,
-                      borderColor: equipped ? palette.lineStrong : palette.line,
-                      backgroundColor: palette.surface2,
-                      opacity: pressed ? 0.92 : 1,
-                    })}
-                  >
-                    <View
-                      style={{
-                        width: 72,
-                        height: 72,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <InsigniaArt item={item} size={72} />
-                      {item.earned ? null : (
-                        <View
-                          style={{
-                            position: 'absolute',
-                            right: 0,
-                            bottom: 0,
-                            width: 22,
-                            height: 22,
-                            borderRadius: 11,
-                            backgroundColor: palette.surface3,
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                        >
-                          <Icon name="lock" size={12} color={palette.muted} />
-                        </View>
-                      )}
-                      {equipped ? (
-                        <View
-                          style={{
-                            position: 'absolute',
-                            left: 0,
-                            top: 0,
-                            paddingHorizontal: 6,
-                            paddingVertical: 2,
-                            borderRadius: 999,
-                            backgroundColor: palette.lime,
-                          }}
-                        >
-                          <Text
-                            style={{
-                              fontSize: 9,
-                              lineHeight: 11,
-                              fontWeight: '800',
-                              color: palette.brandInk,
-                            }}
-                          >
-                            {item.equipped_slot}
-                          </Text>
-                        </View>
-                      ) : null}
-                    </View>
-                    <Text
-                      numberOfLines={2}
-                      style={{
-                        fontSize: 12,
-                        lineHeight: 15,
-                        fontWeight: item.earned ? '800' : '600',
-                        textAlign: 'center',
-                        color: item.earned ? palette.ink : palette.muted,
-                      }}
-                    >
-                      {item.name}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            <Txt variant="tiny">
-              Toque para ver o critério. Insígnias bloqueadas não podem ser equipadas até serem
-              conquistadas.
-            </Txt>
-          </>
+          <InsigniaCollectionContent
+            items={items}
+            slots={slots}
+            earned={earned}
+            onOpen={openItem}
+          />
         ) : null}
 
         <BottomSheetFrame
