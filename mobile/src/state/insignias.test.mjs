@@ -12,6 +12,14 @@ import {
   normalizeInsigniaKey,
   unequipBadgeErrorCopy,
 } from './insignias.ts';
+import {
+  INSIGNIA_ART_KEYS,
+  INSIGNIA_OPTICAL_SCALE,
+  INSIGNIA_OPTICAL_TARGET_HEIGHT,
+  INSIGNIA_VISUAL_HEIGHT,
+  insigniaArtLayout,
+  insigniaOpticalScale,
+} from '../ui/insigniaGeometry.ts';
 
 const insignia = (overrides = {}) => ({
   code: 'trono',
@@ -104,4 +112,41 @@ test('insígnias: erro de remover tem copy humana e mantém o estado', () => {
   assert.match(offline, /continua no espaço/i);
   assert.match(unequipBadgeErrorCopy('unauthorized', 401), /sessão/i);
   assert.match(unequipBadgeErrorCopy('', 500), /Tente de novo/);
+});
+
+test('insígnias: toda arte conhecida tem ajuste óptico e altura visual uniforme', () => {
+  for (const key of INSIGNIA_ART_KEYS) {
+    const scale = INSIGNIA_OPTICAL_SCALE[key];
+    assert.ok(Number.isFinite(scale) && scale > 0, key);
+    const visual = scale * INSIGNIA_VISUAL_HEIGHT[key];
+    assert.ok(Math.abs(visual - INSIGNIA_OPTICAL_TARGET_HEIGHT) < 1e-9, key);
+    assert.equal(insigniaOpticalScale(key), scale);
+  }
+  assert.equal(insigniaOpticalScale('code-desconhecido'), 1);
+  assert.equal(insigniaOpticalScale(null), 1);
+});
+
+test('insígnias: o box é o mesmo para todos os códigos e a arte só é ajustada por dentro', () => {
+  for (const size of [24, 40, 72, 76, 96]) {
+    const layouts = INSIGNIA_ART_KEYS.map((key) => ({ key, ...insigniaArtLayout(key, size) }));
+    for (const { key, box, art } of layouts) {
+      assert.equal(box, size, key);
+      assert.ok(Math.abs(art - size * INSIGNIA_OPTICAL_SCALE[key]) <= 0.5, key);
+    }
+    const visuallySmall = layouts.map(({ key, art }) => ({
+      key,
+      height: art * INSIGNIA_VISUAL_HEIGHT[key],
+    }));
+    const min = Math.min(...visuallySmall.map((item) => item.height));
+    const max = Math.max(...visuallySmall.map((item) => item.height));
+    assert.ok(max - min <= 1, size + ': ' + (max - min));
+  }
+  // Os três do perfil: Honrado diminui, Fundador cresce, Caçador fica.
+  const at76 = Object.fromEntries(
+    INSIGNIA_ART_KEYS.map((key) => [key, insigniaArtLayout(key, 76).art]),
+  );
+  assert.ok(at76['o-honrado'] < at76['cacador-de-gigantes']);
+  assert.ok(at76.fundador > at76['cacador-de-gigantes']);
+  assert.equal(insigniaArtLayout('o-honrado', 76).box, insigniaArtLayout('fundador', 76).box);
+  assert.deepEqual(insigniaArtLayout('fundador', 0), { box: 24, art: 26 });
 });
