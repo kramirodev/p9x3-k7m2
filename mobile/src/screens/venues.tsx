@@ -19,6 +19,12 @@ import { CASUAL_NO_OP_NOTICE } from '../state/ceremonies';
 import { eloFromProgress } from '../state/elo';
 import { honorRecordFor, honorWindowStatus } from '../state/honor';
 import { matchOriginDetailLabel, matchOriginLabel } from '../state/matchOrigin';
+import {
+  MATCH_TABS,
+  matchParticipantCountLabel,
+  matchesForTab,
+  type MatchTab,
+} from '../state/matchList';
 import { useClosedLobbyName } from '../state/useClosedLobbyName';
 import { useNav, useTheme, type Params } from '../state/context';
 import { useActiveInterval } from '../state/useActiveInterval';
@@ -2536,7 +2542,7 @@ function Matches() {
   const nav = useNav();
   const { palette } = useTheme();
   const { matches, loadMatches, primaryFormatId, loadRating } = useApp();
-  const [tab, setTab] = useState('Próximas');
+  const [tab, setTab] = useState<MatchTab>('Próximas');
   const [now] = useState(() => Date.now());
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -2593,21 +2599,7 @@ function Matches() {
       .finally(() => setLoading(false));
   };
   useActiveInterval(() => loadMatches().catch(() => undefined), 15_000);
-  const filtered = useMemo(() => {
-    if (tab === 'Próximas') {
-      return matches.filter((match) => new Date(match.scheduled_start_at).getTime() > now);
-    }
-    if (tab === 'Histórico') {
-      return matches.filter((match) =>
-        ['FINALIZED', 'CANCELLED', 'EXPIRED', 'VOIDED'].includes(match.state),
-      );
-    }
-    return matches.filter((match) =>
-      ['PENDING_CONFIRMATION', 'READY', 'IN_PROGRESS', 'RESULT_PENDING', 'DISPUTED'].includes(
-        match.state,
-      ),
-    );
-  }, [matches, tab, now]);
+  const filtered = useMemo(() => matchesForTab(matches, tab, now), [matches, tab, now]);
   const sorted = useMemo(
     () =>
       [...filtered].sort(
@@ -2616,6 +2608,20 @@ function Matches() {
           new Date(right.scheduled_start_at).getTime(),
       ),
     [filtered],
+  );
+  // A agenda do herói olha para todas as partidas ativas/próximas, não só a
+  // aba selecionada: uma pendência em "Em andamento" continua sendo o próximo
+  // jogo mesmo com "Próximas" vazia.
+  const agendaMatch = useMemo(
+    () =>
+      [...matchesForTab(matches, 'Próximas', now), ...matchesForTab(matches, 'Em andamento', now)]
+        .sort(
+          (left, right) =>
+            new Date(left.scheduled_start_at).getTime() -
+            new Date(right.scheduled_start_at).getTime(),
+        )
+        .at(0),
+    [matches, now],
   );
 
   const dayLabel = (iso: string) => {
@@ -2667,7 +2673,7 @@ function Matches() {
         titleSize={60}
         titleColor="ink"
         kickerTone="muted"
-        kicker={`Agenda · ${sorted[0] ? `${dayLabel(sorted[0].scheduled_start_at)} ${timeOnly(sorted[0].scheduled_start_at)}` : 'sem partidas'}`}
+        kicker={`Agenda · ${agendaMatch ? `${dayLabel(agendaMatch.scheduled_start_at)} ${timeOnly(agendaMatch.scheduled_start_at)}` : 'sem partidas'}`}
         subtitle="Seu próximo jogo abre check-in em instantes. Confirme presença no horário."
       />
 
@@ -2679,7 +2685,7 @@ function Matches() {
           borderBottomColor: palette.line,
         }}
       >
-        {['Próximas', 'Em andamento', 'Histórico'].map((item) => {
+        {MATCH_TABS.map((item) => {
           const active = tab === item;
           return (
             <Pressable
@@ -2737,7 +2743,6 @@ function Matches() {
           />
           {sorted.map((match) => {
             const next = match.id === nextId;
-            const participants = match.participants?.length ?? 0;
             const done = ['FINALIZED', 'CANCELLED', 'EXPIRED', 'VOIDED'].includes(match.state);
             const action = nextMatchAction(match);
             return (
@@ -2759,12 +2764,20 @@ function Matches() {
                 <View
                   style={{
                     flexDirection: 'row',
-                    alignItems: 'baseline',
+                    alignItems: 'flex-start',
                     justifyContent: 'space-between',
                     gap: 12,
                   }}
                 >
-                  <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10 }}>
+                  <View
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      flexDirection: 'row',
+                      alignItems: 'baseline',
+                      gap: 10,
+                    }}
+                  >
                     <Text
                       style={{
                         fontFamily: displayFamily,
@@ -2779,6 +2792,8 @@ function Matches() {
                     </Text>
                     <Text
                       style={{
+                        flex: 1,
+                        minWidth: 0,
                         fontSize: 11,
                         lineHeight: 15,
                         fontWeight: '800',
@@ -2791,15 +2806,18 @@ function Matches() {
                     </Text>
                   </View>
                   <Text
+                    numberOfLines={1}
                     style={{
+                      flexShrink: 0,
                       fontSize: 12,
                       lineHeight: 16,
                       fontWeight: '700',
+                      textAlign: 'right',
                       color: next ? palette.ink : palette.muted,
                       fontVariant: ['tabular-nums'],
                     }}
                   >
-                    {`${participants} jogadores`}
+                    {matchParticipantCountLabel(match.participants)}
                   </Text>
                 </View>
                 <View
@@ -2813,7 +2831,6 @@ function Matches() {
                 >
                   <View style={{ gap: 2 }}>
                     <Text
-                      numberOfLines={1}
                       style={{
                         fontSize: 15,
                         lineHeight: 21,
@@ -2878,7 +2895,13 @@ function Matches() {
                 ? 'Nenhuma partida futura'
                 : 'Nenhuma partida em andamento'
           }
-          text="Quando você confirmar uma partida, ela aparece aqui."
+          text={
+            tab === 'Histórico'
+              ? 'Partidas encerradas, canceladas ou expiradas ficam aqui.'
+              : tab === 'Próximas'
+                ? 'Quando uma partida for confirmada para os próximos horários, ela aparece aqui.'
+                : 'Partidas aguardando confirmação, em quadra ou com resultado pendente aparecem aqui.'
+          }
           actions={
             <Btn tone="primary" icon="search" onPress={() => nav.go('queue', { mode: 'casual' })}>
               Buscar partida
