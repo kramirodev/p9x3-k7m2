@@ -5,11 +5,13 @@ import { api, ApiError } from '../api/client';
 import type { LobbyKeyLedgerEntry, LobbyKeys } from '../api/types';
 import { cache, CACHE_TTL, userCacheKey } from '../cache';
 import { useEntryPerf } from '../perf/useEntryPerf';
+import { lobbyKeysBalanceOf } from '../state/ceremonies';
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
 import { shortDateTime, dateOnly } from '../ui/datetime';
 import { ScreenHero, SectionTitle } from '../ui/editorial';
 import { Icon } from '../ui/icons';
+import { KeyBalance } from '../ui/KeyBalance';
 import { ReferralBlock } from './referral';
 import {
   Badge,
@@ -41,16 +43,7 @@ function isMissingKeysError(error: unknown): boolean {
 }
 
 export function lobbyKeyBalance(data: LobbyKeys | null): number | null {
-  if (!data) {
-    return null;
-  }
-  const value = data.balance ?? data.available;
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    return value;
-  }
-  return Array.isArray(data.keys)
-    ? data.keys.filter((key) => key.status === 'available').length
-    : null;
+  return lobbyKeysBalanceOf(data);
 }
 
 function eventLedger(data: LobbyKeys | null): LobbyKeyLedgerEntry[] {
@@ -158,7 +151,14 @@ function entryLabel(entry: LobbyKeyLedgerEntry): string {
 export function LobbyKeysScreen() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { session, profile, loadProfile } = useApp();
+  const {
+    session,
+    profile,
+    loadProfile,
+    lobbyKeysBalance,
+    applyConfirmedLobbyKeys,
+    refreshLobbyKeys,
+  } = useApp();
   const [data, setData] = useState<LobbyKeys | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(
     session ? 'loading' : 'ready',
@@ -177,37 +177,40 @@ export function LobbyKeysScreen() {
       return;
     }
     let active = true;
-    const apply = (value: LobbyKeys | null) => {
+    const apply = (value: LobbyKeys | null, fresh: boolean) => {
       if (!active) {
         return;
       }
       setData(value);
       setStatus('ready');
       setStale(false);
+      if (value) {
+        applyConfirmedLobbyKeys(value, fresh);
+      }
     };
     cache
       .load(key, () => api.lobbyKeys.get(session.accessToken), {
         ttlMs: CACHE_TTL.keys,
-        onUpdate: (value) => apply(value),
+        onUpdate: (value) => apply(value, true),
         onRevalidateError: (error) => {
           if (!active) {
             return;
           }
           if (isMissingKeysError(error)) {
-            apply(null);
+            apply(null, false);
             return;
           }
           // Mantém o extrato salvo e sinaliza que a atualização falhou.
           setStale(true);
         },
       })
-      .then((result) => apply(result.data))
+      .then((result) => apply(result.data, result.source === 'network'))
       .catch((error) => {
         if (!active) {
           return;
         }
         if (isMissingKeysError(error)) {
-          apply(null);
+          apply(null, false);
           return;
         }
         setStatus('error');
@@ -215,7 +218,7 @@ export function LobbyKeysScreen() {
     return () => {
       active = false;
     };
-  }, [retry, session]);
+  }, [applyConfirmedLobbyKeys, retry, session]);
 
   useEffect(() => {
     if (session && !profile) {
@@ -223,7 +226,7 @@ export function LobbyKeysScreen() {
     }
   }, [loadProfile, profile, session]);
 
-  const balance = lobbyKeyBalance(data);
+  const balance = lobbyKeysBalance ?? lobbyKeyBalance(data);
   const expiresAt = expiryOf(data);
   const ledger = ledgerOf(data);
   const filtered = ledger.filter((entry) => filter === 'all' || entryKind(entry) === filter);
@@ -233,11 +236,13 @@ export function LobbyKeysScreen() {
 
   const retryLoad = useCallback(() => {
     setStatus('loading');
+    void refreshLobbyKeys();
     setRetry((value) => value + 1);
-  }, []);
+  }, [refreshLobbyKeys]);
   const retryCached = useCallback(() => {
+    void refreshLobbyKeys();
     setRetry((value) => value + 1);
-  }, []);
+  }, [refreshLobbyKeys]);
 
   if (status === 'loading') {
     return (
@@ -283,31 +288,7 @@ export function LobbyKeysScreen() {
       ) : null}
 
       <Card tone="flat" padding={16}>
-        <Row between gap={12}>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Txt variant="label">Saldo de chaves</Txt>
-            <Text
-              style={{
-                marginTop: 2,
-                fontFamily: displayFamily,
-                fontSize: 58,
-                lineHeight: 60,
-                color: palette.ink,
-                fontVariant: ['tabular-nums'],
-              }}
-            >
-              {balance == null ? '—' : balance}
-            </Text>
-            <Txt variant="tiny">
-              {balance == null
-                ? 'Sem saldo registrado'
-                : balance === 1
-                  ? '1 chave disponível'
-                  : `${balance} chaves disponíveis`}
-            </Txt>
-          </View>
-          <Icon name="key" size={38} color={palette.limeDeep} />
-        </Row>
+        <KeyBalance balance={balance} variant="card" />
         <Txt variant="tiny" style={{ marginTop: 10 }}>
           1 chave = 1 lobby aberto na fila casual. Lobby só de convidados é grátis.
         </Txt>

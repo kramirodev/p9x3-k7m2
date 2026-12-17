@@ -619,7 +619,7 @@ function Wallet() {
         />
       </TutorialAnchor>
 
-      <TicketBalance balance={wallet?.balance ?? null} active={nav.id === 'wallet'} variant="row" />
+      <TicketBalance balance={wallet?.balance ?? null} variant="row" />
 
       <Card padding={16}>
         <View

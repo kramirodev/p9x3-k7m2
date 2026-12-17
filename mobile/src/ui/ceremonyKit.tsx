@@ -1,8 +1,16 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, Pressable, View, type StyleProp, type ViewStyle } from 'react-native';
+import {
+  Animated,
+  Pressable,
+  StyleSheet,
+  View,
+  type StyleProp,
+  type TextStyle,
+  type ViewStyle,
+} from 'react-native';
 
 import { ceremonyTones, countAt } from '../state/ceremonies';
-import { easing } from './motion';
+import { ceremonyMotion, easing } from './motion';
 import { Text } from './text';
 import { displayFamily } from './theme';
 
@@ -97,10 +105,31 @@ export function CeremonySkip({
   );
 }
 
-export function CeremonyKicker({ children }: { children: ReactNode }) {
+export function CeremonyKicker({
+  children,
+  lineProgress,
+  lineColor = CEREMONY_RED_STRONG,
+}: {
+  children: ReactNode;
+  /** Filete vermelho (16×2 dp) desenhando na entrada do bloco (scaleX 0→1). */
+  lineProgress?: Animated.Value;
+  lineColor?: string;
+}) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-      <View style={{ width: 16, height: 2, backgroundColor: CEREMONY_RED_STRONG }} />
+      {lineProgress ? (
+        <Animated.View
+          style={{
+            width: 16,
+            height: 2,
+            backgroundColor: lineColor,
+            transformOrigin: 'left center',
+            transform: [{ scaleX: lineProgress }],
+          }}
+        />
+      ) : (
+        <View style={{ width: 16, height: 2, backgroundColor: lineColor }} />
+      )}
       <Text
         numberOfLines={1}
         maxFontSizeMultiplier={1.2}
@@ -120,6 +149,106 @@ export function CeremonyKicker({ children }: { children: ReactNode }) {
 }
 
 /**
+ * Camada de toque em tela cheia (fora de `Pular`): acelera movimento, encerra
+ * hold, acelera entrada ou fecha o resumo. Fica atrás do conteúdo (que é
+ * `pointerEvents="none"`), com alvo de tela inteira e sem roubar foco do leitor.
+ */
+export function CeremonyTouchSurface({
+  onPress,
+  disabled,
+}: {
+  onPress: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessible={false}
+      importantForAccessibility="no"
+      style={StyleSheet.absoluteFill}
+    />
+  );
+}
+
+/** Leitura de um `Animated.Value` 0..1 com easing, para animações nativas. */
+export function useMasterClock(
+  active: boolean,
+  durationMs: number,
+  easingFn: (value: number) => number = easeLinear,
+): Animated.Value {
+  const [clock] = useState(() => new Animated.Value(active ? 0 : 1));
+  useEffect(() => {
+    clock.stopAnimation();
+    if (!active) {
+      clock.setValue(1);
+      return;
+    }
+    clock.setValue(0);
+    const run = Animated.timing(clock, {
+      toValue: 1,
+      duration: Math.max(0, durationMs),
+      easing: easingFn,
+      useNativeDriver: true,
+    });
+    run.start();
+    return () => run.stop();
+  }, [active, clock, durationMs, easingFn]);
+  return clock;
+}
+
+export function easeLinear(value: number): number {
+  return value;
+}
+
+/**
+ * Texto numérico isolado (folha): só este nó re-renderiza durante a contagem.
+ * O resto do bloco continua em `transform`/`opacity` no driver nativo.
+ */
+export function AnimatedCountText({
+  from,
+  to,
+  active,
+  durationMs,
+  delayMs = 0,
+  easingFn = ceremonyMotion.count,
+  style,
+  maxFontSizeMultiplier = 1.1,
+  numberOfLines = 1,
+  prefix = '',
+  suffix = '',
+  onDone,
+}: {
+  from: number;
+  to: number;
+  active: boolean;
+  durationMs: number;
+  delayMs?: number;
+  easingFn?: (value: number) => number;
+  style?: StyleProp<TextStyle>;
+  maxFontSizeMultiplier?: number;
+  numberOfLines?: number;
+  prefix?: string;
+  suffix?: string;
+  onDone?: () => void;
+}) {
+  const value = useAnimatedCount({
+    from,
+    to,
+    active,
+    durationMs,
+    delayMs,
+    easingFn,
+    onDone,
+  });
+  return (
+    <Text numberOfLines={numberOfLines} maxFontSizeMultiplier={maxFontSizeMultiplier} style={style}>
+      {`${prefix}${value}${suffix}`}
+    </Text>
+  );
+}
+
+/**
  * Contagem textual one-shot (OP, saldo de ingresso). O número é o único estado
  * que reage por quadro; o resto das cenas usa `transform`/`opacity` no driver
  * nativo. Sem loop e sem layout animado.
@@ -130,6 +259,7 @@ export function useAnimatedCount({
   active,
   durationMs,
   delayMs = 0,
+  easingFn = easing.enter,
   onDone,
 }: {
   from: number;
@@ -137,6 +267,7 @@ export function useAnimatedCount({
   active: boolean;
   durationMs: number;
   delayMs?: number;
+  easingFn?: (value: number) => number;
   onDone?: () => void;
 }): number {
   const key = `${from}:${to}:${durationMs}:${delayMs}`;
@@ -162,9 +293,9 @@ export function useAnimatedCount({
       toValue: 1,
       duration: durationMs,
       delay: delayMs,
-      easing: easing.enter,
-      // Igual ao contador de XP da missão: o texto reage ao valor; a barra e os
-      // elementos visuais continuam em transform/opacity no driver nativo.
+      easing: easingFn,
+      // O contador é um componente-folha: só o texto re-renderiza com o valor;
+      // o resto da cena usa transform/opacity no driver nativo.
       useNativeDriver: false,
     });
     animation.start(({ finished }) => {
@@ -185,7 +316,7 @@ export function useAnimatedCount({
       }
       animation.stop();
     };
-  }, [active, delayMs, durationMs, from, key, to]);
+  }, [active, delayMs, durationMs, easingFn, from, key, to]);
 
   if (!active) {
     return to;

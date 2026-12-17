@@ -1539,7 +1539,8 @@ function Shell() {
   const screenTransitioning = phase !== 'idle';
   const overlaysAllowed = !app.suspended && !app.updateRequired && tutorialIndex === null;
   const activeRatingCeremony = overlaysAllowed ? app.ratingCeremony : null;
-  const activeRankingScene = overlaysAllowed ? app.rankingScene : null;
+  // Uma cerimônia por vez: a cena de ranking nunca abre por cima da de rating.
+  const activeRankingScene = overlaysAllowed && !activeRatingCeremony ? app.rankingScene : null;
 
   if (!app.ready) {
     return (
