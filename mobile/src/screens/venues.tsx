@@ -15,6 +15,7 @@ import type {
 } from '../api/types';
 import { useApp } from '../state/app';
 import { lobbyIdFromQueue } from '../state/queueState';
+import { lobbyChatReportResultOpen } from '../state/lobbyChat';
 import { CASUAL_NO_OP_NOTICE } from '../state/ceremonies';
 import { eloFromProgress } from '../state/elo';
 import { honorRecordFor, honorWindowStatus } from '../state/honor';
@@ -2237,6 +2238,22 @@ function ReportResult() {
         .catch(() => undefined);
     }
   }, [session, match]);
+  if (match && !lobbyChatReportResultOpen(match.state)) {
+    return (
+      <Page brandHeader title="Como foi a partida?">
+        <StateScreen
+          icon="clock"
+          title="A partida ainda não foi encerrada"
+          text="O relato do resultado abre depois que a partida termina."
+          actions={
+            <Btn tone="ghost" back>
+              Voltar
+            </Btn>
+          }
+        />
+      </Page>
+    );
+  }
   const submit = async () => {
     if (busy) {
       return;
