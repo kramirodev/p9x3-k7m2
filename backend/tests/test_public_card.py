@@ -538,6 +538,8 @@ def test_public_card_never_exposes_pii_or_mmr(
         "rating_deviation",
     ):
         assert forbidden_key not in body["card"]
+        assert forbidden_key not in body
+        assert forbidden_key not in (body["elo"] or {})
     assert api.get(f"/api/v1/users/{uuid.uuid4()}", headers=bearer(token)).status_code == 404
 
 

@@ -320,10 +320,18 @@ def test_public_player_shape_tag_relation_and_clan(
         "tag",
         "relation",
         "avatar_url",
+        "bio",
         "clan",
         "card",
+        "primary_format",
+        "elo",
+        "position",
     }
     assert body["avatar_url"] is None
+    assert body["bio"] is None
+    assert body["primary_format"] is None
+    assert body["elo"] is None
+    assert body["position"] is None
     assert set(body["clan"]) == {"id", "name", "tag"}
     assert set(body["card"]) == {
         "theme_id",
@@ -335,6 +343,16 @@ def test_public_player_shape_tag_relation_and_clan(
         "record",
         "win_streak",
         "badges",
+        "op",
+        "elo",
+        "subdivision",
+        "in_placement",
+        "placement_matches_played",
+        "in_legend",
+        "progress",
+        "position",
+        "sport_name",
+        "format_name",
     }
     for forbidden_key in (
         "email",

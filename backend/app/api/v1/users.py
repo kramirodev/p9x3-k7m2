@@ -22,7 +22,12 @@ from app.modules.avatar.public import avatar_url_for, avatar_urls_for
 from app.modules.clans.service import active_clan_for
 from app.modules.identity.models import User
 from app.modules.identity.sessions import AuthenticatedSession
-from app.modules.profile.card import PublicCard, build_public_card
+from app.modules.profile.card import (
+    PublicCard,
+    PublicElo,
+    PublicPrimaryFormat,
+    build_public_profile,
+)
 from app.modules.profile.models import UserProfile
 from app.modules.ratelimit.service import RateLimitExceeded
 from app.modules.social.models import UserBlock
@@ -80,6 +85,39 @@ class PublicCardView(BaseModel):
     record: int
     win_streak: int
     badges: list[PublicCardBadgeView]
+    # Bloco de elo do card (mesmo contrato de GET /ratings/me, sem MMR/RD).
+    op: int | None
+    elo: str | None
+    subdivision: int | None
+    in_placement: bool | None
+    placement_matches_played: int | None
+    in_legend: bool | None
+    progress: float | None
+    # Posição no ranking global (mesmo me.position de GET /rankings).
+    position: int | None
+    # Esporte + formato do elo principal.
+    sport_name: str | None
+    format_name: str | None
+
+
+class PublicPrimaryFormatView(BaseModel):
+    format_id: UUID
+    sport_slug: str
+    sport_name: str
+    format_name: str
+
+
+class PublicEloView(BaseModel):
+    format_id: UUID
+    division: str
+    provisional: bool
+    progress: float | None
+    op: int
+    elo: str | None
+    subdivision: int | None
+    in_placement: bool
+    placement_matches_played: int
+    in_legend: bool
 
 
 class PublicPlayerView(BaseModel):
@@ -88,8 +126,16 @@ class PublicPlayerView(BaseModel):
     tag: str
     relation: PlayerRelation
     avatar_url: str | None
+    # Bio pública (descrição do perfil); vazia/só espaços vira null.
+    bio: str | None
     clan: PublicClanView | None
     card: PublicCardView | None
+    # Esporte + formato efetivos do jogador (mesmos nomes de /me/profile).
+    primary_format: PublicPrimaryFormatView | None
+    # Elo do formato principal (mesmos campos de GET /ratings/me, sem MMR).
+    elo: PublicEloView | None
+    # Posição no ranking global (mesmo escopo/valor de me.position em GET /rankings).
+    position: int | None
 
 
 def _card_view(card: PublicCard) -> PublicCardView:
@@ -114,7 +160,54 @@ def _card_view(card: PublicCard) -> PublicCardView:
             PublicCardBadgeView(code=badge.code, name=badge.name, kind=badge.kind)
             for badge in card.badges
         ],
+        op=card.op,
+        elo=card.elo,
+        subdivision=card.subdivision,
+        in_placement=card.in_placement,
+        placement_matches_played=card.placement_matches_played,
+        in_legend=card.in_legend,
+        progress=card.progress,
+        position=card.position,
+        sport_name=card.sport_name,
+        format_name=card.format_name,
     )
+
+
+def _primary_format_view(
+    primary_format: PublicPrimaryFormat | None,
+) -> PublicPrimaryFormatView | None:
+    if primary_format is None:
+        return None
+    return PublicPrimaryFormatView(
+        format_id=primary_format.format_id,
+        sport_slug=primary_format.sport_slug,
+        sport_name=primary_format.sport_name,
+        format_name=primary_format.format_name,
+    )
+
+
+def _elo_view(elo: PublicElo | None) -> PublicEloView | None:
+    if elo is None:
+        return None
+    return PublicEloView(
+        format_id=elo.format_id,
+        division=elo.division,
+        provisional=elo.provisional,
+        progress=elo.progress,
+        op=elo.op,
+        elo=elo.elo,
+        subdivision=elo.subdivision,
+        in_placement=elo.in_placement,
+        placement_matches_played=elo.placement_matches_played,
+        in_legend=elo.in_legend,
+    )
+
+
+def _public_bio(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    return cleaned or None
 
 
 def _not_found() -> HTTPException:
@@ -183,7 +276,13 @@ def read_player(
         )
     )
     row = session.execute(
-        select(User.id, User.tag, UserProfile.display_name, UserProfile.theme_id)
+        select(
+            User.id,
+            User.tag,
+            UserProfile.display_name,
+            UserProfile.theme_id,
+            UserProfile.bio,
+        )
         .outerjoin(UserProfile, UserProfile.user_id == User.id)
         .where(
             User.id == user_id,
@@ -196,15 +295,19 @@ def read_player(
 
     relation = SocialService(session).relation_with(current.user_id, user_id)
     clan = active_clan_for(session, user_id)
-    card = build_public_card(session, user_id, theme_id=row.theme_id)
+    public = build_public_profile(session, user_id, theme_id=row.theme_id)
     return PublicPlayerView(
         user_id=row.id,
         display_name=row.display_name,
         tag=row.tag,
         relation=relation,
         avatar_url=avatar_url_for(session, user_id),
+        bio=_public_bio(row.bio),
         clan=(
             PublicClanView(id=clan.id, name=clan.name, tag=clan.tag) if clan is not None else None
         ),
-        card=_card_view(card),
+        card=_card_view(public.card),
+        primary_format=_primary_format_view(public.primary_format),
+        elo=_elo_view(public.elo),
+        position=public.position,
     )

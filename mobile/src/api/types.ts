@@ -1189,12 +1189,41 @@ export type PublicPlayerCard = {
   /** Esporte e formato do elo público, quando o backend expuser. */
   sport_name?: string | null;
   format_name?: string | null;
+  /** Bloco de elo do formato principal (mesmo contrato de `GET /ratings/me`). */
+  op?: number | null;
+  elo?: string | null;
+  subdivision?: number | null;
+  in_placement?: boolean | null;
+  placement_matches_played?: number | null;
+  in_legend?: boolean | null;
+};
+
+/** Esporte + formato efetivos do jogador público (mesmos nomes de `/me/profile`). */
+export type PublicPrimaryFormat = {
+  format_id: string;
+  sport_slug: string;
+  sport_name: string;
+  format_name: string;
+};
+
+/** Elo público do formato principal (subconjunto de `MyRating`, sem MMR/RD). */
+export type PublicElo = {
+  format_id: string;
+  division: string;
+  provisional: boolean;
+  progress: number | null;
+  op: number;
+  elo: string | null;
+  subdivision: number | null;
+  in_placement: boolean;
+  placement_matches_played: number;
+  in_legend: boolean;
 };
 
 /**
  * Perfil público mínimo de `GET /users/{id}`: nome, tag, relação, clã ativo e,
- * quando o backend expõe, o snapshot do cartão. A rota não devolve e-mail,
- * telefone, CPF, localização nem MMR bruto.
+ * quando o backend expõe, bio, cartão, esporte/formato, elo e posição global.
+ * A rota não devolve e-mail, telefone, CPF, localização nem MMR bruto.
  */
 export type PublicPlayer = {
   user_id: string;
@@ -1203,10 +1232,14 @@ export type PublicPlayer = {
   relation: PlayerRelation;
   clan: PublicClan | null;
   avatar_url?: string | null;
-  /** Bio pública, quando o backend expuser; ausente = não exibir. */
+  /** Bio pública (descrição); ausente/vazia = não exibir. */
   bio?: string | null;
   /** Opcional até o backend publicar o snapshot; ausente = cartão incompleto. */
   card?: PublicPlayerCard | null;
+  primary_format?: PublicPrimaryFormat | null;
+  elo?: PublicElo | null;
+  /** Posição no ranking global (mesmo `me.position` de `GET /rankings`). */
+  position?: number | null;
 };
 
 export type FriendRequest = {

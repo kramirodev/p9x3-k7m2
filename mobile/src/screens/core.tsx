@@ -3109,12 +3109,18 @@ function ProfileOther() {
     seasonLabel: isSelf ? seasonLabelFor() : publicCard.seasonLabel,
     position: isSelf ? selfPosition : publicCard.position,
     sportLabel: isSelf ? profileMainSportLabel(profile, primaryFormatId) : publicCard.sportLabel,
-    op: isSelf ? (selfRating?.op ?? null) : null,
-    elo: isSelf ? (selfRating?.elo ?? null) : null,
-    subdivision: isSelf ? (selfRating?.subdivision ?? null) : null,
-    inPlacement: isSelf ? (selfRating ? (selfRating.in_placement ?? null) : false) : null,
-    placementMatchesPlayed: isSelf ? (selfRating?.placement_matches_played ?? null) : null,
-    inLegend: isSelf ? (selfRating?.in_legend ?? null) : null,
+    op: isSelf ? (selfRating?.op ?? null) : publicCard.op,
+    elo: isSelf ? (selfRating?.elo ?? null) : publicCard.elo,
+    subdivision: isSelf ? (selfRating?.subdivision ?? null) : publicCard.subdivision,
+    inPlacement: isSelf
+      ? selfRating
+        ? (selfRating.in_placement ?? null)
+        : false
+      : publicCard.inPlacement,
+    placementMatchesPlayed: isSelf
+      ? (selfRating?.placement_matches_played ?? null)
+      : publicCard.placementMatchesPlayed,
+    inLegend: isSelf ? (selfRating?.in_legend ?? null) : publicCard.inLegend,
     divisionProgress: isSelf
       ? selfRating && !selfRating.provisional
         ? selfRating.progress

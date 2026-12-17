@@ -113,6 +113,12 @@ test('snapshot público sem card não inventa dados do cartão', () => {
     themeId: null,
     position: null,
     sportLabel: null,
+    op: null,
+    elo: null,
+    subdivision: null,
+    inPlacement: null,
+    placementMatchesPlayed: null,
+    inLegend: null,
   });
   assert.deepEqual(
     publicCardFields({
@@ -135,6 +141,12 @@ test('snapshot público sem card não inventa dados do cartão', () => {
       themeId: null,
       position: null,
       sportLabel: null,
+      op: null,
+      elo: null,
+      subdivision: null,
+      inPlacement: null,
+      placementMatchesPlayed: null,
+      inLegend: null,
     },
   );
 });
@@ -177,6 +189,12 @@ test('snapshot público mapeia o card e limita insígnias a três', () => {
     themeId: 'noite-quadra',
     position: null,
     sportLabel: null,
+    op: null,
+    elo: null,
+    subdivision: null,
+    inPlacement: null,
+    placementMatchesPlayed: null,
+    inLegend: null,
   });
 });
 
@@ -203,10 +221,22 @@ test('snapshot público usa posição e esporte/elo quando o servidor expõe; au
       position: 12.9,
       sport_name: 'Futevôlei',
       format_name: '2x2',
+      op: 120,
+      elo: 'COMPETIDOR',
+      subdivision: 3,
+      in_placement: false,
+      placement_matches_played: 5,
+      in_legend: false,
     },
   });
   assert.equal(withExtras.position, 12);
   assert.equal(withExtras.sportLabel, 'Futevôlei 2x2');
+  assert.equal(withExtras.op, 120);
+  assert.equal(withExtras.elo, 'COMPETIDOR');
+  assert.equal(withExtras.subdivision, 3);
+  assert.equal(withExtras.inPlacement, false);
+  assert.equal(withExtras.placementMatchesPlayed, 5);
+  assert.equal(withExtras.inLegend, false);
   const withoutExtras = publicCardFields({
     user_id: 'u1',
     display_name: 'Ana',
@@ -217,6 +247,12 @@ test('snapshot público usa posição e esporte/elo quando o servidor expõe; au
   });
   assert.equal(withoutExtras.position, null);
   assert.equal(withoutExtras.sportLabel, null);
+  assert.equal(withoutExtras.op, null);
+  assert.equal(withoutExtras.elo, null);
+  assert.equal(withoutExtras.subdivision, null);
+  assert.equal(withoutExtras.inPlacement, null);
+  assert.equal(withoutExtras.placementMatchesPlayed, null);
+  assert.equal(withoutExtras.inLegend, null);
 });
 
 test('rótulo de esporte + formato não duplica o nome do esporte', () => {

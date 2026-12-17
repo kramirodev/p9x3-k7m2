@@ -153,30 +153,22 @@ def resolve_main_format_id(session: Session, user_id: uuid.UUID) -> uuid.UUID | 
     ``format_id`` explícito.
     """
 
-    chosen = session.scalar(
-        select(UserProfile.main_format_id).where(UserProfile.user_id == user_id)
-    )
-    if chosen is not None:
-        still_played = session.scalar(
-            select(UserSportProfile.id)
-            .join(SportFormat, SportFormat.id == UserSportProfile.format_id)
-            .where(
-                UserSportProfile.user_id == user_id,
-                UserSportProfile.format_id == chosen,
-                SportFormat.active.is_(True),
-            )
-            .limit(1)
-        )
-        if still_played is not None:
-            return chosen
     return session.scalar(
         select(UserSportProfile.format_id)
         .join(SportFormat, SportFormat.id == UserSportProfile.format_id)
+        .outerjoin(UserProfile, UserProfile.user_id == UserSportProfile.user_id)
         .where(
             UserSportProfile.user_id == user_id,
             SportFormat.active.is_(True),
         )
-        .order_by(UserSportProfile.created_at, UserSportProfile.id)
+        .order_by(
+            sa.case(
+                (UserSportProfile.format_id == UserProfile.main_format_id, 0),
+                else_=1,
+            ),
+            UserSportProfile.created_at,
+            UserSportProfile.id,
+        )
         .limit(1)
     )
 
