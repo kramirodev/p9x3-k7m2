@@ -1,26 +1,25 @@
 import { View } from 'react-native';
 
-import { PRIVACY_NOTICE_SHORT } from '../legal/documents';
 import {
   LEGAL_CONSENT_COPY,
   LEGAL_DOC_ORDER,
   LEGAL_LINK_LABELS,
   type LegalDocKey,
 } from '../legal/presentation';
-import { Check, Notice, TextBtn } from './kit';
+import { Check, TextBtn } from './kit';
 import { SIGNUP_CONSENT } from './signupLayout';
 
 /**
- * Bloco de consentimento do cadastro por e-mail: aviso curto de privacidade,
- * as três caixas obrigatórias (Termos, Aviso+Política, 18+) e os links dos
- * documentos.
+ * Bloco de consentimento do cadastro por e-mail e da tela ativa de termos: as
+ * três caixas obrigatórias (Termos, Aviso+Política, 18+) e os links dos
+ * documentos completos. O aviso longo de privacidade não é repetido aqui: os
+ * textos completos ficam nos próprios documentos linkados.
  *
  * - Controlado pela tela: não guarda estado nem marca nada sozinho; as três
  *   caixas continuam começando desmarcadas.
- * - Tudo no gutter único de 20 dp: o aviso e os links ocupam a largura toda,
- *   a caixa fica na borda do gutter e o rótulo na coluna de texto.
- * - Sem card dentro de card: o aviso é um `Notice` padrão, irmão dos demais
- *   blocos, e não fica aninhado em `Card`.
+ * - Tudo no gutter único de 20 dp: as caixas e os links começam na borda do
+ *   gutter, com o rótulo na coluna de texto.
+ * - Sem card dentro de card: o bloco é irmão dos demais blocos da tela.
  */
 export function ConsentOptions({
   acceptedTerms,
@@ -41,9 +40,6 @@ export function ConsentOptions({
 }) {
   return (
     <View style={{ gap: SIGNUP_CONSENT.blockGap }}>
-      <Notice tone="blue" icon="shield">
-        {PRIVACY_NOTICE_SHORT}
-      </Notice>
       <View style={{ gap: SIGNUP_CONSENT.checkGap }}>
         <Check dense checked={acceptedTerms} onChange={onAcceptedTermsChange}>
           {LEGAL_CONSENT_COPY.terms}

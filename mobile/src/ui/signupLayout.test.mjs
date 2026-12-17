@@ -80,9 +80,10 @@ test('links de documentos ficam compactos no gutter e mantêm alvo de toque', ()
   }
 });
 
-test('cadastro por e-mail usa o bloco de consentimento compartilhado', () => {
+test('cadastro por e-mail usa o bloco de consentimento compartilhado sem aviso longo', () => {
   const consent = readFileSync(new URL('./consent.tsx', import.meta.url), 'utf8');
-  assert.match(consent, /\{PRIVACY_NOTICE_SHORT\}/);
+  assert.doesNotMatch(consent, /PRIVACY_NOTICE_SHORT/);
+  assert.doesNotMatch(consent, /\bNotice\b/);
   assert.match(consent, /\{LEGAL_CONSENT_COPY\.terms\}/);
   assert.match(consent, /\{LEGAL_CONSENT_COPY\.privacy\}/);
   assert.match(consent, /\{LEGAL_CONSENT_COPY\.age\}/);
@@ -91,6 +92,7 @@ test('cadastro por e-mail usa o bloco de consentimento compartilhado', () => {
   assert.match(consent, /<TextBtn key=\{doc\} dense muted/);
 
   const email = readFileSync(new URL('../screens/email.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(email, /PRIVACY_NOTICE_SHORT/);
   const emailEntry = email.slice(
     email.indexOf('function EmailEntry()'),
     email.indexOf('function EmailCode()'),
@@ -104,4 +106,47 @@ test('cadastro por e-mail usa o bloco de consentimento compartilhado', () => {
   );
   assert.match(emailEntry, /const \[adult, setAdult\] = useState\(false\)/);
   assert.match(emailEntry, /onOpenDocument=\{\(doc\) => nav\.go\('terms', \{ doc \}\)\}/);
+});
+
+test('tela ativa de termos não mostra o aviso longo e mantém caixas e links no gutter', () => {
+  const entrance = readFileSync(new URL('../screens/entrance.tsx', import.meta.url), 'utf8');
+  const terms = entrance.slice(
+    entrance.indexOf('function Terms()'),
+    entrance.indexOf('function PhoneChange()'),
+  );
+  const activeTerms = terms.slice(terms.indexOf(') : ('));
+  assert.doesNotMatch(activeTerms, /PRIVACY_NOTICE_SHORT/);
+  assert.doesNotMatch(activeTerms, /<Notice\b/);
+  assert.match(activeTerms, /<ConsentOptions/);
+  assert.match(activeTerms, /onOpenDocument=\{\(doc\) => nav\.go\('terms', \{ doc \}\)\}/);
+
+  // Fluxo de telefone desabilitado permanece intocado e ainda usa o aviso curto.
+  const signupPhone = entrance.slice(
+    entrance.indexOf('function SignupPhone()'),
+    entrance.indexOf('function Otp()'),
+  );
+  assert.match(signupPhone, /<Notice tone="blue" icon="shield">\s*\{PRIVACY_NOTICE_SHORT\}/);
+});
+
+test('links do login ficam no gutter com densidade compacta e sem vão exagerado', () => {
+  const entrance = readFileSync(new URL('../screens/entrance.tsx', import.meta.url), 'utf8');
+  const login = entrance.slice(
+    entrance.indexOf('function Login()'),
+    entrance.indexOf('function Recovery()'),
+  );
+  const loginCount = (login.match(/<TextBtn\b/g) ?? []).length;
+  assert.equal(loginCount, 3);
+  assert.equal((login.match(/<TextBtn\s+dense\b/g) ?? []).length, loginCount);
+  assert.match(login, /<TextBtn dense go="forgot-password" muted>/);
+  assert.match(login, /<TextBtn dense go="recovery" muted>/);
+
+  const email = readFileSync(new URL('../screens/email.tsx', import.meta.url), 'utf8');
+  const emailLogin = email.slice(
+    email.indexOf('function EmailLogin()'),
+    email.indexOf('function ForgotPassword()'),
+  );
+  const emailLinkCount = (emailLogin.match(/<TextBtn\b/g) ?? []).length;
+  assert.equal(emailLinkCount, 4);
+  assert.equal((emailLogin.match(/<TextBtn\s+dense\b/g) ?? []).length, emailLinkCount);
+  assert.doesNotMatch(emailLogin, /height:\s*1\b/);
 });

@@ -63,6 +63,7 @@ import {
   Txt,
 } from '../ui/kit';
 import { courtFromLabel, levelFromLabel } from '../ui/datetime';
+import { ConsentOptions } from '../ui/consent';
 import { Text } from '../ui/text';
 import { AuthHead, Muted, SectionTitle } from '../ui/editorial';
 import { authPhoto, displayFamily } from '../ui/theme';
@@ -1146,20 +1147,23 @@ function Login() {
           Entrar com telefone
         </Btn>
       ) : null}
-      <TextBtn
-        muted
-        onPress={() => void openVenuePanel()}
-        accessibilityRole="link"
-        accessibilityLabel="Abrir o painel das quadras no navegador"
-      >
-        Você é uma quadra? Entrar por aqui.
-      </TextBtn>
-      <TextBtn go="forgot-password" muted>
-        Esqueci minha senha
-      </TextBtn>
-      <TextBtn go="recovery" muted>
-        Recuperar conta
-      </TextBtn>
+      <View>
+        <TextBtn
+          dense
+          muted
+          onPress={() => void openVenuePanel()}
+          accessibilityRole="link"
+          accessibilityLabel="Abrir o painel das quadras no navegador"
+        >
+          Você é uma quadra? Entrar por aqui.
+        </TextBtn>
+        <TextBtn dense go="forgot-password" muted>
+          Esqueci minha senha
+        </TextBtn>
+        <TextBtn dense go="recovery" muted>
+          Recuperar conta
+        </TextBtn>
+      </View>
     </Page>
   );
 }
@@ -1435,9 +1439,6 @@ function Terms() {
             title="Termos de uso"
             subtitle="Leia o resumo e confirme os itens obrigatórios para continuar."
           />
-          <Notice tone="blue" icon="shield">
-            {PRIVACY_NOTICE_SHORT}
-          </Notice>
           <Card>
             <Txt variant="h3">O que você precisa saber</Txt>
             <View style={{ marginTop: 6 }}>
@@ -1472,20 +1473,15 @@ function Terms() {
               ))}
             </View>
           </Card>
-          <Check checked={acceptedTerms} onChange={setAcceptedTerms}>
-            {LEGAL_CONSENT_COPY.terms}
-          </Check>
-          <Check checked={acknowledgedPrivacy} onChange={setAcknowledgedPrivacy}>
-            {LEGAL_CONSENT_COPY.privacy}
-          </Check>
-          <Check checked={adult} onChange={setAdult}>
-            {LEGAL_CONSENT_COPY.age}
-          </Check>
-          {LEGAL_DOC_ORDER.map((doc) => (
-            <TextBtn key={doc} muted onPress={() => nav.go('terms', { doc })}>
-              {LEGAL_LINK_LABELS[doc]}
-            </TextBtn>
-          ))}
+          <ConsentOptions
+            acceptedTerms={acceptedTerms}
+            onAcceptedTermsChange={setAcceptedTerms}
+            acknowledgedPrivacy={acknowledgedPrivacy}
+            onAcknowledgedPrivacyChange={setAcknowledgedPrivacy}
+            adult={adult}
+            onAdultChange={setAdult}
+            onOpenDocument={(doc) => nav.go('terms', { doc })}
+          />
         </>
       )}
     </Page>
