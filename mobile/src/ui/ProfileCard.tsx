@@ -8,6 +8,7 @@ import { Card } from './kit';
 import { Icon } from './icons';
 import { PlayerAvatar } from './PlayerAvatar';
 import { InsigniaMark } from './InsigniaMark';
+import { insigniaArtLayout } from './insigniaGeometry';
 import {
   profileCardBadgeSummary,
   profileCardBadges,
@@ -103,6 +104,7 @@ const CHECKIN_SIZE = 11.5;
 const WALLET_SIZE = 9.5;
 /** Medalha do card quase 2x o slot antigo (44) + o nome abaixo, em até 2 linhas. */
 const BADGE_ICON = 76;
+const EMPTY_BADGE_ART = insigniaArtLayout('fundador', BADGE_ICON).art;
 const BADGE_TEXT = 9.5;
 const BADGE_NAME = 11;
 const BADGE_NAME_LINE = 13;
@@ -697,7 +699,14 @@ export function ProfileCard({
                   accessible
                   accessibilityLabel={badge ? `Insígnia ${badge}` : 'Espaço de insígnia vago'}
                 >
-                  <View style={{ width: BADGE_ICON, height: BADGE_ICON }}>
+                  <View
+                    style={{
+                      width: BADGE_ICON,
+                      height: BADGE_ICON,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
                     {badge ? (
                       <InsigniaMark
                         name={badge}
@@ -708,8 +717,8 @@ export function ProfileCard({
                       <Image
                         source={INSIGNIA_ART.fundador}
                         style={{
-                          width: BADGE_ICON,
-                          height: BADGE_ICON,
+                          width: EMPTY_BADGE_ART,
+                          height: EMPTY_BADGE_ART,
                           opacity: surface.emptyBadgeOpacity,
                           tintColor: artMuted,
                         }}

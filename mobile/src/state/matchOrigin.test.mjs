@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+// A suíte de Partidas (`pnpm test`) é uma lista fixa; este arquivo já está
+// nela, então registra também os testes puros da classificação das abas.
+import './matchList.test.mjs';
+
 import {
   closedLobbyDisplayName,
   matchOrigin,

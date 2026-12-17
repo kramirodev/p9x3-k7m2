@@ -24,6 +24,20 @@ import {
   todayKeyInZone,
   zonedWallClockToInstant,
 } from './lobbies.ts';
+import {
+  LOBBY_CHAT_MESSAGE_MAX,
+  insertLobbyChatRow,
+  lobbyChatErrorCopy,
+  lobbyChatMessageFromEvent,
+  lobbyChatReportResultOpen,
+  lobbyChatResultAction,
+  lobbyChatRowsFromMessages,
+  lobbyChatTrimmedBody,
+  markLobbyChatSendFailed,
+  markLobbyChatSendRetrying,
+  mergeLobbyChatRows,
+  reconcileLobbyChatSend,
+} from './lobbyChat.ts';
 
 const NOW = new Date('2026-12-08T12:00:00.000Z');
 
@@ -324,4 +338,130 @@ test('memória de lobbies é por conta e não duplica ids', () => {
   forgetLobbyForUser('user-a', 'lobby-1');
   assert.deepEqual(rememberedLobbiesForUser('user-a'), ['lobby-2']);
   assert.deepEqual(rememberedLobbiesForUser('user-c'), []);
+});
+
+test('resultado do lobby só aparece depois que a partida é encerrada', () => {
+  for (const state of [
+    'PENDING_CONFIRMATION',
+    'READY',
+    'IN_PROGRESS',
+    'CANCELLED',
+    'EXPIRED',
+    'VOIDED',
+    null,
+    undefined,
+    '',
+  ]) {
+    assert.equal(lobbyChatResultAction(state), null);
+    assert.equal(lobbyChatReportResultOpen(state), false);
+  }
+  for (const state of ['RESULT_PENDING', 'DISPUTED', 'FINALIZED']) {
+    assert.deepEqual(lobbyChatResultAction(state), {
+      label: 'Ver resultado',
+      target: 'result-review',
+    });
+  }
+  assert.equal(lobbyChatReportResultOpen('RESULT_PENDING'), true);
+  assert.equal(lobbyChatReportResultOpen('DISPUTED'), false);
+  assert.equal(lobbyChatReportResultOpen('FINALIZED'), false);
+});
+
+test('mensagem do lobby aceita só texto não vazio até 2.000 caracteres', () => {
+  assert.equal(lobbyChatTrimmedBody('  boa jogada  '), 'boa jogada');
+  assert.equal(lobbyChatTrimmedBody('   '), null);
+  assert.equal(lobbyChatTrimmedBody(''), null);
+  const limit = 'a'.repeat(LOBBY_CHAT_MESSAGE_MAX);
+  assert.equal(lobbyChatTrimmedBody(` ${limit} `), limit);
+  assert.equal(lobbyChatTrimmedBody('a'.repeat(LOBBY_CHAT_MESSAGE_MAX + 1)), null);
+});
+
+function chatMessage(overrides = {}) {
+  return {
+    id: 'msg-1',
+    lobby_id: 'lobby-1',
+    sender_id: 'user-a',
+    body: 'Boa',
+    created_at: '2026-12-17T18:00:00.000Z',
+    ...overrides,
+  };
+}
+
+test('linhas do chat do lobby ordenam por data e id', () => {
+  const rows = lobbyChatRowsFromMessages([
+    chatMessage({ id: 'b', created_at: '2026-12-17T18:01:00.000Z' }),
+    chatMessage({ id: 'a', created_at: '2026-12-17T18:00:00.000Z' }),
+    chatMessage({ id: 'c', created_at: 'invalida' }),
+  ]);
+  assert.deepEqual(
+    rows.map((row) => row.key),
+    ['c', 'a', 'b'],
+  );
+  assert.equal(rows[1].status, 'sent');
+  assert.equal(rows[1].serverId, 'a');
+});
+
+test('merge não duplica mensagem confirmada nem rebaixa para enviando', () => {
+  const confirmed = lobbyChatRowsFromMessages([chatMessage({ id: 'msg-1' })]);
+  const local = {
+    key: 'local-1',
+    serverId: null,
+    senderId: 'me',
+    body: 'oi',
+    createdAt: '2026-12-17T18:00:01.000Z',
+    status: 'sending',
+  };
+  const withLocal = insertLobbyChatRow(confirmed, local);
+  assert.equal(withLocal.length, 2);
+  const merged = mergeLobbyChatRows(withLocal, [
+    { ...local, key: 'msg-1', body: 'antiga', status: 'failed' },
+  ]);
+  assert.equal(merged.length, 2);
+  assert.equal(merged.find((row) => row.key === 'msg-1')?.body, 'Boa');
+  assert.equal(merged.find((row) => row.key === 'msg-1')?.status, 'sent');
+});
+
+test('envio otimista reconcilia pelo id do servidor e mantém a chave de idempotência', () => {
+  const local = {
+    key: 'local-1',
+    serverId: null,
+    senderId: 'me',
+    body: 'oi',
+    createdAt: '2026-12-17T18:00:00.000Z',
+    status: 'sending',
+    idempotencyKey: 'idem-1',
+  };
+  const saved = chatMessage({ id: 'server-1', sender_id: 'me', body: 'oi' });
+  // O WS pode entregar a confirmação antes do POST: o merge deduplica pelo id.
+  const withWs = mergeLobbyChatRows([local], lobbyChatRowsFromMessages([saved]));
+  assert.equal(withWs.length, 2);
+  const reconciled = reconcileLobbyChatSend(withWs, local.key, saved);
+  assert.equal(reconciled.length, 1);
+  assert.equal(reconciled[0].key, 'server-1');
+  assert.equal(reconciled[0].status, 'sent');
+
+  const failed = markLobbyChatSendFailed(reconciled, 'server-1', 'Sem conexão');
+  assert.equal(failed[0].status, 'failed');
+  const retrying = markLobbyChatSendRetrying(failed, 'server-1');
+  assert.equal(retrying[0].status, 'sending');
+  assert.equal(retrying[0].errorText, undefined);
+});
+
+test('evento do WS só é aceito com o formato do contrato', () => {
+  const message = lobbyChatMessageFromEvent({
+    id: 'msg-1',
+    lobby_id: 'lobby-1',
+    sender_id: 'user-a',
+    body: 'Boa',
+    created_at: '2026-12-17T18:00:00.000Z',
+  });
+  assert.equal(message?.id, 'msg-1');
+  assert.equal(lobbyChatMessageFromEvent({ id: 'msg-1' }), null);
+  assert.equal(lobbyChatMessageFromEvent(null), null);
+});
+
+test('erro do chat vira copy curta sem vazar código', () => {
+  assert.equal(lobbyChatErrorCopy('rate_limited'), 'Muitas mensagens em pouco tempo. Aguarde.');
+  assert.equal(lobbyChatErrorCopy('chat_closed'), 'O chat deste lobby foi encerrado.');
+  assert.match(lobbyChatErrorCopy('codigo_desconhecido'), /Tente de novo/);
+  assert.doesNotMatch(lobbyChatErrorCopy('codigo_desconhecido'), /codigo_desconhecido/);
 });
