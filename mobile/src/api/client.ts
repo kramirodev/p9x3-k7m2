@@ -1534,12 +1534,13 @@ export const api = {
         { token },
       );
     },
-    send(token: string, lobbyId: string, body: string) {
+    /** `Idempotency-Key` é reutilizada na repetição do mesmo envio. */
+    send(token: string, lobbyId: string, body: string, idempotencyKey = key()) {
       return call<ChatMessage>(`/lobbies/${encodeURIComponent(lobbyId)}/messages`, {
         method: 'POST',
         body: { body },
         token,
-        headers: { 'Idempotency-Key': key() },
+        headers: { 'Idempotency-Key': idempotencyKey },
       });
     },
   },

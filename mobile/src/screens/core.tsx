@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } 
 import {
   AccessibilityInfo,
   AppState,
-  BackHandler,
   FlatList,
+  Keyboard,
   Pressable,
   ScrollView,
   View,
@@ -11,7 +11,7 @@ import {
 import * as Clipboard from 'expo-clipboard';
 import * as Location from 'expo-location';
 
-import { api, ApiError, describeApiError } from '../api/client';
+import { api, ApiError, describeApiError, newIdempotencyKey } from '../api/client';
 import { subscribeLobby, subscribeRealtime } from '../api/realtime';
 import { cache, CACHE_TTL, userCacheKey } from '../cache';
 import { useEntryPerf } from '../perf/useEntryPerf';
@@ -57,14 +57,23 @@ import { useActiveInterval } from '../state/useActiveInterval';
 import { useClosedLobbyName } from '../state/useClosedLobbyName';
 import { useScreenFocus } from '../state/useScreenFocus';
 import { IdentityBadge } from '../ui/IdentityBadge';
-import { ChatEmoteBody, ChatEmotePicker } from '../ui/ChatEmotePicker';
-import { chatEmoteOptions, emoteToken } from '../ui/emote';
+import { emotePlainText } from '../ui/emote';
+import { catalogVersionOf, identityFromSeed, visualItems } from '../ui/identity';
 import {
-  catalogVersionOf,
-  identityFromSeed,
-  isLocalVisualCatalog,
-  visualItems,
-} from '../ui/identity';
+  lobbyChatErrorCopy,
+  lobbyChatMessageFromEvent,
+  lobbyChatResultAction,
+  lobbyChatRowFromMessage,
+  lobbyChatRowsFromMessages,
+  lobbyChatTrimmedBody,
+  markLobbyChatSendFailed,
+  markLobbyChatSendRetrying,
+  mergeLobbyChatRows,
+  reconcileLobbyChatSend,
+  insertLobbyChatRow,
+  LOBBY_CHAT_MESSAGE_MAX,
+  type LobbyChatRow,
+} from '../state/lobbyChat';
 import { AddWindowSheet } from '../ui/AddWindowSheet';
 import { DateField } from '../ui/DateField';
 import { TimeField } from '../ui/TimeField';
@@ -98,7 +107,6 @@ import {
   Range,
   Row,
   StateScreen,
-  SystemNotice,
   TeamCard,
   TextBtn,
   TimerCard,
@@ -1171,6 +1179,7 @@ function LobbyDetail() {
     }
   }, [matchId, session]);
   const current = match ?? matches.find((item) => item.id === matchId) ?? null;
+  const resultAction = lobbyChatResultAction(current?.state);
   const grouped = teams(current);
   const closedLobbyName = useClosedLobbyName(session?.accessToken, current?.closed_lobby_id);
   const lobbyId = typeof nav.params.lobbyId === 'string' ? nav.params.lobbyId : current?.lobby_id;
@@ -1301,21 +1310,11 @@ function LobbyDetail() {
         >
           Check-in
         </Btn>
-        <Btn
-          tone="ghost"
-          onPress={() =>
-            nav.go(
-              current?.state === 'RESULT_PENDING' || current?.state === 'DISPUTED'
-                ? 'result-review'
-                : 'report-result',
-              { matchId: matchId ?? '' },
-            )
-          }
-        >
-          {current?.state === 'RESULT_PENDING' || current?.state === 'DISPUTED'
-            ? 'Ver resultado'
-            : 'Relatar resultado'}
-        </Btn>
+        {resultAction ? (
+          <Btn tone="ghost" onPress={() => nav.go(resultAction.target, { matchId: matchId ?? '' })}>
+            {resultAction.label}
+          </Btn>
+        ) : null}
       </BtnRow>
       <BtnRow>
         <Btn
@@ -1390,264 +1389,332 @@ function LobbyT1() {
 function LobbyChat() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { session, matches, visualCatalog, loadVisual, seasonPass, avatar } = useApp();
+  const { session, matches, visualCatalog, avatar } = useApp();
+  const token = session?.accessToken ?? null;
+  const selfUserId = session?.userId ?? null;
   const lobbyId =
-    typeof nav.params.lobbyId === 'string' ? nav.params.lobbyId : matches[0]?.lobby_id;
-  const [messages, setMessages] = useState<
-    {
-      id: string;
-      senderId: string;
-      sender: string;
-      body: string;
-      time: string;
-      mine: boolean;
-      avatarUrl?: string | null;
-    }[]
-  >([]);
-  const [input, setInput] = useState('');
-  const [emoteOpen, setEmoteOpen] = useState(false);
-  const [emoteBusyKey, setEmoteBusyKey] = useState<string | null>(null);
-  const [emoteRetrying, setEmoteRetrying] = useState(false);
-  const emoteLock = useRef<string | null>(null);
+    (typeof nav.params.lobbyId === 'string' && nav.params.lobbyId) ||
+    (matches.find((item) => item.lobby_id)?.lobby_id ?? null);
+  const [rows, setRows] = useState<LobbyChatRow[]>([]);
+  const [draft, setDraft] = useState('');
+  const draftRef = useRef('');
+  const listRef = useRef<FlatList<LobbyChatRow>>(null);
+  const atBottom = useRef(true);
+  const localSeq = useRef(0);
+  const delivering = useRef<Set<string>>(new Set());
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const scrollToEnd = useCallback((animated: boolean) => {
+    requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated }));
+  }, []);
+
+  // O teclado reduz a área da lista; manter a última mensagem visível evita
+  // que o compositor pareça ter sumido atrás dele.
+  useEffect(() => {
+    const subscription = Keyboard.addListener('keyboardDidShow', () => scrollToEnd(false));
+    return () => subscription.remove();
+  }, [scrollToEnd]);
+
   const loadMessages = useCallback(async () => {
-    if (!lobbyId || !session) {
+    if (!lobbyId || !token) {
       return;
     }
     try {
-      const result = await api.chat.list(session.accessToken, lobbyId);
-      setMessages(
-        result.messages.map((message) => ({
-          id: message.id,
-          senderId: message.sender_id,
-          sender: message.sender_id === session.userId ? 'Você' : 'Jogador',
-          body: message.body,
-          time: timeOnly(message.created_at),
-          mine: message.sender_id === session.userId,
-          avatarUrl: avatarUrlForUser({
-            userId: message.sender_id,
-            avatarUrl: message.sender_avatar_url,
-            selfUserId: session.userId,
-            selfAvatarUrl: avatar?.avatar_url,
-          }),
-        })),
-      );
+      const result = await api.chat.list(token, lobbyId);
+      if (!mounted.current) {
+        return;
+      }
+      setRows((current) => mergeLobbyChatRows(current, lobbyChatRowsFromMessages(result.messages)));
     } catch {
       // Mantém o histórico já carregado; o polling/WebSocket tenta de novo.
     }
-  }, [lobbyId, session, avatar?.avatar_url]);
+  }, [lobbyId, token]);
+
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadMessages();
   }, [loadMessages]);
+
   useEffect(() => {
-    if (!lobbyId || !session) {
+    if (!lobbyId || !token) {
       return;
     }
     const unsubscribeLobby = subscribeLobby(lobbyId);
     const unsubscribe = subscribeRealtime((event) => {
-      if (event.type === 'lobby.message.created') {
-        void loadMessages();
+      if (event.type !== 'lobby.message.created') {
+        return;
       }
+      const message = lobbyChatMessageFromEvent(event.data);
+      if (message && message.lobby_id === lobbyId) {
+        setRows((current) => mergeLobbyChatRows(current, [lobbyChatRowFromMessage(message)]));
+        if (atBottom.current && message.sender_id !== selfUserId) {
+          scrollToEnd(true);
+        }
+        return;
+      }
+      void loadMessages();
     });
     return () => {
       unsubscribe();
       unsubscribeLobby();
     };
-  }, [lobbyId, session, loadMessages]);
+  }, [lobbyId, token, selfUserId, loadMessages, scrollToEnd]);
+
   // Fallback de 15 s caso o WebSocket esteja indisponível na rede; pausa em background.
-  useActiveInterval(() => void loadMessages(), 15_000, !!lobbyId && !!session);
-  const visible = messages;
-  const emotes = useMemo(
-    () => chatEmoteOptions(visualCatalog, seasonPass?.active === true),
-    [seasonPass?.active, visualCatalog],
-  );
-  const emoteUnavailable = isLocalVisualCatalog(visualCatalog);
-  const sendBody = async (body: string) => {
-    if (!body) {
-      return false;
-    }
-    if (lobbyId && session) {
-      try {
-        await api.chat.send(session.accessToken, lobbyId, body);
-      } catch (error) {
-        toastError(nav, error);
-        return false;
+  useActiveInterval(() => void loadMessages(), 15_000, !!lobbyId && !!token);
+
+  const deliver = useCallback(
+    async (row: LobbyChatRow) => {
+      if (!token || !lobbyId || delivering.current.has(row.key)) {
+        return;
       }
-    }
-    setMessages((current) => [
-      ...current,
-      {
-        id: String(Date.now()),
-        senderId: session?.userId ?? 'me',
-        sender: 'Você',
-        body,
-        time: timeOnly(new Date()),
-        mine: true,
-        avatarUrl: avatar?.avatar_url ?? null,
-      },
-    ]);
-    return true;
-  };
-  const send = async () => {
-    const body = input.trim();
-    if (!body) {
+      delivering.current.add(row.key);
+      try {
+        const saved = await api.chat.send(
+          token,
+          lobbyId,
+          row.body,
+          row.idempotencyKey ?? newIdempotencyKey(),
+        );
+        if (!mounted.current) {
+          return;
+        }
+        setRows((current) => reconcileLobbyChatSend(current, row.key, saved));
+        if (atBottom.current) {
+          scrollToEnd(true);
+        }
+        AccessibilityInfo.announceForAccessibility('Mensagem enviada.');
+      } catch (error) {
+        if (!mounted.current) {
+          return;
+        }
+        const code = error instanceof ApiError ? error.code : '';
+        setRows((current) => markLobbyChatSendFailed(current, row.key, lobbyChatErrorCopy(code)));
+        AccessibilityInfo.announceForAccessibility('Falha ao enviar. Toque em tentar de novo.');
+      } finally {
+        delivering.current.delete(row.key);
+      }
+    },
+    [lobbyId, scrollToEnd, token],
+  );
+
+  const send = () => {
+    // Lê do ref: dois toques no mesmo frame não duplicam o mesmo texto, mesmo
+    // antes do re-render que limpa o campo.
+    const body = lobbyChatTrimmedBody(draftRef.current);
+    if (!body || !token || !lobbyId) {
       return;
     }
-    if (await sendBody(body)) {
-      setInput('');
-    }
-  };
-  const sendEmote = async (item: VisualItem) => {
-    if (emoteLock.current) {
-      return;
-    }
-    emoteLock.current = item.key;
-    setEmoteBusyKey(item.key);
-    try {
-      const sent = await sendBody(emoteToken(item.key));
-      AccessibilityInfo.announceForAccessibility(
-        sent ? `Emote ${item.name} enviado.` : 'Não foi possível enviar o emote.',
-      );
-    } finally {
-      emoteLock.current = null;
-      setEmoteBusyKey(null);
-    }
-  };
-  const retryEmotes = async () => {
-    if (emoteRetrying) {
-      return;
-    }
-    setEmoteRetrying(true);
-    try {
-      await loadVisual();
-    } finally {
-      setEmoteRetrying(false);
-    }
-  };
-  useEffect(() => {
-    if (!emoteOpen || nav.id !== 'lobby-chat') {
-      return;
-    }
-    let subscription: { remove: () => void } | null = null;
-    const timer = setTimeout(() => {
-      subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-        setEmoteOpen(false);
-        return true;
-      });
-    }, 0);
-    return () => {
-      clearTimeout(timer);
-      subscription?.remove();
+    const row: LobbyChatRow = {
+      key: `local-${(localSeq.current += 1)}`,
+      serverId: null,
+      senderId: selfUserId ?? 'me',
+      body,
+      createdAt: new Date().toISOString(),
+      status: 'sending',
+      senderAvatarUrl: avatar?.avatar_url ?? null,
+      idempotencyKey: newIdempotencyKey(),
     };
-  }, [emoteOpen, nav.id]);
+    // Otimista: a bolha entra e o campo esvazia antes do POST.
+    setRows((current) => insertLobbyChatRow(current, row));
+    draftRef.current = '';
+    setDraft('');
+    atBottom.current = true;
+    scrollToEnd(true);
+    void deliver(row);
+  };
+
+  const retrySend = (row: LobbyChatRow) => {
+    if (row.status !== 'failed' || !row.idempotencyKey) {
+      return;
+    }
+    setRows((current) => markLobbyChatSendRetrying(current, row.key));
+    void deliver({ ...row, status: 'sending', errorText: undefined });
+  };
+
+  if (!lobbyId || !token) {
+    return (
+      <Page brandHeader>
+        <Kicker>Chat do lobby</Kicker>
+        <StateScreen
+          icon="chat"
+          title="Lobby não encontrado"
+          text="Abra o chat por uma partida em que você participa."
+          actions={
+            <Btn tone="primary" back>
+              Voltar
+            </Btn>
+          }
+        />
+      </Page>
+    );
+  }
+
   return (
     <Page brandHeader scroll={false}>
       <Kicker>Chat do lobby</Kicker>
-      <Card tone="flat" padding={9}>
-        <CardHeader
-          variant="tiny"
-          title="Mensagens deste lobby"
-          badge={<Badge tone="green">só participantes</Badge>}
-        />
-      </Card>
-      <ScrollView
+      <FlatList
+        ref={listRef}
         style={{ flex: 1 }}
+        data={rows}
+        keyExtractor={(item) => item.key}
         contentContainerStyle={{ gap: 10, paddingBottom: 4 }}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
-      >
-        {visible.length === 0 ? (
+        onScroll={(event) => {
+          const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+          atBottom.current = contentSize.height - (contentOffset.y + layoutMeasurement.height) < 48;
+        }}
+        scrollEventThrottle={32}
+        onContentSizeChange={() => {
+          if (atBottom.current) {
+            scrollToEnd(false);
+          }
+        }}
+        ListHeaderComponent={
+          <Card tone="flat" padding={9}>
+            <CardHeader
+              variant="tiny"
+              title="Mensagens deste lobby"
+              badge={<Badge tone="green">só participantes</Badge>}
+            />
+          </Card>
+        }
+        ListEmptyComponent={
           <Card tone="flat" padding={12}>
             <Txt variant="tiny">Nenhuma mensagem ainda. Comece a conversa.</Txt>
           </Card>
-        ) : null}
-        {visible.map((message) =>
-          message.sender === 'SISTEMA' ? (
-            <SystemNotice key={message.id}>{message.body}</SystemNotice>
-          ) : (
-            <View
-              key={message.id}
-              style={[
-                {
-                  alignSelf: message.mine ? 'flex-end' : 'flex-start',
-                  maxWidth: '88%',
-                  paddingHorizontal: 12,
-                  paddingVertical: 10,
-                  borderRadius: 18,
-                  borderWidth: 1.5,
-                  borderColor: palette.line,
-                  backgroundColor: message.mine ? palette.limeSoft : palette.surface,
-                },
-              ]}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <PlayerAvatar
-                  size={24}
-                  avatarUrl={message.avatarUrl}
-                  identity={identityFromSeed(message.senderId)}
-                  catalog={visualCatalog}
-                />
+        }
+        ListFooterComponent={
+          <Card tone="flat" padding={10}>
+            <Row between>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
+                <Text style={{ color: palette.muted }}>◉</Text>
                 <Txt variant="tiny" style={{ flexShrink: 1 }}>
-                  <Text style={{ fontWeight: '800', color: palette.ink }}>{message.sender}</Text>
-                  {message.time ? ` · ${message.time}` : ''}
+                  O histórico fica disponível para os participantes.
                 </Txt>
               </View>
-              <ChatEmoteBody body={message.body} catalog={visualCatalog} />
+            </Row>
+          </Card>
+        }
+        renderItem={({ item }) => {
+          const mine = item.senderId === selfUserId;
+          const sentAt = timeOnly(item.createdAt);
+          const bodyText = emotePlainText(item.body, visualCatalog);
+          return (
+            <View style={{ alignItems: mine ? 'flex-end' : 'flex-start', gap: 4 }}>
+              <View
+                style={{
+                  maxWidth: '86%',
+                  flexDirection: 'row',
+                  alignItems: 'flex-end',
+                  gap: 6,
+                }}
+              >
+                {mine ? null : (
+                  <PlayerAvatar
+                    size={26}
+                    avatarUrl={avatarUrlForUser({
+                      userId: item.senderId,
+                      avatarUrl: item.senderAvatarUrl,
+                      selfUserId: selfUserId ?? undefined,
+                      selfAvatarUrl: avatar?.avatar_url,
+                    })}
+                    identity={identityFromSeed(item.senderId)}
+                    catalog={visualCatalog}
+                  />
+                )}
+                <View
+                  style={{
+                    flexShrink: 1,
+                    paddingHorizontal: 12,
+                    paddingVertical: 9,
+                    borderRadius: 18,
+                    borderWidth: 1.5,
+                    borderColor: palette.line,
+                    backgroundColor: mine ? palette.limeSoft : palette.surface,
+                    opacity: item.status === 'sending' ? 0.72 : 1,
+                  }}
+                >
+                  <Txt variant="tiny">
+                    <Text style={{ fontWeight: '800', color: palette.ink }}>
+                      {mine ? 'Você' : 'Jogador'}
+                    </Text>
+                    {sentAt ? ` · ${sentAt}` : ''}
+                  </Txt>
+                  <Text
+                    maxFontSizeMultiplier={1.3}
+                    style={{ marginTop: 3, fontSize: 14, lineHeight: 20, color: palette.ink }}
+                  >
+                    {bodyText}
+                  </Text>
+                  {item.status === 'sending' ? (
+                    <Text
+                      accessibilityLiveRegion="polite"
+                      style={{ marginTop: 3, fontSize: 10.5, lineHeight: 14, color: palette.muted }}
+                    >
+                      Enviando…
+                    </Text>
+                  ) : null}
+                  {item.status === 'failed' ? (
+                    <View style={{ marginTop: 2 }}>
+                      <Text
+                        accessibilityLiveRegion="polite"
+                        style={{ fontSize: 11, color: palette.muted }}
+                      >
+                        {item.errorText ?? lobbyChatErrorCopy('')}
+                      </Text>
+                      <TextBtn muted onPress={() => retrySend(item)}>
+                        Tentar de novo
+                      </TextBtn>
+                    </View>
+                  ) : null}
+                </View>
+              </View>
             </View>
-          ),
-        )}
-        <Card tone="flat" padding={10}>
-          <Row between>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
-              <Text style={{ color: palette.muted }}>◉</Text>
-              <Txt variant="tiny" style={{ flexShrink: 1 }}>
-                O histórico fica disponível para os participantes.
-              </Txt>
-            </View>
-          </Row>
-        </Card>
-      </ScrollView>
-      {emoteOpen ? (
-        <ChatEmotePicker
-          items={emotes}
-          catalog={visualCatalog}
-          onPick={(item) => void sendEmote(item)}
-          busyKeys={emoteBusyKey ? [emoteBusyKey] : []}
-          unavailable={emoteUnavailable}
-          retrying={emoteRetrying}
-          onRetry={() => void retryEmotes()}
-          onOpenTrack={() => nav.go('season-track')}
-          onClose={() => setEmoteOpen(false)}
-        />
-      ) : null}
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <IconBtn icon="plus" label="Referência" modal="share" />
-        <Input
-          value={input}
-          onChangeText={setInput}
-          placeholder="Mensagem para o lobby"
-          maxLength={2000}
-          style={{ flex: 1 }}
-          onSubmitEditing={send}
-          returnKeyType="send"
-        />
-        <IconBtn
-          icon="chat"
-          label="Emotes"
-          expanded={emoteOpen}
-          onPress={() => setEmoteOpen((open) => !open)}
-        />
-        <IconBtn icon="send" label="Enviar" ink onPress={() => void send()} />
+          );
+        }}
+      />
+      <View style={{ gap: 6 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Input
+            value={draft}
+            onChangeText={(value) => {
+              draftRef.current = value;
+              setDraft(value);
+            }}
+            placeholder="Mensagem para o lobby"
+            maxLength={LOBBY_CHAT_MESSAGE_MAX}
+            style={{ flex: 1 }}
+            returnKeyType="send"
+            blurOnSubmit={false}
+            onSubmitEditing={send}
+          />
+          <IconBtn
+            icon="send"
+            label="Enviar mensagem"
+            ink
+            disabled={draft.trim().length === 0}
+            onPress={send}
+          />
+        </View>
+        <Row between>
+          <Txt variant="tiny" style={{ flexShrink: 1 }}>
+            Texto apenas · 1–2.000 caracteres
+          </Txt>
+          <TextBtn muted onPress={() => nav.go('report-message', { lobbyId })}>
+            Denunciar
+          </TextBtn>
+        </Row>
       </View>
-      <Row between>
-        <Txt variant="tiny" style={{ flexShrink: 1 }}>
-          Texto apenas · 1–2.000 caracteres
-        </Txt>
-        <TextBtn go="report-message" muted>
-          Denunciar
-        </TextBtn>
-      </Row>
     </Page>
   );
 }
