@@ -188,6 +188,13 @@ export type PublicCardFields = {
   position: number | null;
   /** Esporte + formato do elo público, quando o servidor expor; ausente = null. */
   sportLabel: string | null;
+  /** Bloco de elo do formato principal (mesmo contrato de `GET /ratings/me`). */
+  op: number | null;
+  elo: string | null;
+  subdivision: number | null;
+  inPlacement: boolean | null;
+  placementMatchesPlayed: number | null;
+  inLegend: boolean | null;
 };
 
 const EMPTY_PUBLIC_CARD: PublicCardFields = {
@@ -203,6 +210,12 @@ const EMPTY_PUBLIC_CARD: PublicCardFields = {
   themeId: null,
   position: null,
   sportLabel: null,
+  op: null,
+  elo: null,
+  subdivision: null,
+  inPlacement: null,
+  placementMatchesPlayed: null,
+  inLegend: null,
 };
 
 /**
@@ -228,6 +241,18 @@ export function publicCardFields(player: PublicPlayer | null | undefined): Publi
     position:
       card.position != null && Number.isFinite(card.position) ? Math.trunc(card.position) : null,
     sportLabel: formatSportLabel(card.sport_name, card.format_name),
+    op: card.op != null && Number.isFinite(card.op) ? Math.trunc(card.op) : null,
+    elo: card.elo ?? null,
+    subdivision:
+      card.subdivision != null && Number.isFinite(card.subdivision)
+        ? Math.trunc(card.subdivision)
+        : null,
+    inPlacement: card.in_placement ?? null,
+    placementMatchesPlayed:
+      card.placement_matches_played != null && Number.isFinite(card.placement_matches_played)
+        ? Math.trunc(card.placement_matches_played)
+        : null,
+    inLegend: card.in_legend ?? null,
   };
 }
 

@@ -287,6 +287,33 @@ class OpService:
                 return row.position
         return None
 
+    def global_position_for(
+        self,
+        user_id: uuid.UUID,
+        *,
+        season: Season | None = None,
+        now: datetime | None = None,
+    ) -> int | None:
+        """Posição do jogador no ranking global (sem filtros) da temporada ativa.
+
+        Usa o mesmo conjunto e desempate de ``global_leaderboard`` (portanto a
+        mesma posição que ``me.position`` em ``GET /rankings``); ``None`` quando
+        não há temporada ativa ou o jogador não está colocado.
+        """
+        active = season if season is not None else self._season(ensure_utc(now or utcnow()))
+        if active is None:
+            return None
+        positioned = self._positioned_rows(
+            active,
+            elos=None,
+            sport_slugs=None,
+            format_ids=None,
+        )
+        for row in positioned:
+            if row.user_id == user_id:
+                return row.position
+        return None
+
     def _positioned_rows(
         self,
         season: Season,
