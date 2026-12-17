@@ -2,31 +2,81 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  BALANCE_EVENT_TTL_MS,
   CASUAL_NO_OP_NOTICE,
+  CEREMONY_BREATH_MS,
+  CEREMONY_ENTER_MS,
+  CEREMONY_EXIT_MS,
+  CEREMONY_FADE_MS,
+  CEREMONY_REDUCED_HOLD_MS,
+  CEREMONY_SKIP_FADE_MS,
+  CEREMONY_SKIP_HOLD_MS,
+  CEREMONY_TOUCH_GUARD_MS,
+  CEREMONY_TOUCH_MS,
+  ELO_CAMERA_MAX_MS,
   ELO_CAMERA_MS,
+  ELO_ENTRY_MS,
   ELO_FINAL_HOLD_MS,
   ELO_FOCUS_MS,
   ELO_LADDER_TOP_DOWN,
+  ELO_LENDA_AFTER_RAMP_MS,
+  ELO_LENDA_HOLD_MS,
+  ELO_LENDA_RAMP_MAX_MS,
+  KEY_GAIN_MS,
+  KEY_HELD_MS,
+  KEY_SPEND_MS,
   MATCH_FOUND_AVATAR_STAGGER_MS,
   MATCH_FOUND_BUTTON_MS,
   MATCH_FOUND_INFO_MS,
   MATCH_FOUND_TITLE_MS,
   PLACEMENT_MATCHES_TOTAL,
+  POST_MATCH_BLOCK_HOLD_MS,
   POST_MATCH_BLOCK_MS,
+  POST_MATCH_ELO_CAMERA_MS,
+  POST_MATCH_ELO_HOLD_MS,
+  POST_MATCH_ELO_LENDA_HOLD_MS,
+  POST_MATCH_FINAL_ENTER_MS,
+  POST_MATCH_FINAL_FADE_MS,
   POST_MATCH_FINAL_HOLD_MS,
-  RANKING_SCENE_TOTAL_MS,
+  POST_MATCH_OP_MS,
+  POST_MATCH_PLACEMENT_MS,
+  POST_MATCH_POSITION_MS,
+  RANKING_CAMERA_MAX_MS,
+  RANKING_CAMERA_MS,
+  RANKING_ENTER_MS,
+  RANKING_FADE_MS,
+  RANKING_FINAL_HOLD_MS,
+  RANKING_FOCUS_MS,
+  RANKING_REDUCED_HOLD_MS,
   TICKET_ANIMATION_MS,
+  TICKET_COUNT_DELAY_MS,
+  TICKET_COUNT_MS,
+  TICKET_DELTA_IN_MS,
+  TICKET_DELTA_OUT_MS,
   ceremonyFrame,
+  ceremonyTouchDecision,
   countAt,
+  eloBlockTiming,
+  eloCameraMs,
   eloCeremonyPlan,
   eloLadderIndex,
   eloLadderMove,
   finishCeremonyRun,
   initialCeremonyRun,
+  keyMovement,
+  keyMovementLabel,
+  lendaRampMs,
+  lobbyKeysBalanceOf,
   matchFoundFormatLabel,
   matchFoundFrame,
   matchFoundPlaceLabel,
   matchFoundTimeline,
+  mergeKeyMovements,
+  mergeTicketMovements,
+  postMatchSummaryTiming,
+  pruneBalanceEvents,
+  pushBalanceEvent,
+  rankingCameraMs,
   rankingCameraPath,
   rankingPositionChange,
   rankingSceneRows,
@@ -35,7 +85,9 @@ import {
   ratingCeremonyPlan,
   ratingEloKey,
   ratingEloLabel,
+  removeBalanceEvent,
   skipCeremonyRun,
+  startBalanceEvent,
   ticketMovement,
   ticketMovementLabel,
 } from './ceremonies.ts';
@@ -190,30 +242,56 @@ test('cena 1: posição sobe ou desce e entrou/saiu usam — para ausente', () =
   assert.equal(left[0].toLabel, '—');
 });
 
-test('cena 1: timeline tem ~0,5 s por bloco e fecha em ~2 s no máximo', () => {
+test('cena 1: cada bloco tem movimento longo + hold e o resumo tem hold de 2,6 s', () => {
   const plan = ratingCeremonyPlan(
     rating({ op: 124, elo: 'COROADO', subdivision: 2, position: 12 }),
     rating({ op: 142, elo: 'COROADO', subdivision: 1, position: 9 }),
   );
   assert.equal(plan.kind, 'post-match');
-  assert.equal(POST_MATCH_BLOCK_MS, 500);
-  assert.equal(plan.steps.length, 4);
+  assert.equal(POST_MATCH_OP_MS, 1200);
+  assert.equal(POST_MATCH_PLACEMENT_MS, 1200);
+  assert.equal(POST_MATCH_POSITION_MS, 1400);
+  assert.equal(POST_MATCH_BLOCK_MS, 1200);
+  assert.equal(POST_MATCH_BLOCK_HOLD_MS, 1800);
+  assert.equal(POST_MATCH_FINAL_ENTER_MS, 320);
+  assert.equal(POST_MATCH_FINAL_HOLD_MS, 2600);
+  assert.equal(POST_MATCH_FINAL_FADE_MS, 220);
   assert.deepEqual(
     plan.steps.map((step) => step.name),
     ['op', 'elo', 'position', 'final'],
   );
-  assert.equal(plan.steps[0].durationMs, 500);
-  assert.equal(plan.steps[1].durationMs, 500);
-  assert.equal(plan.steps[2].durationMs, 500);
-  assert.equal(plan.steps[3].durationMs, POST_MATCH_FINAL_HOLD_MS);
-  assert.equal(plan.totalMs, 3 * 500 + POST_MATCH_FINAL_HOLD_MS);
-  assert.ok(plan.totalMs <= 2000);
-  // Um bloco só fica enxuto (~0,8 s).
+  // OP
+  assert.equal(plan.steps[0].moveMs, 1200);
+  assert.equal(plan.steps[0].holdMs, 1800);
+  assert.equal(plan.steps[0].durationMs, 3000);
+  // Elo em modo bloco: câmera 2.400 + foco 800 + hold 2.000.
+  assert.equal(plan.steps[1].moveMs, POST_MATCH_ELO_CAMERA_MS + ELO_FOCUS_MS);
+  assert.equal(plan.steps[1].holdMs, POST_MATCH_ELO_HOLD_MS);
+  assert.equal(plan.steps[1].durationMs, 3200 + POST_MATCH_ELO_HOLD_MS);
+  // Posição
+  assert.equal(plan.steps[2].moveMs, 1400);
+  assert.equal(plan.steps[2].holdMs, 1800);
+  assert.equal(plan.steps[2].durationMs, 3200);
+  // Resumo final
+  assert.equal(plan.steps[3].moveMs, POST_MATCH_FINAL_ENTER_MS);
+  assert.equal(plan.steps[3].holdMs, POST_MATCH_FINAL_HOLD_MS);
+  assert.equal(plan.steps[3].durationMs, 320 + 2600 + 220);
+  assert.equal(plan.finalHoldMs, 2600);
+  assert.equal(plan.fadeMs, 220);
+  assert.equal(plan.totalMs, 3000 + (3200 + POST_MATCH_ELO_HOLD_MS) + 3200 + (320 + 2600 + 220));
+  // Um bloco só: OP + resumo.
   const one = ratingCeremonyPlan(rating({ op: 10 }), rating({ op: 20 }));
-  assert.equal(one.totalMs, POST_MATCH_BLOCK_MS + POST_MATCH_FINAL_HOLD_MS);
+  assert.equal(one.steps.length, 2);
+  assert.equal(one.totalMs, 3000 + 320 + 2600 + 220);
+  assert.deepEqual(postMatchSummaryTiming(), {
+    moveMs: 320,
+    holdMs: 2600,
+    fadeMs: 220,
+    totalMs: 3140,
+  });
 });
 
-test('cena 2: só elo mudou abre a cena dedicada de ~1 s com câmera e foco', () => {
+test('cena 2: elo isolado usa câmera 2,6 s + foco 800 ms + hold 2,6 s', () => {
   const onlyElo = ratingCeremonyPlan(
     rating({ op: 100, elo: 'COMPETIDOR', subdivision: 1, position: 3 }),
     rating({ op: 100, elo: 'CAMPEAO', subdivision: 4, position: 3 }),
@@ -221,16 +299,28 @@ test('cena 2: só elo mudou abre a cena dedicada de ~1 s com câmera e foco', ()
   assert.equal(onlyElo.kind, 'elo');
   assert.equal(onlyElo.blocks.length, 1);
   assert.equal(onlyElo.blocks[0].kind, 'elo');
-  assert.equal(ELO_CAMERA_MS + ELO_FOCUS_MS + ELO_FINAL_HOLD_MS, onlyElo.totalMs);
-  assert.ok(onlyElo.totalMs >= 900 && onlyElo.totalMs <= 1200);
+  assert.equal(ELO_CAMERA_MS, 2600);
+  assert.equal(ELO_FOCUS_MS, 800);
+  assert.equal(ELO_FINAL_HOLD_MS, 2600);
+  assert.equal(
+    onlyElo.totalMs,
+    ELO_CAMERA_MS + ELO_FOCUS_MS + ELO_FINAL_HOLD_MS + CEREMONY_FADE_MS,
+  );
+  assert.ok(onlyElo.totalMs >= 6000);
   assert.deepEqual(
     onlyElo.steps.map((step) => step.name),
     ['elo', 'final'],
   );
-  assert.equal(onlyElo.steps[0].durationMs, ELO_CAMERA_MS);
+  assert.equal(onlyElo.steps[0].durationMs, ELO_CAMERA_MS + ELO_FOCUS_MS);
+  assert.equal(onlyElo.finalHoldMs, ELO_FINAL_HOLD_MS);
+  // 2 degraus: +650 ms; teto de 4,6 s.
+  assert.equal(eloCameraMs(1), 2600);
+  assert.equal(eloCameraMs(2), 3250);
+  assert.equal(eloCameraMs(4), 4550);
+  assert.equal(eloCameraMs(10), ELO_CAMERA_MAX_MS);
 });
 
-test('cena 2: câmera sobe na subida, desce na queda e para no topo em Lenda', () => {
+test('cena 2: câmera sobe na subida, desce na queda e Lenda tem rampa e hold próprios', () => {
   assert.deepEqual(ELO_LADDER_TOP_DOWN, ['lenda', 'coroado', 'campeao', 'competidor', 'iniciado']);
   assert.equal(eloLadderIndex('lenda'), 0);
   assert.equal(eloLadderIndex('iniciado'), 4);
@@ -248,7 +338,7 @@ test('cena 2: câmera sobe na subida, desce na queda e para no topo em Lenda', (
   assert.equal(unknown.endIndex, 0);
   assert.equal(unknown.moves, 'none');
   assert.equal(unknown.startsAtTop, true);
-  const isolated = eloCeremonyPlan({
+  const isolatedBlock = {
     kind: 'elo',
     fromKey: 'competidor',
     toKey: 'campeao',
@@ -258,9 +348,75 @@ test('cena 2: câmera sobe na subida, desce na queda e para no topo em Lenda', (
     direction: 'up',
     inLegend: false,
     label: 'CAMPEÃO IV',
-  });
+  };
+  const isolated = eloCeremonyPlan(isolatedBlock);
   assert.equal(isolated.kind, 'elo');
-  assert.equal(isolated.totalMs, 1050);
+  assert.equal(isolated.totalMs, 2600 + 800 + 2600 + 220);
+  const timing = eloBlockTiming(isolatedBlock, 'isolated');
+  assert.equal(timing.steps, 1);
+  assert.equal(timing.cameraMs, 2600);
+  assert.equal(timing.moveMs, 3400);
+  assert.equal(timing.holdMs, 2600);
+  const twoSteps = eloBlockTiming(
+    { ...isolatedBlock, fromKey: 'iniciado', toKey: 'campeao' },
+    'isolated',
+  );
+  assert.equal(twoSteps.steps, 2);
+  assert.equal(twoSteps.cameraMs, 3250);
+  // Lenda: rampa 1.000 + 180 por degrau extra, teto 1.540; coreografia 2,4 s.
+  assert.equal(lendaRampMs(1), 1000);
+  assert.equal(lendaRampMs(2), 1180);
+  assert.equal(lendaRampMs(10), ELO_LENDA_RAMP_MAX_MS);
+  const lendaBlock = {
+    ...isolatedBlock,
+    fromKey: 'coroado',
+    toKey: 'lenda',
+    direction: 'lenda',
+    inLegend: true,
+    label: 'LENDA',
+  };
+  const lendaTiming = eloBlockTiming(lendaBlock, 'isolated');
+  assert.equal(lendaTiming.lenda, true);
+  assert.equal(lendaTiming.cameraMs, 1000);
+  assert.equal(lendaTiming.moveMs, 1000 + ELO_LENDA_AFTER_RAMP_MS);
+  assert.equal(lendaTiming.holdMs, ELO_LENDA_HOLD_MS);
+  const postLenda = eloBlockTiming(lendaBlock, 'post-match');
+  assert.equal(postLenda.moveMs, 1000 + 2400);
+  assert.equal(postLenda.holdMs, POST_MATCH_ELO_LENDA_HOLD_MS);
+  const lendaPlan = eloCeremonyPlan(lendaBlock);
+  assert.equal(lendaPlan.totalMs, 1000 + 2400 + 3200 + 220);
+  // Veio da colocação: sem câmera; entrada 900 (isolado) / 700 (bloco) + foco 800.
+  const fromPlacementBlock = { ...isolatedBlock, fromKey: null };
+  const entryIsolated = eloBlockTiming(fromPlacementBlock, 'isolated');
+  assert.equal(entryIsolated.fromPlacement, true);
+  assert.equal(entryIsolated.cameraMs, 0);
+  assert.equal(entryIsolated.entryMs, ELO_ENTRY_MS);
+  assert.equal(entryIsolated.moveMs, 900 + 800);
+  const entryPost = eloBlockTiming(fromPlacementBlock, 'post-match');
+  assert.equal(entryPost.entryMs, 700);
+  assert.equal(entryPost.moveMs, 700 + 800);
+  assert.equal(entryPost.holdMs, POST_MATCH_ELO_HOLD_MS);
+});
+
+test('toque: acelera movimento, respeita guarda de 150 ms no hold e fecha o final', () => {
+  assert.equal(CEREMONY_TOUCH_MS, 240);
+  assert.equal(CEREMONY_TOUCH_GUARD_MS, 150);
+  assert.equal(CEREMONY_EXIT_MS, 240);
+  assert.equal(CEREMONY_ENTER_MS, 320);
+  assert.equal(CEREMONY_BREATH_MS, 120);
+  assert.equal(CEREMONY_FADE_MS, 220);
+  assert.equal(CEREMONY_SKIP_FADE_MS, 180);
+  assert.equal(CEREMONY_SKIP_HOLD_MS, 800);
+  assert.equal(CEREMONY_REDUCED_HOLD_MS, 2400);
+  assert.equal(ceremonyTouchDecision('move', 0), 'accelerate');
+  assert.equal(ceremonyTouchDecision('transition', 0), 'accelerate');
+  assert.equal(ceremonyTouchDecision('hold', 0), 'ignore');
+  assert.equal(ceremonyTouchDecision('hold', 149), 'ignore');
+  assert.equal(ceremonyTouchDecision('hold', 150), 'advance');
+  assert.equal(ceremonyTouchDecision('hold', 900), 'advance');
+  assert.equal(ceremonyTouchDecision('final', 0), 'close');
+  assert.equal(ceremonyTouchDecision('skipped', 0), 'close');
+  assert.equal(ceremonyTouchDecision('done', 0), 'ignore');
 });
 
 test('timeline: quadro por tempo, pulo e reduced motion', () => {
@@ -271,10 +427,18 @@ test('timeline: quadro por tempo, pulo e reduced motion', () => {
   const start = ceremonyFrame(plan, 0);
   assert.equal(start.step, 'op');
   assert.equal(start.progress, 0);
-  const mid = ceremonyFrame(plan, 500 + 250);
-  assert.equal(mid.step, 'elo');
-  assert.ok(mid.progress > 0.49 && mid.progress < 0.51);
-  const finalStep = ceremonyFrame(plan, 1500);
+  assert.equal(start.holding, false);
+  const midMove = ceremonyFrame(plan, 600);
+  assert.equal(midMove.step, 'op');
+  assert.ok(midMove.progress > 0.49 && midMove.progress < 0.51);
+  const holding = ceremonyFrame(plan, 1200 + 400);
+  assert.equal(holding.step, 'op');
+  assert.equal(holding.progress, 1);
+  assert.equal(holding.holding, true);
+  const eloStep = ceremonyFrame(plan, 3000 + 1200);
+  assert.equal(eloStep.step, 'elo');
+  assert.ok(eloStep.progress > 0.37 && eloStep.progress < 0.38);
+  const finalStep = ceremonyFrame(plan, plan.totalMs - 100);
   assert.equal(finalStep.step, 'final');
   assert.equal(finalStep.final, true);
   assert.equal(finalStep.finished, false);
@@ -344,25 +508,38 @@ test('cena 5: mudança de posição cobre subiu, desceu, entrou, saiu e sem muda
   });
 });
 
-test('cena 5: linhas paradas com Você na posição confirmada', () => {
+test('cena 5: linhas com foto e nome reais; Você usa nome real com fallback', () => {
   const entries = [1, 2, 4, 5].map((position) => ({
     position,
     userId: `u${position}`,
     name: `Jogador ${position}`,
+    avatarUrl: `https://cdn/${position}.webp`,
   }));
-  const rows = rankingSceneRows(entries, null, 'me', {
-    direction: 'entered',
-    from: null,
-    to: 3,
-    positionText: '#3',
-    label: 'Entrou no ranking',
-  });
+  const rows = rankingSceneRows(
+    entries,
+    {
+      position: 3,
+      userId: 'me',
+      name: 'Maria Silva',
+      avatarUrl: 'https://cdn/me.webp',
+    },
+    'me',
+    {
+      direction: 'entered',
+      from: null,
+      to: 3,
+      positionText: '#3',
+      label: 'Entrou no ranking',
+    },
+  );
   assert.equal(rows.length, 5);
-  // Entrou: a linha Você é injetada na posição confirmada.
   const meRow = rows.find((row) => row.isMe);
   assert.ok(meRow);
   assert.equal(meRow.position, 3);
+  assert.equal(meRow.name, 'Maria Silva');
+  assert.equal(meRow.avatarUrl, 'https://cdn/me.webp');
   assert.equal(rows[2].isMe, true);
+  assert.equal(rows[0].avatarUrl, 'https://cdn/1.webp');
   const camera = rankingCameraPath(rows, null, {
     direction: 'entered',
     from: null,
@@ -370,11 +547,34 @@ test('cena 5: linhas paradas com Você na posição confirmada', () => {
     positionText: '#3',
     label: 'Entrou no ranking',
   });
-  assert.equal(camera.moves, 'none');
+  // Entrou: começa 2 linhas acima e estaciona no Você.
+  assert.equal(camera.moves, 'down');
+  assert.equal(camera.startIndex, Math.max(0, camera.endIndex - 2));
+  assert.equal(camera.endIndex, 2);
   assert.equal(rows[camera.endIndex].isMe, true);
+
+  // Sem nome do servidor, Você cai no fallback; sem foto, avatarUrl null.
+  const fallbackRows = rankingSceneRows(entries, null, 'me', {
+    direction: 'entered',
+    from: null,
+    to: 3,
+    positionText: '#3',
+    label: 'Entrou no ranking',
+  });
+  const fallbackMe = fallbackRows.find((row) => row.isMe);
+  assert.equal(fallbackMe.name, 'Você');
+  assert.equal(fallbackMe.avatarUrl, null);
+  const blankName = rankingSceneRows([], { position: 1, userId: 'me', name: '   ' }, 'me', {
+    direction: 'entered',
+    from: null,
+    to: 1,
+    positionText: '#1',
+    label: 'Entrou no ranking',
+  });
+  assert.equal(blankName[0].name, 'Você');
 });
 
-test('cena 5: câmera sobe ao subir, desce ao cair e para em Você ao entrar/sair', () => {
+test('cena 5: câmera sobe ao subir, desce ao cair e estaciona em Você ao entrar/sair', () => {
   const rows = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((position) => ({
     position,
     userId: position === 9 ? 'me' : `u${position}`,
@@ -410,8 +610,9 @@ test('cena 5: câmera sobe ao subir, desce ao cair e para em Você ao entrar/sai
     positionText: '#9',
     label: 'Entrou no ranking',
   });
-  assert.equal(entered.moves, 'none');
-  assert.equal(entered.startIndex, entered.endIndex);
+  assert.equal(entered.endIndex, 8);
+  assert.equal(entered.startIndex, 6);
+  assert.equal(entered.moves, 'down');
 
   const leftRows = rankingSceneRows(
     [1, 2, 3, 4, 5, 6, 7, 8].map((position) => ({
@@ -436,15 +637,38 @@ test('cena 5: câmera sobe ao subir, desce ao cair e para em Você ao entrar/sai
     positionText: '—',
     label: 'Sem posição no ranking',
   });
-  assert.equal(left.moves, 'none');
+  assert.equal(left.moves, 'down');
+  assert.equal(left.startIndex, Math.max(0, left.endIndex - 2));
   assert.equal(leftRows[left.endIndex].isMe, true);
   assert.equal(leftRows[left.endIndex].position, null);
-  assert.ok(RANKING_SCENE_TOTAL_MS >= 900 && RANKING_SCENE_TOTAL_MS <= 1200);
-  assert.equal(rankingSceneStages(false).totalMs, RANKING_SCENE_TOTAL_MS);
-  assert.deepEqual(rankingSceneStages(true), {
+
+  // Tempos: entrada 250 + câmera 2.400 (+180/linha extra, teto 3.600) +
+  // foco 1.100 (150 sobrepostos) + hold 2.800 + fade 240.
+  assert.equal(RANKING_ENTER_MS, 250);
+  assert.equal(RANKING_CAMERA_MS, 2400);
+  assert.equal(RANKING_FOCUS_MS, 1100);
+  assert.equal(RANKING_FINAL_HOLD_MS, 2800);
+  assert.equal(RANKING_FADE_MS, 240);
+  assert.equal(RANKING_REDUCED_HOLD_MS, 2000);
+  assert.equal(rankingCameraMs(0), 2400);
+  assert.equal(rankingCameraMs(3), 2400);
+  assert.equal(rankingCameraMs(4), 2580);
+  assert.equal(rankingCameraMs(10), RANKING_CAMERA_MAX_MS);
+  const stages = rankingSceneStages(false, 2);
+  assert.equal(stages.enterMs, 250);
+  assert.equal(stages.cameraMs, 2400);
+  assert.equal(stages.focusMs, 1100);
+  assert.equal(stages.holdMs, 2800);
+  assert.equal(stages.fadeMs, 240);
+  assert.equal(stages.totalMs, 250 + 2400 + 950 + 2800 + 240);
+  assert.equal(rankingSceneStages(false, 5).cameraMs, 2760);
+  assert.equal(rankingSceneStages(false, 20).cameraMs, 3600);
+  assert.deepEqual(rankingSceneStages(true, 5), {
+    enterMs: 0,
     cameraMs: 0,
     focusMs: 0,
     holdMs: 0,
+    fadeMs: 0,
     totalMs: 0,
   });
 });
@@ -552,6 +776,167 @@ test('cena 6: gasto e ganho de ingresso geram movimento local', () => {
   assert.equal(ticketMovement(9, 12)?.label, '+3 ingressos');
   assert.equal(ticketMovementLabel(-1), '-1 ingresso');
   assert.equal(ticketMovementLabel(2), '+2 ingressos');
-  assert.ok(TICKET_ANIMATION_MS >= 400 && TICKET_ANIMATION_MS <= 600);
+  assert.equal(TICKET_ANIMATION_MS, 1800);
+  assert.equal(TICKET_COUNT_DELAY_MS, 200);
+  assert.equal(TICKET_COUNT_MS, 800);
+  assert.equal(TICKET_DELTA_IN_MS, 300);
+  assert.equal(TICKET_DELTA_OUT_MS, 1500);
   assert.equal(CASUAL_NO_OP_NOTICE, 'Partida casual — sem OP/elo');
+});
+
+test('fila de ingressos: colapsa líquido antes de começar, enfileira a próxima depois', () => {
+  const spend = ticketMovement(12, 11);
+  const spend2 = ticketMovement(11, 10);
+  const gain = ticketMovement(10, 12);
+  assert.ok(spend && spend2 && gain);
+  // Antes de começar: duas mudanças viram um único movimento líquido.
+  const first = pushBalanceEvent(
+    [],
+    { id: 1, movement: spend, createdAt: 1000 },
+    mergeTicketMovements,
+  );
+  assert.equal(first.length, 1);
+  assert.equal(first[0].movement.from, 12);
+  assert.equal(first[0].movement.to, 11);
+  const collapsed = pushBalanceEvent(
+    first,
+    { id: 2, movement: spend2, createdAt: 1100 },
+    mergeTicketMovements,
+  );
+  assert.equal(collapsed.length, 1);
+  assert.equal(collapsed[0].id, 2);
+  assert.deepEqual(collapsed[0].movement, {
+    direction: 'spend',
+    from: 12,
+    to: 10,
+    delta: -2,
+    label: '-2 ingressos',
+  });
+  // Líquido zero: a fila some (nunca anima delta zero).
+  const cancelled = pushBalanceEvent(
+    collapsed,
+    { id: 3, movement: ticketMovement(10, 12), createdAt: 1200 },
+    mergeTicketMovements,
+  );
+  assert.deepEqual(cancelled, []);
+  // Começou a animar: a próxima fica enfileirada (no máximo a próxima).
+  const started = startBalanceEvent(first, 1);
+  assert.equal(started[0].started, true);
+  const queued = pushBalanceEvent(
+    started,
+    { id: 2, movement: spend2, createdAt: 1300 },
+    mergeTicketMovements,
+  );
+  assert.equal(queued.length, 2);
+  assert.equal(queued[0].id, 1);
+  assert.equal(queued[1].movement.from, 11);
+  assert.equal(queued[1].movement.to, 10);
+  const queuedAgain = pushBalanceEvent(
+    queued,
+    { id: 3, movement: gain, createdAt: 1400 },
+    mergeTicketMovements,
+  );
+  assert.equal(queuedAgain.length, 2);
+  assert.equal(queuedAgain[1].id, 3);
+  assert.equal(queuedAgain[1].movement.from, 11);
+  assert.equal(queuedAgain[1].movement.to, 12);
+  // Remoção por id e por TTL.
+  assert.equal(removeBalanceEvent(queuedAgain, 3).length, 1);
+  assert.equal(removeBalanceEvent(queuedAgain, 1)[0].id, 3);
+  assert.deepEqual(removeBalanceEvent(queuedAgain), []);
+  assert.equal(BALANCE_EVENT_TTL_MS, 120_000);
+  assert.equal(pruneBalanceEvents(queuedAgain, 1400 + 1000).length, 2);
+  assert.equal(pruneBalanceEvents(queuedAgain, 1400 + BALANCE_EVENT_TTL_MS + 1).length, 0);
+});
+
+test('chave de lobby: gasta, ganha/devolvida e reservada sem inventar delta', () => {
+  assert.equal(KEY_SPEND_MS, 2140);
+  assert.equal(KEY_HELD_MS, 1500);
+  assert.equal(KEY_GAIN_MS, 2000);
+  // Primeira leitura nunca anima.
+  assert.equal(keyMovement(null, 3), null);
+  assert.equal(keyMovement(undefined, 3), null);
+  assert.equal(keyMovement(3, null), null);
+  assert.equal(keyMovement(Number.NaN, 3), null);
+  // Delta zero não anima (sem held).
+  assert.equal(keyMovement(3, 3), null);
+  const spend = keyMovement(3, 2);
+  assert.deepEqual(spend, {
+    direction: 'spend',
+    from: 3,
+    to: 2,
+    delta: -1,
+    held: false,
+    returned: false,
+    label: '-1 chave',
+    detail: null,
+  });
+  const gain = keyMovement(2, 3);
+  assert.deepEqual(gain, {
+    direction: 'gain',
+    from: 2,
+    to: 3,
+    delta: 1,
+    held: false,
+    returned: false,
+    label: '+1 chave',
+    detail: null,
+  });
+  const returned = keyMovement(2, 3, { returned: true });
+  assert.equal(returned.direction, 'gain');
+  assert.equal(returned.returned, true);
+  assert.equal(returned.label, '+1 chave');
+  assert.equal(returned.detail, 'devolvida');
+  // Reservada (held): gira sem contagem e sem delta, mesmo com saldo igual.
+  const held = keyMovement(3, 3, { held: true });
+  assert.deepEqual(held, {
+    direction: 'held',
+    from: 3,
+    to: 3,
+    delta: 0,
+    held: true,
+    returned: false,
+    label: '1 chave em uso',
+    detail: null,
+  });
+  assert.equal(keyMovement(3, 2, { held: true }).label, '1 chave em uso');
+  assert.equal(keyMovementLabel(-2), '-2 chaves');
+  assert.equal(keyMovementLabel(1), '+1 chave');
+  // Fila de chaves colapsa líquido e preserva devolução.
+  const first = pushBalanceEvent(
+    [],
+    { id: 1, movement: spend, createdAt: 1000 },
+    mergeKeyMovements,
+  );
+  const collapsed = pushBalanceEvent(
+    startBalanceEvent(first, 1),
+    { id: 2, movement: returned, createdAt: 1200 },
+    mergeKeyMovements,
+  );
+  assert.equal(collapsed.length, 2);
+  assert.equal(collapsed[1].movement.direction, 'gain');
+  assert.equal(collapsed[1].movement.returned, true);
+  const unstarted = pushBalanceEvent(
+    first,
+    { id: 2, movement: returned, createdAt: 1200 },
+    mergeKeyMovements,
+  );
+  // 3 → 2 → 3: líquido zero, sem animação.
+  assert.deepEqual(unstarted, []);
+});
+
+test('saldo de chaves do servidor: balance/available/keys com fallback', () => {
+  assert.equal(lobbyKeysBalanceOf(null), null);
+  assert.equal(lobbyKeysBalanceOf(undefined), null);
+  assert.equal(lobbyKeysBalanceOf({ balance: 2 }), 2);
+  assert.equal(lobbyKeysBalanceOf({ available: 1 }), 1);
+  assert.equal(lobbyKeysBalanceOf({ balance: 0, available: 4 }), 0);
+  assert.equal(
+    lobbyKeysBalanceOf({
+      keys: [{ status: 'available' }, { status: 'consumed' }, { status: 'available' }],
+    }),
+    2,
+  );
+  assert.equal(lobbyKeysBalanceOf({}), null);
+  assert.equal(lobbyKeysBalanceOf({ balance: Number.NaN }), null);
 });

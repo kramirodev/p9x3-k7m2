@@ -8,7 +8,9 @@ import { useTheme } from '../state/context';
  *
  * Regras:
  * - só `transform` e `opacity`, sempre com `useNativeDriver: true`;
- * - nada acima de 320 ms, exceto loops de espera;
+ * - nada acima de 320 ms, exceto loops de espera e as cerimônias de tela cheia
+ *   (storyboard Q-114/Q-115 aprovado pelo dono: blocos longos com hold e
+ *   avanço por toque/tempo — ver `ceremonyMotion` e `state/ceremonies.ts`);
  * - com redução de movimento, nenhuma transição passa de 100 ms e nenhum loop
  *   roda (`motionDuration` + checagem de `reduceMotion`).
  */
@@ -60,6 +62,40 @@ export const ceremony = {
   snap: 1.04,
   /** Assentamento do prêmio no reveal. */
   reveal: 1.035,
+} as const;
+
+/**
+ * Tokens próprios das cerimônias de tela cheia (seção 1, 2, 5 e 7 do
+ * storyboard). Não usar no resto do app: os tempos do app continuam limitados
+ * por `duration`.
+ */
+export const ceremonyMotion = {
+  /** Câmera da escada/ranking: arranca devagar, cruza rápido e desacelera longo. */
+  sweep: Easing.bezier(0.45, 0, 0.12, 1),
+  /** Câmera da lista do ranking. */
+  camera: Easing.bezier(0.4, 0, 0.15, 1),
+  /** Impacto/assentamento do emblema e do herói. */
+  impact: Easing.bezier(0.16, 1, 0.3, 1),
+  /** Rampa da Lenda (aceleração forte até o topo). */
+  ramp: Easing.bezier(0.55, 0, 0.9, 0.45),
+  /** Saída de bloco (1 → 0) em 240 ms. */
+  exit: Easing.in(Easing.cubic),
+  /** Entrada de bloco (0 → 1) em 320 ms. */
+  enter: Easing.out(Easing.cubic),
+  /** Contagens longas (ingressos, chaves, OP). */
+  count: Easing.out(Easing.cubic),
+  /** Toque que acelera o movimento até o resultado. */
+  touch: Easing.out(Easing.cubic),
+  durations: {
+    touch: 240,
+    exit: 240,
+    enter: 320,
+    fade: 220,
+    skipFade: 180,
+    skipHold: 800,
+    reducedHold: 2400,
+    rankingReducedHold: 2000,
+  },
 } as const;
 
 /** Spring da tab bar: baixa velocidade e sem oscilação. */

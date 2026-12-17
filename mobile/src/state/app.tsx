@@ -42,9 +42,18 @@ import {
 } from '../accessibility';
 import { levelUpSignal, missionSignals, pruneMissionEvents, seedMissionCodes } from './progression';
 import {
+  keyMovement,
+  lobbyKeysBalanceOf,
+  mergeKeyMovements,
+  mergeTicketMovements,
+  pruneBalanceEvents,
+  pushBalanceEvent,
   ratingCeremonyPlan,
+  removeBalanceEvent,
+  startBalanceEvent,
   ticketMovement,
   type CeremonyPlan,
+  type KeyMovement,
   type RankingPositionChange,
   type RankingSceneRow,
   type TicketMovement,
@@ -62,6 +71,7 @@ import type {
   Friend,
   FriendRequest,
   LobbyInvite,
+  LobbyKeys,
   MatchSummary,
   Mission,
   ModerationAction,
@@ -177,8 +187,20 @@ export type LevelUpEvent = { id: number; from: number; to: number };
 export type MissionDoneEvent = { id: number; code: string; xp: number };
 /** Cena 1/2 disparada só quando uma leitura nova do servidor muda OP/elo/posição. */
 export type RatingCeremonyEvent = { id: number; formatId: string; plan: CeremonyPlan };
-/** Movimento local de ingressos (cena 6), sem overlay. */
-export type TicketEvent = { id: number; movement: TicketMovement; createdAt: number };
+/** Movimento local de ingressos (cena 6), sem overlay, em fila. */
+export type TicketEvent = {
+  id: number;
+  movement: TicketMovement;
+  createdAt: number;
+  started?: boolean;
+};
+/** Movimento local de chave de lobby (seção 7), em fila. */
+export type KeyEvent = {
+  id: number;
+  movement: KeyMovement;
+  createdAt: number;
+  started?: boolean;
+};
 /** Cena 5 (ranking global) com a leitura nova já confirmada pelo servidor. */
 export type RankingPositionSceneEvent = {
   id: number;
@@ -215,6 +237,13 @@ type AppValue = {
   wallet: Wallet | null;
   /** Saldo de chaves do snapshot da home; `null` = desconhecido. */
   lobbyKeysBalance: number | null;
+  /** Relê `GET /me/lobby-keys`, aplica o saldo confirmado e emite keyEvent. */
+  refreshLobbyKeys: (options?: {
+    heldIfUnchanged?: boolean;
+    returnedIfGain?: boolean;
+  }) => Promise<number | null>;
+  /** Aplica uma leitura confirmada de chaves (ex.: tela Chaves de lobby). */
+  applyConfirmedLobbyKeys: (data: LobbyKeys | null, fresh: boolean) => void;
   progress: Progress | null;
   track: Track | null;
   badges: Badge[];
@@ -232,8 +261,12 @@ type AppValue = {
   ackMissionDone: () => void;
   ratingCeremony: RatingCeremonyEvent | null;
   dismissRatingCeremony: (id?: number) => void;
-  ticketEvent: TicketEvent | null;
+  ticketEvents: TicketEvent[];
+  startTicketEvent: (id: number) => void;
   dismissTicketEvent: (id?: number) => void;
+  keyEvents: KeyEvent[];
+  startKeyEvent: (id: number) => void;
+  dismissKeyEvent: (id?: number) => void;
   rankingScene: RankingPositionSceneEvent | null;
   showRankingPositionScene: (change: RankingPositionChange, rows: RankingSceneRow[]) => void;
   dismissRankingScene: (id?: number) => void;
@@ -406,12 +439,19 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [missions, setMissions] = useState<Mission[]>([]);
   const [levelUp, setLevelUp] = useState<LevelUpEvent | null>(null);
   const [missionQueue, setMissionQueue] = useState<MissionDoneEvent[]>([]);
-  const [ratingCeremony, setRatingCeremony] = useState<RatingCeremonyEvent | null>(null);
-  const [ticketEvent, setTicketEvent] = useState<TicketEvent | null>(null);
+  const [ratingCeremony, setRatingCeremonyState] = useState<RatingCeremonyEvent | null>(null);
+  const ratingCeremonyRef = useRef<RatingCeremonyEvent | null>(null);
+  const setRatingCeremony = useCallback((next: RatingCeremonyEvent | null) => {
+    ratingCeremonyRef.current = next;
+    setRatingCeremonyState(next);
+  }, []);
+  const [ticketEvents, setTicketEvents] = useState<TicketEvent[]>([]);
+  const [keyEvents, setKeyEvents] = useState<KeyEvent[]>([]);
   const [rankingScene, setRankingScene] = useState<RankingPositionSceneEvent | null>(null);
   /** Último snapshot confirmado por conta/formato (base honesta para o diff). */
   const confirmedRatingsRef = useRef<Record<string, { userId: string; rating: MyRating }>>({});
   const confirmedWalletRef = useRef<{ userId: string; balance: number } | null>(null);
+  const confirmedKeysRef = useRef<{ userId: string; balance: number } | null>(null);
   const walletRef = useRef<Wallet | null>(null);
   const progressSignalRef = useRef<{ userId: string | null; level: number }>({
     userId: null,
@@ -795,15 +835,39 @@ export function AppProvider({ children }: PropsWithChildren) {
   const ackMissionDone = useCallback(() => {
     setMissionQueue((current) => current.slice(1));
   }, []);
-  const dismissRatingCeremony = useCallback((id?: number) => {
-    setRatingCeremony((current) => (current && (id == null || current.id === id) ? null : current));
-  }, []);
+  const dismissRatingCeremony = useCallback(
+    (id?: number) => {
+      if (id == null || ratingCeremonyRef.current?.id === id) {
+        setRatingCeremony(null);
+      }
+    },
+    [setRatingCeremony],
+  );
   const dismissTicketEvent = useCallback((id?: number) => {
-    setTicketEvent((current) => (current && (id == null || current.id === id) ? null : current));
+    setTicketEvents((current) => removeBalanceEvent(current, id));
+  }, []);
+  const startTicketEvent = useCallback((id: number) => {
+    setTicketEvents((current) => {
+      const next = startBalanceEvent(current, id);
+      return next === current ? current : next;
+    });
+  }, []);
+  const dismissKeyEvent = useCallback((id?: number) => {
+    setKeyEvents((current) => removeBalanceEvent(current, id));
+  }, []);
+  const startKeyEvent = useCallback((id: number) => {
+    setKeyEvents((current) => {
+      const next = startBalanceEvent(current, id);
+      return next === current ? current : next;
+    });
   }, []);
   const showRankingPositionScene = useCallback(
     (change: RankingPositionChange, rows: RankingSceneRow[]) => {
       if (!rows.some((row) => row.isMe)) {
+        return;
+      }
+      // Uma cerimônia por vez: ranking não abre por cima da cerimônia de rating.
+      if (ratingCeremonyRef.current != null) {
         return;
       }
       signalSeq.current += 1;
@@ -828,21 +892,143 @@ export function AppProvider({ children }: PropsWithChildren) {
         return;
       }
       const previous = confirmedWalletRef.current;
+      // Todo leitura confirmada (inclusive cache) atualiza a base do diff para
+      // a próxima leitura de rede não animar com `from` defasado.
+      confirmedWalletRef.current = { userId, balance: nextWallet.balance };
       if (!previous || previous.userId !== userId) {
-        confirmedWalletRef.current = { userId, balance: nextWallet.balance };
         return;
       }
       if (!fresh) {
         return;
       }
       const movement = ticketMovement(previous.balance, nextWallet.balance);
-      confirmedWalletRef.current = { userId, balance: nextWallet.balance };
-      if (movement) {
-        signalSeq.current += 1;
-        setTicketEvent({ id: signalSeq.current, movement, createdAt: Date.now() });
+      if (!movement) {
+        return;
       }
+      signalSeq.current += 1;
+      const event: TicketEvent = {
+        id: signalSeq.current,
+        movement,
+        createdAt: Date.now(),
+      };
+      setTicketEvents((current) =>
+        pushBalanceEvent(pruneBalanceEvents(current, Date.now()), event, mergeTicketMovements),
+      );
     },
     [userId],
+  );
+
+  /**
+   * Aplica saldo de chaves confirmado pelo servidor. Nunca anima na primeira
+   * leitura; só uma leitura nova com mudança real emite `keyEvent`.
+   */
+  const applyConfirmedLobbyKeysBalance = useCallback(
+    (nextBalance: number, fresh: boolean, options?: { returned?: boolean }): KeyMovement | null => {
+      if (!userId) {
+        return null;
+      }
+      const balance = Math.max(0, Math.trunc(nextBalance));
+      const previous = confirmedKeysRef.current;
+      confirmedKeysRef.current = { userId, balance };
+      setLobbyKeysBalance(balance);
+      if (!previous || previous.userId !== userId || !fresh) {
+        return null;
+      }
+      const movement = keyMovement(previous.balance, balance, {
+        returned: options?.returned === true,
+      });
+      if (!movement) {
+        return null;
+      }
+      signalSeq.current += 1;
+      const event: KeyEvent = {
+        id: signalSeq.current,
+        movement,
+        createdAt: Date.now(),
+      };
+      setKeyEvents((current) =>
+        pushBalanceEvent(pruneBalanceEvents(current, Date.now()), event, mergeKeyMovements),
+      );
+      return movement;
+    },
+    [userId],
+  );
+
+  /** Aplica uma leitura de `GET /me/lobby-keys` já recebida do servidor. */
+  const applyConfirmedLobbyKeys = useCallback(
+    (data: LobbyKeys | null, fresh: boolean) => {
+      const balance = lobbyKeysBalanceOf(data);
+      if (balance == null) {
+        return;
+      }
+      if (fresh && userId) {
+        const key = userCacheKey('lobbyKeys', userId);
+        if (key) {
+          void cache.seed(key, data, CACHE_TTL.keys);
+        }
+      }
+      applyConfirmedLobbyKeysBalance(balance, fresh);
+    },
+    [applyConfirmedLobbyKeysBalance, userId],
+  );
+
+  /**
+   * Relê `GET /me/lobby-keys` e aplica o saldo confirmado. Após criar/cancelar
+   * lobby chama-se esta função; `heldIfUnchanged` mostra só o giro da chave
+   * ("1 chave em uso") quando o saldo disponível não mudou.
+   */
+  const refreshLobbyKeys = useCallback(
+    async (options?: {
+      heldIfUnchanged?: boolean;
+      returnedIfGain?: boolean;
+    }): Promise<number | null> => {
+      if (!token || !userId) {
+        return null;
+      }
+      try {
+        const data = await api.lobbyKeys.get(token);
+        if (sessionRef.current?.userId !== userId) {
+          return null;
+        }
+        const balance = lobbyKeysBalanceOf(data);
+        if (balance == null) {
+          return null;
+        }
+        const cacheKey = userCacheKey('lobbyKeys', userId);
+        if (cacheKey) {
+          void cache.seed(cacheKey, data, CACHE_TTL.keys);
+        }
+        const previous = confirmedKeysRef.current;
+        const previousBalance = previous && previous.userId === userId ? previous.balance : null;
+        const movement = applyConfirmedLobbyKeysBalance(balance, true, {
+          returned: options?.returnedIfGain === true,
+        });
+        if (
+          !movement &&
+          options?.heldIfUnchanged &&
+          previousBalance != null &&
+          previousBalance === balance
+        ) {
+          const held = keyMovement(previousBalance, balance, { held: true });
+          if (held) {
+            signalSeq.current += 1;
+            const event: KeyEvent = {
+              id: signalSeq.current,
+              movement: held,
+              createdAt: Date.now(),
+            };
+            setKeyEvents((current) =>
+              pushBalanceEvent(pruneBalanceEvents(current, Date.now()), event, mergeKeyMovements),
+            );
+          }
+        }
+        return balance;
+      } catch {
+        // Erro/rede/4xx: sem animação e sem contagem; o saldo anterior fica.
+        return null;
+      }
+    },
+    [applyConfirmedLobbyKeysBalance, token, userId],
   );
 
   const applyConfirmedRating = useCallback(
@@ -866,7 +1052,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         setRatingCeremony({ id: signalSeq.current, formatId, plan });
       }
     },
-    [userId],
+    [setRatingCeremony, userId],
   );
 
   const setSession = useCallback(async (tokens: Parameters<typeof saveSession>[0]) => {
@@ -889,10 +1075,12 @@ export function AppProvider({ children }: PropsWithChildren) {
     avatarEditRef.current += 1;
     walletRef.current = null;
     confirmedWalletRef.current = null;
+    confirmedKeysRef.current = null;
     confirmedRatingsRef.current = {};
     setWallet(null);
     setRatingCeremony(null);
-    setTicketEvent(null);
+    setTicketEvents([]);
+    setKeyEvents([]);
     setRankingScene(null);
     setLobbyKeysBalance(null);
     setProgress(null);
@@ -953,7 +1141,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     setCacheUpdatedAt({});
     // Snapshots são por conta; ao sair, nada fica legível para a próxima.
     void cache.clearAll();
-  }, [setQueue]);
+  }, [setQueue, setRatingCeremony]);
 
   const signOut = useCallback(async () => {
     if (token) {
@@ -2088,7 +2276,11 @@ export function AppProvider({ children }: PropsWithChildren) {
     }
 
     if (patch.lobbyKeysBalance !== undefined) {
-      setLobbyKeysBalance(patch.lobbyKeysBalance);
+      if (patch.lobbyKeysBalance == null) {
+        setLobbyKeysBalance(null);
+      } else {
+        applyConfirmedLobbyKeysBalance(patch.lobbyKeysBalance, true);
+      }
     }
 
     const nextProgress = patch.progress;
@@ -2149,6 +2341,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     noteBootstrapFresh,
     applyServerCardState,
     applyConfirmedWallet,
+    applyConfirmedLobbyKeysBalance,
   ]);
 
   const refreshCore = useCallback(
@@ -2743,6 +2936,8 @@ export function AppProvider({ children }: PropsWithChildren) {
       avatar,
       wallet,
       lobbyKeysBalance,
+      refreshLobbyKeys,
+      applyConfirmedLobbyKeys,
       progress,
       track,
       badges,
@@ -2754,8 +2949,12 @@ export function AppProvider({ children }: PropsWithChildren) {
       ackMissionDone,
       ratingCeremony,
       dismissRatingCeremony,
-      ticketEvent,
+      ticketEvents,
+      startTicketEvent,
       dismissTicketEvent,
+      keyEvents,
+      startKeyEvent,
+      dismissKeyEvent,
       rankingScene,
       showRankingPositionScene,
       dismissRankingScene,
@@ -2862,6 +3061,8 @@ export function AppProvider({ children }: PropsWithChildren) {
       avatar,
       wallet,
       lobbyKeysBalance,
+      refreshLobbyKeys,
+      applyConfirmedLobbyKeys,
       progress,
       track,
       badges,
@@ -2873,8 +3074,12 @@ export function AppProvider({ children }: PropsWithChildren) {
       ackMissionDone,
       ratingCeremony,
       dismissRatingCeremony,
-      ticketEvent,
+      ticketEvents,
+      startTicketEvent,
       dismissTicketEvent,
+      keyEvents,
+      startKeyEvent,
+      dismissKeyEvent,
       rankingScene,
       showRankingPositionScene,
       dismissRankingScene,

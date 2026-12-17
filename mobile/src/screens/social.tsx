@@ -5159,7 +5159,7 @@ function rankingEntryRowKey(item: RankingEntry): string {
   return `${item.user_id}|${item.position}|${item.format_id}|${item.sport_slug}`;
 }
 
-function rankingSceneInput(item: RankingEntry): RankingSceneRowInput {
+function rankingSceneInput(item: RankingEntry, fallbackName?: string | null): RankingSceneRowInput {
   const legacyElo = eloFromProgress(item.division, item.progress ?? null);
   const serverElo = rankingEntryDisplay({
     op: item.op,
@@ -5171,7 +5171,8 @@ function rankingSceneInput(item: RankingEntry): RankingSceneRowInput {
   return {
     position: item.position,
     userId: item.user_id,
-    name: item.display_name ?? 'Jogador',
+    name: item.display_name ?? fallbackName ?? '',
+    avatarUrl: item.avatar_url ?? null,
     eloLabel,
     opLabel: serverElo.opLabel,
     metaLabel: rankingEntryMetaLabel(eloLabel, item.sport_name, item.format_name),
@@ -5188,6 +5189,7 @@ function Ranking() {
     clan,
     visualCatalog,
     avatar,
+    profile,
     catalog,
     showRankingPositionScene,
   } = useApp();
@@ -5304,8 +5306,8 @@ function Ranking() {
           const change = rankingPositionChange(previousPosition, nextPosition);
           if (change) {
             const rows = rankingSceneRows(
-              response.entries.map(rankingSceneInput),
-              response.me ? rankingSceneInput(response.me) : null,
+              response.entries.map((entry) => rankingSceneInput(entry)),
+              response.me ? rankingSceneInput(response.me, profile?.display_name ?? null) : null,
               selfId,
               change,
             );
@@ -5328,7 +5330,15 @@ function Ranking() {
           scope: null,
         });
       });
-  }, [token, requestKey, filters, filtersKey, session?.userId, showRankingPositionScene]);
+  }, [
+    token,
+    requestKey,
+    filters,
+    filtersKey,
+    session?.userId,
+    profile?.display_name,
+    showRankingPositionScene,
+  ]);
 
   const loadMore = () => {
     if (!token || loadMoreLock.current || !resultReady || result!.status !== 'ready') {

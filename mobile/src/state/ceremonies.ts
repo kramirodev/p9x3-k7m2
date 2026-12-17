@@ -285,12 +285,57 @@ export function ratingBlocks(
   return blocks;
 }
 
-export const POST_MATCH_BLOCK_MS = 500;
-export const POST_MATCH_FINAL_HOLD_MS = 300;
+/* -------------------------------------------------------------------------- */
+/* Regras gerais de tempo (storyboard Q-114)                                  */
+/* -------------------------------------------------------------------------- */
 
-export const ELO_CAMERA_MS = 600;
-export const ELO_FOCUS_MS = 200;
-export const ELO_FINAL_HOLD_MS = 250;
+/** Toque durante movimento acelera até o resultado em 240 ms. */
+export const CEREMONY_TOUCH_MS = 240;
+/** Guarda após a chegada de um bloco (toque residual ignorado). */
+export const CEREMONY_TOUCH_GUARD_MS = 150;
+/** Transição entre blocos: saída 240 ms + entrada 320 ms. */
+export const CEREMONY_EXIT_MS = 240;
+export const CEREMONY_ENTER_MS = 320;
+/** Respiro antes do movimento principal do próximo bloco. */
+export const CEREMONY_BREATH_MS = 120;
+/** Fade de fechamento da cena. */
+export const CEREMONY_FADE_MS = 220;
+/** Pular: crossfade 180 ms, auto-fecha em 800 ms. */
+export const CEREMONY_SKIP_FADE_MS = 180;
+export const CEREMONY_SKIP_HOLD_MS = 800;
+/** Versão calma (reduced motion): estado final estático por 2,4 s. */
+export const CEREMONY_REDUCED_HOLD_MS = 2400;
+/** Filete vermelho do kicker na entrada do bloco. */
+export const CEREMONY_KICKER_LINE_MS = 220;
+
+/** Pós-partida — tempos por bloco (movimento + hold). */
+export const POST_MATCH_OP_MS = 1200;
+export const POST_MATCH_BLOCK_MS = POST_MATCH_OP_MS;
+export const POST_MATCH_PLACEMENT_MS = 1200;
+export const POST_MATCH_POSITION_MS = 1400;
+export const POST_MATCH_BLOCK_HOLD_MS = 1800;
+export const POST_MATCH_POSITION_HOLD_MS = 1800;
+export const POST_MATCH_ELO_CAMERA_MS = 2400;
+export const POST_MATCH_ELO_HOLD_MS = 2000;
+export const POST_MATCH_ELO_LENDA_HOLD_MS = 2800;
+export const POST_MATCH_ELO_ENTRY_MS = 700;
+export const POST_MATCH_FINAL_ENTER_MS = 320;
+export const POST_MATCH_FINAL_HOLD_MS = 2600;
+export const POST_MATCH_FINAL_FADE_MS = 220;
+
+/** Elo isolado — câmera longa + foco 800 ms + hold. */
+export const ELO_CAMERA_MS = 2600;
+export const ELO_CAMERA_EXTRA_STEP_MS = 650;
+export const ELO_CAMERA_MAX_MS = 4600;
+export const ELO_FOCUS_MS = 800;
+export const ELO_FINAL_HOLD_MS = 2600;
+export const ELO_ENTRY_MS = 900;
+/** Lenda: rampa (até a câmera chegar ao topo) + coreografia de 2,4 s. */
+export const ELO_LENDA_RAMP_BASE_MS = 1000;
+export const ELO_LENDA_RAMP_STEP_MS = 180;
+export const ELO_LENDA_RAMP_MAX_MS = 1540;
+export const ELO_LENDA_AFTER_RAMP_MS = 2400;
+export const ELO_LENDA_HOLD_MS = 3200;
 
 export type CeremonyKind = 'post-match' | 'elo';
 export type CeremonyStepName = 'op' | 'placement' | 'elo' | 'position' | 'final';
@@ -301,6 +346,10 @@ export type CeremonyStep = {
   startMs: number;
   durationMs: number;
   endMs: number;
+  /** Movimento (câmera/contagem/entrada) antes do hold. */
+  moveMs: number;
+  /** Pausa no resultado antes de avançar/fechar. */
+  holdMs: number;
 };
 
 export type CeremonyPlan = {
@@ -309,7 +358,120 @@ export type CeremonyPlan = {
   steps: CeremonyStep[];
   totalMs: number;
   finalHoldMs: number;
+  fadeMs: number;
 };
+
+export type EloTimingMode = 'isolated' | 'post-match';
+
+export type EloBlockTiming = {
+  lenda: boolean;
+  fromPlacement: boolean;
+  /** Degraus atravessados na escada (0 quando veio da colocação). */
+  steps: number;
+  /** Duração da câmera (ou da rampa na Lenda; 0 quando veio da colocação). */
+  cameraMs: number;
+  /** Entrada sem câmera quando veio da colocação. */
+  entryMs: number;
+  focusMs: number;
+  /** Movimento total até o resultado (câmera/rampa + foco/coreografia). */
+  moveMs: number;
+  holdMs: number;
+  lendaRampMs: number | null;
+};
+
+export function eloLadderSteps(block: Pick<EloBlock, 'fromKey' | 'toKey'>): number {
+  const move = eloLadderMove(block.fromKey, block.toKey);
+  return Math.abs(move.endIndex - move.startIndex);
+}
+
+/** Câmera da escada: 2,6 s para 1 degrau, +650 ms por degrau extra, teto 4,6 s. */
+export function eloCameraMs(steps: number, baseMs = ELO_CAMERA_MS): number {
+  const count = Number.isFinite(steps) ? Math.max(1, Math.trunc(steps)) : 1;
+  return Math.min(ELO_CAMERA_MAX_MS, baseMs + ELO_CAMERA_EXTRA_STEP_MS * (count - 1));
+}
+
+/** Rampa da Lenda: 1.000 ms + 180 ms por degrau extra, teto 1.540 ms. */
+export function lendaRampMs(steps: number): number {
+  const count = Number.isFinite(steps) ? Math.max(1, Math.trunc(steps)) : 1;
+  return Math.min(
+    ELO_LENDA_RAMP_MAX_MS,
+    Math.max(ELO_LENDA_RAMP_BASE_MS, ELO_LENDA_RAMP_BASE_MS + ELO_LENDA_RAMP_STEP_MS * (count - 1)),
+  );
+}
+
+/** Tempos de um bloco de elo, na cena isolada ou como bloco da pós-partida. */
+export function eloBlockTiming(block: EloBlock, mode: EloTimingMode = 'isolated'): EloBlockTiming {
+  const fromPlacement = block.fromKey == null;
+  const steps = fromPlacement ? 0 : eloLadderSteps(block);
+  const lenda = block.toKey === 'lenda' || block.inLegend || block.direction === 'lenda';
+  const holdMs =
+    mode === 'isolated'
+      ? lenda
+        ? ELO_LENDA_HOLD_MS
+        : ELO_FINAL_HOLD_MS
+      : lenda
+        ? POST_MATCH_ELO_LENDA_HOLD_MS
+        : POST_MATCH_ELO_HOLD_MS;
+  if (lenda) {
+    const ramp = lendaRampMs(fromPlacement ? 1 : steps);
+    const moveMs = ramp + ELO_LENDA_AFTER_RAMP_MS;
+    return {
+      lenda: true,
+      fromPlacement,
+      steps,
+      cameraMs: ramp,
+      entryMs: 0,
+      focusMs: 0,
+      moveMs,
+      holdMs,
+      lendaRampMs: ramp,
+    };
+  }
+  if (fromPlacement) {
+    const entryMs = mode === 'isolated' ? ELO_ENTRY_MS : POST_MATCH_ELO_ENTRY_MS;
+    const moveMs = entryMs + ELO_FOCUS_MS;
+    return {
+      lenda: false,
+      fromPlacement: true,
+      steps: 0,
+      cameraMs: 0,
+      entryMs,
+      focusMs: ELO_FOCUS_MS,
+      moveMs,
+      holdMs,
+      lendaRampMs: null,
+    };
+  }
+  const cameraMs = eloCameraMs(
+    steps,
+    mode === 'isolated' ? ELO_CAMERA_MS : POST_MATCH_ELO_CAMERA_MS,
+  );
+  return {
+    lenda: false,
+    fromPlacement: false,
+    steps,
+    cameraMs,
+    entryMs: 0,
+    focusMs: ELO_FOCUS_MS,
+    moveMs: cameraMs + ELO_FOCUS_MS,
+    holdMs,
+    lendaRampMs: null,
+  };
+}
+
+function blockStepTiming(block: RatingBlock): { moveMs: number; holdMs: number } {
+  if (block.kind === 'op') {
+    return { moveMs: POST_MATCH_OP_MS, holdMs: POST_MATCH_BLOCK_HOLD_MS };
+  }
+  if (block.kind === 'placement') {
+    return { moveMs: POST_MATCH_PLACEMENT_MS, holdMs: POST_MATCH_BLOCK_HOLD_MS };
+  }
+  if (block.kind === 'position') {
+    return { moveMs: POST_MATCH_POSITION_MS, holdMs: POST_MATCH_POSITION_HOLD_MS };
+  }
+  const timing = eloBlockTiming(block, 'post-match');
+  return { moveMs: timing.moveMs, holdMs: timing.holdMs };
+}
 
 function blockStepName(block: RatingBlock): CeremonyStepName {
   return block.kind;
@@ -317,8 +479,9 @@ function blockStepName(block: RatingBlock): CeremonyStepName {
 
 /**
  * Monta a cena a partir dos blocos que mudaram:
- * - só elo mudou → cena 2 (câmera pela escada, ~1 s);
- * - qualquer outra combinação → cena 1 em sequência (~0,5 s por bloco).
+ * - só elo mudou → cena 2 (câmera pela escada, foco e hold longos);
+ * - qualquer outra combinação → cena 1 em sequência (OP/colocação → elo →
+ *   posição → resumo final), cada bloco com movimento + hold próprios.
  */
 export function ratingCeremonyPlan(
   previous: RatingSnapshot | null | undefined,
@@ -329,70 +492,86 @@ export function ratingCeremonyPlan(
     return null;
   }
   const kind: CeremonyKind = blocks.length === 1 && blocks[0].kind === 'elo' ? 'elo' : 'post-match';
+  if (kind === 'elo') {
+    const block = blocks[0];
+    if (block.kind !== 'elo') {
+      return null;
+    }
+    return eloCeremonyPlan(block);
+  }
   const steps: CeremonyStep[] = [];
   let cursor = 0;
-  if (kind === 'elo') {
-    const add = (name: CeremonyStepName, blockIndex: number | null, durationMs: number) => {
-      steps.push({
-        name,
-        blockIndex,
-        startMs: cursor,
-        durationMs,
-        endMs: cursor + durationMs,
-      });
-      cursor += durationMs;
-    };
-    add('elo', 0, ELO_CAMERA_MS);
-    add('final', 0, ELO_FOCUS_MS + ELO_FINAL_HOLD_MS);
-    return {
-      kind,
-      blocks,
-      steps,
-      totalMs: cursor,
-      finalHoldMs: ELO_FINAL_HOLD_MS,
-    };
-  }
   blocks.forEach((block, index) => {
+    const timing = blockStepTiming(block);
+    const durationMs = timing.moveMs + timing.holdMs;
     steps.push({
       name: blockStepName(block),
       blockIndex: index,
       startMs: cursor,
-      durationMs: POST_MATCH_BLOCK_MS,
-      endMs: cursor + POST_MATCH_BLOCK_MS,
+      durationMs,
+      endMs: cursor + durationMs,
+      moveMs: timing.moveMs,
+      holdMs: timing.holdMs,
     });
-    cursor += POST_MATCH_BLOCK_MS;
+    cursor += durationMs;
   });
+  const finalMoveMs = POST_MATCH_FINAL_ENTER_MS;
+  const finalHoldMs = POST_MATCH_FINAL_HOLD_MS;
+  const fadeMs = POST_MATCH_FINAL_FADE_MS;
+  const finalDuration = finalMoveMs + finalHoldMs + fadeMs;
   steps.push({
     name: 'final',
     blockIndex: null,
     startMs: cursor,
-    durationMs: POST_MATCH_FINAL_HOLD_MS,
-    endMs: cursor + POST_MATCH_FINAL_HOLD_MS,
+    durationMs: finalDuration,
+    endMs: cursor + finalDuration,
+    moveMs: finalMoveMs,
+    holdMs: finalHoldMs,
   });
-  cursor += POST_MATCH_FINAL_HOLD_MS;
-  return { kind, blocks, steps, totalMs: cursor, finalHoldMs: POST_MATCH_FINAL_HOLD_MS };
+  cursor += finalDuration;
+  return {
+    kind,
+    blocks,
+    steps,
+    totalMs: cursor,
+    finalHoldMs,
+    fadeMs,
+  };
 }
 
-/** Cena 2 isolada: mesma timeline de `ratingCeremonyPlan` para um bloco de elo. */
+/** Cena 2 isolada: câmera/foco longos + hold + fade final. */
 export function eloCeremonyPlan(block: EloBlock): CeremonyPlan {
-  const cameraEnd = ELO_CAMERA_MS;
-  const focusEnd = cameraEnd + ELO_FOCUS_MS;
-  const total = focusEnd + ELO_FINAL_HOLD_MS;
+  const timing = eloBlockTiming(block, 'isolated');
+  const fadeMs = CEREMONY_FADE_MS;
+  const holdMs = timing.holdMs;
+  const eloEnd = timing.moveMs;
+  const total = eloEnd + holdMs + fadeMs;
   return {
     kind: 'elo',
     blocks: [block],
     steps: [
-      { name: 'elo', blockIndex: 0, startMs: 0, durationMs: cameraEnd, endMs: cameraEnd },
+      {
+        name: 'elo',
+        blockIndex: 0,
+        startMs: 0,
+        durationMs: eloEnd,
+        endMs: eloEnd,
+        moveMs: eloEnd,
+        holdMs: 0,
+      },
       {
         name: 'final',
         blockIndex: 0,
-        startMs: cameraEnd,
-        durationMs: ELO_FOCUS_MS + ELO_FINAL_HOLD_MS,
+        startMs: eloEnd,
+        durationMs: holdMs + fadeMs,
         endMs: total,
+        moveMs: 0,
+        holdMs,
       },
     ],
     totalMs: total,
-    finalHoldMs: ELO_FINAL_HOLD_MS,
+    finalHoldMs: holdMs,
+    fadeMs,
   };
 }
 
@@ -403,6 +582,8 @@ export type CeremonyFrame = {
   localMs: number;
   final: boolean;
   finished: boolean;
+  /** `true` depois do movimento do bloco (pausa no resultado). */
+  holding: boolean;
 };
 
 /** Quadro da timeline; com redução de movimento já é o estado final direto. */
@@ -419,12 +600,13 @@ export function ceremonyFrame(
       localMs: plan.finalHoldMs,
       final: true,
       finished: true,
+      holding: true,
     };
   }
   const time = Math.max(0, elapsedMs);
   const step = plan.steps.find((item) => time < item.endMs) ?? plan.steps[plan.steps.length - 1];
   const localMs = Math.max(0, Math.min(step.durationMs, time - step.startMs));
-  const progress = step.durationMs > 0 ? localMs / step.durationMs : 1;
+  const progress = step.moveMs > 0 ? Math.min(1, localMs / step.moveMs) : 1;
   return {
     step: step.name,
     blockIndex: step.blockIndex,
@@ -432,6 +614,48 @@ export function ceremonyFrame(
     localMs,
     final: step.name === 'final',
     finished: false,
+    holding: localMs >= step.moveMs,
+  };
+}
+
+/** Decisão do toque na cena (fora de `Pular`). */
+export type CeremonyTouchPhase = 'move' | 'hold' | 'transition' | 'final' | 'skipped' | 'done';
+export type CeremonyTouchDecision = 'ignore' | 'accelerate' | 'advance' | 'close';
+
+export function ceremonyTouchDecision(
+  phase: CeremonyTouchPhase,
+  sinceArrivalMs: number,
+): CeremonyTouchDecision {
+  if (phase === 'move' || phase === 'transition') {
+    return 'accelerate';
+  }
+  if (phase === 'hold') {
+    if (
+      Number.isFinite(sinceArrivalMs) &&
+      sinceArrivalMs >= 0 &&
+      sinceArrivalMs < CEREMONY_TOUCH_GUARD_MS
+    ) {
+      return 'ignore';
+    }
+    return 'advance';
+  }
+  if (phase === 'final' || phase === 'skipped') {
+    return 'close';
+  }
+  return 'ignore';
+}
+
+export function postMatchSummaryTiming(): {
+  moveMs: number;
+  holdMs: number;
+  fadeMs: number;
+  totalMs: number;
+} {
+  return {
+    moveMs: POST_MATCH_FINAL_ENTER_MS,
+    holdMs: POST_MATCH_FINAL_HOLD_MS,
+    fadeMs: POST_MATCH_FINAL_FADE_MS,
+    totalMs: POST_MATCH_FINAL_ENTER_MS + POST_MATCH_FINAL_HOLD_MS + POST_MATCH_FINAL_FADE_MS,
   };
 }
 
@@ -565,6 +789,7 @@ export type RankingSceneRowInput = {
   position: number | null;
   userId: string;
   name: string;
+  avatarUrl?: string | null;
   eloLabel?: string | null;
   opLabel?: string | null;
   metaLabel?: string | null;
@@ -576,12 +801,19 @@ export type RankingSceneRow = {
   position: number | null;
   userId: string;
   name: string;
+  /** Foto real do servidor (`avatar_url`); `null` usa o avatar padrão do app. */
+  avatarUrl: string | null;
   isMe: boolean;
   eloLabel: string | null;
   opLabel: string | null;
   metaLabel: string | null;
   statsLabel: string | null;
 };
+
+function sceneRowName(name: string | null | undefined, fallback: string): string {
+  const trimmed = (name ?? '').trim();
+  return trimmed.length > 0 ? trimmed : fallback;
+}
 
 /**
  * Monta a lista parada da cena 5: entradas reais do servidor + a linha `Você`
@@ -613,7 +845,8 @@ export function rankingSceneRows(
       key,
       position: positivePosition(entry.position),
       userId: entry.userId,
-      name: entry.name,
+      name: sceneRowName(entry.name, isMe ? 'Você' : 'Jogador'),
+      avatarUrl: entry.avatarUrl ?? null,
       isMe,
       eloLabel: entry.eloLabel ?? null,
       opLabel: entry.opLabel ?? null,
@@ -629,7 +862,8 @@ export function rankingSceneRows(
         key: `${id}|left`,
         position: null,
         userId: id,
-        name: 'Você',
+        name: sceneRowName(me?.name, 'Você'),
+        avatarUrl: me?.avatarUrl ?? null,
         isMe: true,
         eloLabel: null,
         opLabel: null,
@@ -641,7 +875,8 @@ export function rankingSceneRows(
         key: `${me?.userId ?? selfUserId ?? 'me'}|${me?.position ?? change.to ?? 'x'}`,
         position: positivePosition(me?.position ?? change.to),
         userId: me?.userId ?? selfUserId ?? 'me',
-        name: me?.name || 'Você',
+        name: sceneRowName(me?.name, 'Você'),
+        avatarUrl: me?.avatarUrl ?? null,
         isMe: true,
         eloLabel: me?.eloLabel ?? null,
         opLabel: me?.opLabel ?? null,
@@ -681,7 +916,15 @@ export function rankingCameraPath(
   const meIndex = rows.findIndex((row) => row.isMe);
   const endIndex = rows.length === 0 ? 0 : meIndex >= 0 ? meIndex : rows.length - 1;
   if (change.direction === 'entered' || change.direction === 'left') {
-    return { startIndex: endIndex, endIndex, direction: 'stay', moves: 'none' };
+    // Entrou/saiu: a câmera começa 2 linhas acima do Você e estaciona nele.
+    const startIndex = Math.max(0, endIndex - 2);
+    const moves = endIndex > startIndex ? 'down' : endIndex < startIndex ? 'up' : 'none';
+    return {
+      startIndex,
+      endIndex,
+      direction: moves === 'none' ? 'stay' : moves,
+      moves,
+    };
   }
   const prev = positivePosition(previousPosition);
   let startIndex = endIndex;
@@ -703,28 +946,54 @@ export function rankingCameraPath(
   };
 }
 
-export const RANKING_CAMERA_MS = 600;
-export const RANKING_FOCUS_MS = 200;
-export const RANKING_FINAL_HOLD_MS = 250;
-export const RANKING_SCENE_TOTAL_MS = RANKING_CAMERA_MS + RANKING_FOCUS_MS + RANKING_FINAL_HOLD_MS;
+export const RANKING_ENTER_MS = 250;
+export const RANKING_CAMERA_MS = 2400;
+export const RANKING_CAMERA_EXTRA_ROW_MS = 180;
+export const RANKING_CAMERA_MAX_MS = 3600;
+export const RANKING_FOCUS_MS = 1100;
+export const RANKING_FOCUS_OVERLAP_MS = 150;
+export const RANKING_FINAL_HOLD_MS = 2800;
+export const RANKING_FADE_MS = 240;
+export const RANKING_REDUCED_HOLD_MS = 2000;
+
+/** Câmera da cena 5: 2,4 s até 3 linhas, +180 ms por linha extra, teto 3,6 s. */
+export function rankingCameraMs(distance: number): number {
+  const rows = Number.isFinite(distance) ? Math.max(0, Math.trunc(distance)) : 0;
+  return Math.min(
+    RANKING_CAMERA_MAX_MS,
+    RANKING_CAMERA_MS + RANKING_CAMERA_EXTRA_ROW_MS * Math.max(0, rows - 3),
+  );
+}
 
 export type RankingSceneStages = {
+  enterMs: number;
   cameraMs: number;
   focusMs: number;
   holdMs: number;
+  fadeMs: number;
   totalMs: number;
 };
 
-/** Cena 5 com movimento reduzido não tem câmera, foco nem contagem. */
-export function rankingSceneStages(reduceMotion: boolean): RankingSceneStages {
+/**
+ * Cena 5 com movimento reduzido não tem câmera, foco nem contagem (o
+ * componente fecha em `RANKING_REDUCED_HOLD_MS`). `cameraDistance` é a
+ * distância em linhas entre o início e o fim da câmera.
+ */
+export function rankingSceneStages(reduceMotion: boolean, cameraDistance = 0): RankingSceneStages {
   if (reduceMotion) {
-    return { cameraMs: 0, focusMs: 0, holdMs: 0, totalMs: 0 };
+    return { enterMs: 0, cameraMs: 0, focusMs: 0, holdMs: 0, fadeMs: 0, totalMs: 0 };
   }
+  const cameraMs = rankingCameraMs(cameraDistance);
+  const focusEffective = RANKING_FOCUS_MS - RANKING_FOCUS_OVERLAP_MS;
+  const totalMs =
+    RANKING_ENTER_MS + cameraMs + focusEffective + RANKING_FINAL_HOLD_MS + RANKING_FADE_MS;
   return {
-    cameraMs: RANKING_CAMERA_MS,
+    enterMs: RANKING_ENTER_MS,
+    cameraMs,
     focusMs: RANKING_FOCUS_MS,
     holdMs: RANKING_FINAL_HOLD_MS,
-    totalMs: RANKING_SCENE_TOTAL_MS,
+    fadeMs: RANKING_FADE_MS,
+    totalMs,
   };
 }
 
@@ -902,7 +1171,13 @@ export function matchFoundPlaceLabel(courtPreference: string | null | undefined)
 /* Cena 6 — Gasto e ganho de ingresso                                         */
 /* -------------------------------------------------------------------------- */
 
-export const TICKET_ANIMATION_MS = 500;
+/** Total do movimento inline de ingressos (1,8 s). */
+export const TICKET_ANIMATION_MS = 1800;
+export const TICKET_ICON_MS = 220;
+export const TICKET_COUNT_DELAY_MS = 200;
+export const TICKET_COUNT_MS = 800;
+export const TICKET_DELTA_IN_MS = 300;
+export const TICKET_DELTA_OUT_MS = 1500;
 
 export type TicketMovement = {
   direction: 'spend' | 'gain';
@@ -946,4 +1221,226 @@ export function ticketMovementLabel(delta: number): string {
   const count = Math.abs(Math.trunc(Number.isFinite(delta) ? delta : 0));
   const word = count === 1 ? 'ingresso' : 'ingressos';
   return `${delta < 0 ? '-' : '+'}${count} ${word}`;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Fila de eventos de saldo (ingressos e chaves)                              */
+/* -------------------------------------------------------------------------- */
+
+/** Evento sem consumo visível expira para nunca animar dado fora de contexto. */
+export const BALANCE_EVENT_TTL_MS = 120_000;
+
+export type BalanceQueueEvent<M> = {
+  id: number;
+  movement: M;
+  createdAt: number;
+  /** `true` quando a camada visível já começou a animar este evento. */
+  started?: boolean;
+};
+
+export type BalanceEventMerge<M> = (from: M, to: M) => M | null;
+
+/**
+ * Enfileira um movimento confirmado, colapsando o líquido quando a animação
+ * ainda não começou e mantendo no máximo a próxima quando já está rodando.
+ */
+export function pushBalanceEvent<M>(
+  queue: readonly BalanceQueueEvent<M>[],
+  event: BalanceQueueEvent<M>,
+  merge: BalanceEventMerge<M>,
+): BalanceQueueEvent<M>[] {
+  if (queue.length === 0) {
+    return [event];
+  }
+  const [head, ...rest] = queue;
+  if (!head.started) {
+    const merged = merge(head.movement, event.movement);
+    return merged ? [{ id: event.id, movement: merged, createdAt: event.createdAt }] : [];
+  }
+  const tail = rest[rest.length - 1];
+  if (!tail) {
+    return [head, event];
+  }
+  const merged = merge(tail.movement, event.movement);
+  return merged
+    ? [head, ...rest.slice(0, -1), { id: event.id, movement: merged, createdAt: event.createdAt }]
+    : [head, ...rest.slice(0, -1)];
+}
+
+export function startBalanceEvent<M>(
+  queue: readonly BalanceQueueEvent<M>[],
+  id: number,
+): BalanceQueueEvent<M>[] {
+  if (!queue.some((event) => event.id === id && !event.started)) {
+    return queue as BalanceQueueEvent<M>[];
+  }
+  return queue.map((event) => (event.id === id ? { ...event, started: true } : event));
+}
+
+export function removeBalanceEvent<M>(
+  queue: readonly BalanceQueueEvent<M>[],
+  id?: number,
+): BalanceQueueEvent<M>[] {
+  if (id == null) {
+    return [];
+  }
+  if (!queue.some((event) => event.id === id)) {
+    return queue as BalanceQueueEvent<M>[];
+  }
+  return queue.filter((event) => event.id !== id);
+}
+
+/** Remove eventos vencidos (TTL) que ficaram sem consumidor visível. */
+export function pruneBalanceEvents<M>(
+  queue: readonly BalanceQueueEvent<M>[],
+  now: number,
+  ttlMs = BALANCE_EVENT_TTL_MS,
+): BalanceQueueEvent<M>[] {
+  if (!Number.isFinite(now) || !Number.isFinite(ttlMs) || ttlMs <= 0) {
+    return queue as BalanceQueueEvent<M>[];
+  }
+  const next = queue.filter((event) => now - event.createdAt <= ttlMs);
+  return next.length === queue.length ? (queue as BalanceQueueEvent<M>[]) : next;
+}
+
+/** Colapso líquido de dois movimentos de ingresso (do início do primeiro ao fim do último). */
+export function mergeTicketMovements(a: TicketMovement, b: TicketMovement): TicketMovement | null {
+  return ticketMovement(a.from, b.to);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Chave de lobby (seção 7)                                                   */
+/* -------------------------------------------------------------------------- */
+
+export const KEY_SPEND_MS = 2140;
+export const KEY_HELD_MS = 1500;
+export const KEY_GAIN_MS = 2000;
+export const KEY_TURN_MS = 720;
+export const KEY_SPEND_COUNT_DELAY_MS = 720;
+export const KEY_SPEND_COUNT_MS = 580;
+export const KEY_SPEND_DELTA_IN_MS = 720;
+export const KEY_SPEND_DELTA_OUT_MS = 1900;
+export const KEY_HELD_LABEL_OUT_MS = 1260;
+export const KEY_GAIN_TURN_MS = 700;
+export const KEY_GAIN_COUNT_DELAY_MS = 250;
+export const KEY_GAIN_COUNT_MS = 650;
+export const KEY_GAIN_DELTA_IN_MS = 500;
+export const KEY_GAIN_DELTA_OUT_MS = 1700;
+
+export type KeyMovementDirection = 'spend' | 'gain' | 'held';
+
+export type KeyMovement = {
+  direction: KeyMovementDirection;
+  from: number | null;
+  to: number;
+  delta: number;
+  /** Chave apenas reservada (held): sem contagem e sem delta. */
+  held: boolean;
+  /** Devolvida ao cancelar o lobby (ganho com rótulo `devolvida`). */
+  returned: boolean;
+  /** Ex.: `-1 chave`, `+1 chave`, `1 chave em uso`. */
+  label: string;
+  /** Rótulo secundário opcional (`devolvida`). */
+  detail: string | null;
+};
+
+export function keyMovementLabel(delta: number): string {
+  const count = Math.abs(Math.trunc(Number.isFinite(delta) ? delta : 0));
+  const word = count === 1 ? 'chave' : 'chaves';
+  return `${delta < 0 ? '-' : '+'}${count} ${word}`;
+}
+
+/**
+ * Movimento confirmado de chaves. Nunca anima na primeira leitura (`previous`
+ * desconhecido) nem com delta zero, exceto quando o servidor confirmou o lobby
+ * com a chave reservada (`held: true`), caso em que só gira sem contagem.
+ */
+export function keyMovement(
+  previous: number | null | undefined,
+  next: number | null | undefined,
+  options: { held?: boolean; returned?: boolean } = {},
+): KeyMovement | null {
+  const nextValue =
+    typeof next === 'number' && Number.isFinite(next) ? Math.max(0, Math.trunc(next)) : null;
+  if (nextValue == null) {
+    return null;
+  }
+  const prevValue =
+    typeof previous === 'number' && Number.isFinite(previous)
+      ? Math.max(0, Math.trunc(previous))
+      : null;
+  if (options.held) {
+    return {
+      direction: 'held',
+      from: prevValue,
+      to: nextValue,
+      delta: 0,
+      held: true,
+      returned: false,
+      label: '1 chave em uso',
+      detail: null,
+    };
+  }
+  if (prevValue == null) {
+    return null;
+  }
+  const delta = nextValue - prevValue;
+  if (delta === 0) {
+    return null;
+  }
+  if (delta < 0) {
+    return {
+      direction: 'spend',
+      from: prevValue,
+      to: nextValue,
+      delta,
+      held: false,
+      returned: false,
+      label: keyMovementLabel(delta),
+      detail: null,
+    };
+  }
+  return {
+    direction: 'gain',
+    from: prevValue,
+    to: nextValue,
+    delta,
+    held: false,
+    returned: options.returned === true,
+    label: keyMovementLabel(delta),
+    detail: options.returned ? 'devolvida' : null,
+  };
+}
+
+/** Colapso líquido de dois movimentos de chave (mantém ganho como devolução). */
+export function mergeKeyMovements(a: KeyMovement, b: KeyMovement): KeyMovement | null {
+  if (b.direction === 'held') {
+    return b;
+  }
+  const from = a.direction === 'held' ? a.to : a.from;
+  return keyMovement(from, b.to, { returned: b.direction === 'gain' && b.returned });
+}
+
+/** Saldo confirmado de `GET /me/lobby-keys` (balance/available/keys). */
+export function lobbyKeysBalanceOf(
+  data:
+    | {
+        balance?: number | null;
+        available?: number | null;
+        keys?: readonly { status?: string | null }[];
+      }
+    | null
+    | undefined,
+): number | null {
+  if (!data) {
+    return null;
+  }
+  const value = data.balance ?? data.available;
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return Math.max(0, Math.trunc(value));
+  }
+  if (Array.isArray(data.keys)) {
+    return data.keys.filter((key) => key.status === 'available').length;
+  }
+  return null;
 }

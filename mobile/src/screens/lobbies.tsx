@@ -312,7 +312,7 @@ export function LobbiesScreen({
 }: LobbiesScreenProps = {}) {
   const nav = useNav();
   const { palette } = useTheme();
-  const { session, catalog, profile } = useApp();
+  const { session, catalog, profile, refreshLobbyKeys } = useApp();
   const availability = useMemo(() => profile?.availability ?? [], [profile]);
   const [localFilters, setLocalFilters] = useState<LobbyFilters>(DEFAULT_LOBBY_FILTERS);
   const [localFiltersExpanded, setLocalFiltersExpanded] = useState(false);
@@ -728,7 +728,11 @@ export function LobbiesScreen({
     }
     void runAction(
       `${lobby.id}:cancel`,
-      () => api.closedLobbies.cancel(session.accessToken, lobby.id),
+      async () => {
+        await api.closedLobbies.cancel(session.accessToken, lobby.id);
+        // Cancelou: relê o saldo confirmado; se subiu 1 emite `+1 chave devolvida`.
+        void refreshLobbyKeys({ returnedIfGain: true });
+      },
       'Lobby cancelado.',
     );
   };
@@ -1276,7 +1280,7 @@ export function LobbiesScreen({
 export function LobbyViewScreen() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { session, invites } = useApp();
+  const { session, invites, refreshLobbyKeys } = useApp();
   const lobbyId = typeof nav.params.lobbyId === 'string' ? nav.params.lobbyId : '';
   const [detail, setDetail] = useState<ClosedLobbyDetail | null>(null);
   const [requests, setRequests] = useState<ClosedLobbyJoinRequest[]>([]);
@@ -1641,7 +1645,11 @@ export function LobbyViewScreen() {
           onPress={() =>
             void runAction(
               'cancel',
-              () => api.closedLobbies.cancel(session.accessToken, detail.id),
+              async () => {
+                await api.closedLobbies.cancel(session.accessToken, detail.id);
+                // Cancelou: relê o saldo confirmado; se subiu 1 emite `+1 chave devolvida`.
+                void refreshLobbyKeys();
+              },
               'Lobby cancelado.',
             )
           }

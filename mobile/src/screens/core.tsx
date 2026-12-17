@@ -13,7 +13,6 @@ import * as Location from 'expo-location';
 
 import { api, ApiError, describeApiError } from '../api/client';
 import { subscribeLobby, subscribeRealtime } from '../api/realtime';
-import { cache, CACHE_TTL, userCacheKey } from '../cache';
 import { useEntryPerf } from '../perf/useEntryPerf';
 import type { MatchSummary, PublicPlayer, VisualIdentity, VisualItem } from '../api/types';
 import { useApp } from '../state/app';
@@ -71,6 +70,7 @@ import { TimeField } from '../ui/TimeField';
 import { TutorialAnchor } from '../ui/tutorialAnchors';
 import { NotificationBell } from '../ui/NotificationBell';
 import { TicketBalance } from '../ui/TicketBalance';
+import { KeyBalance } from '../ui/KeyBalance';
 import { MatchFoundScene, type MatchFoundPlayer } from '../ui/MatchFoundScene';
 import {
   Badge,
@@ -135,7 +135,7 @@ import { PlayerAvatar } from '../ui/PlayerAvatar';
 import { AvatarSheet } from '../ui/AvatarSheet';
 import type { ScreenDef } from './types';
 import { QueueScreen, QueueSearch } from './queue';
-import { LobbyKeysScreen, lobbyKeyBalance } from './keys';
+import { LobbyKeysScreen } from './keys';
 import { RegionCep } from './regionCep';
 import { Icon } from '../ui/icons';
 
@@ -214,55 +214,29 @@ function Home() {
     catalog,
     cacheFailed,
     lobbyKeysBalance,
+    refreshLobbyKeys,
     refreshCore,
   } = useApp();
   const [now, setNow] = useState(() => Date.now());
-  const [fallbackKeyBalance, setFallbackKeyBalance] = useState<number | null>(null);
-  const [keysUnavailable, setKeysUnavailable] = useState(false);
-  const keyBalance = lobbyKeysBalance ?? fallbackKeyBalance;
   const snapshot = seasonSnapshot(track, progress);
   const trail = trailSummary(track, snapshot.level, snapshot.xp, snapshot.nextXp);
   useActiveInterval(() => setNow(Date.now()), 60_000);
   useEntryPerf('home', !session || hydrated);
   useEffect(() => {
-    if (!session || !hydrated) {
+    if (!session || !hydrated || lobbyKeysBalance !== null) {
       return;
     }
-    // O bootstrap já trouxe o saldo no mesmo round trip da home. Só cai na
-    // rota detalhada quando o bloco veio indisponível (ou o backend é antigo).
-    if (lobbyKeysBalance !== null) {
-      return;
+    // O bootstrap já trouxe o saldo no mesmo round trip da home; quando o
+    // bloco veio indisponível (ou o backend é antigo), relê a rota detalhada.
+    void refreshLobbyKeys();
+  }, [session, hydrated, lobbyKeysBalance, refreshLobbyKeys]);
+  // Ao voltar para a Home (ex.: depois de criar/cancelar lobby ou indicação),
+  // relê o saldo confirmado; só uma mudança real gera keyEvent.
+  useScreenFocus('home', () => {
+    if (session && hydrated) {
+      void refreshLobbyKeys();
     }
-    const key = userCacheKey('lobbyKeys', session.userId);
-    if (!key) {
-      return;
-    }
-    let active = true;
-    const apply = (value: Parameters<typeof lobbyKeyBalance>[0]) => {
-      if (!active) {
-        return;
-      }
-      setFallbackKeyBalance(lobbyKeyBalance(value));
-      setKeysUnavailable(false);
-    };
-    cache
-      .load(key, () => api.lobbyKeys.get(session.accessToken), {
-        ttlMs: CACHE_TTL.keys,
-        onUpdate: apply,
-        onRevalidateError: () => {
-          // Mantém o saldo salvo; o aviso de conexão fica no topo da Home.
-        },
-      })
-      .then((result) => apply(result.data))
-      .catch(() => {
-        if (active) {
-          setKeysUnavailable(true);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [session, hydrated, lobbyKeysBalance]);
+  });
   const coreCacheFailed = ['profile', 'wallet', 'season', 'matches', 'notifications', 'queue'].some(
     (name) => cacheFailed[name],
   );
@@ -336,45 +310,18 @@ function Home() {
   const queueMinutes = queueEntry
     ? Math.max(0, Math.floor((now - new Date(queueEntry.created_at).getTime()) / 60_000))
     : 0;
-  const keyLabel =
-    keysUnavailable || keyBalance == null
-      ? 'Chaves'
-      : keyBalance === 1
-        ? '1 chave'
-        : `${keyBalance} chaves`;
   const bellNode = (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
       <TicketBalance
         balance={wallet?.balance ?? null}
-        active={nav.id === 'home'}
         variant="pill"
         onPressIdle={() => nav.go('wallet')}
       />
-      <Pressable
-        onPress={() => nav.go('lobby-keys')}
-        accessibilityRole="button"
-        accessibilityLabel={
-          keyBalance == null ? 'Chaves de lobby' : `Chaves de lobby: ${keyBalance}`
-        }
-        style={({ pressed }) => ({
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 5,
-          paddingHorizontal: 10,
-          paddingVertical: 8,
-          borderRadius: 999,
-          backgroundColor: palette.surface2,
-          opacity: pressed ? 0.85 : 1,
-        })}
-      >
-        <Icon name="key" size={14} color={palette.limeDeep} />
-        <Text
-          numberOfLines={1}
-          style={{ fontSize: 12, lineHeight: 14, fontWeight: '800', color: palette.ink }}
-        >
-          {keyLabel}
-        </Text>
-      </Pressable>
+      <KeyBalance
+        balance={lobbyKeysBalance}
+        variant="pill"
+        onPressIdle={() => nav.go('lobby-keys')}
+      />
       <NotificationBell />
     </View>
   );
@@ -1921,7 +1868,8 @@ function nextLobbySlot(): { date: string; time: string } {
 function LobbyCreate() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { session, profile, catalog } = useApp();
+  const { session, profile, catalog, lobbyKeysBalance, refreshLobbyKeys, applyConfirmedLobbyKeys } =
+    useApp();
   const initialSlot = useMemo(() => nextLobbySlot(), []);
   const [sportId, setSportId] = useState('');
   const [formatId, setFormatId] = useState('');
@@ -1933,8 +1881,8 @@ function LobbyCreate() {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<LobbyCreateFailure | null>(null);
   const [createdId, setCreatedId] = useState<string | null>(null);
-  /** `null` = saldo desconhecido (estado normal); a UI não explica o servidor. */
-  const [keyBalance, setKeyBalance] = useState<number | null>(null);
+  /** Saldo confirmado unificado no app (`lobbyKeysBalance`); `null` = desconhecido. */
+  const keyBalance = lobbyKeysBalance;
   const [activeLobbyId, setActiveLobbyId] = useState<string | null>(null);
   /** Chaves/catálogo são carregados uma vez por conta, nunca a cada toque. */
   const keysLoadedFor = useRef<string | null>(null);
@@ -1957,13 +1905,9 @@ function LobbyCreate() {
         if (!active) {
           return;
         }
-        const balance =
-          value.balance ??
-          value.available ??
-          (Array.isArray(value.keys)
-            ? value.keys.filter((key) => key.status === 'available').length
-            : 0);
-        setKeyBalance(typeof balance === 'number' && Number.isFinite(balance) ? balance : 0);
+        // Aplica o saldo confirmado no estado global (semeia cache/ref; só
+        // anima se já havia saldo confirmado anterior diferente).
+        applyConfirmedLobbyKeys(value, true);
         const lobby = value.active_lobby;
         setActiveLobbyId(lobby?.lobby_id ?? lobby?.id ?? null);
       })
@@ -1973,12 +1917,11 @@ function LobbyCreate() {
         }
         // Saldo desconhecido é estado normal: sem selo, sem aviso, sem retry
         // automático a cada toque. A criação continua e o servidor decide.
-        setKeyBalance(null);
       });
     return () => {
       active = false;
     };
-  }, [session]);
+  }, [applyConfirmedLobbyKeys, session]);
 
   const hasActiveLobby = !!activeLobbyId;
   const keyBalanceKnown = keyBalance !== null;
@@ -2109,6 +2052,12 @@ function LobbyCreate() {
       setCreatedId(created.id);
       rememberLobbyForUser(session.userId, created.id);
       nav.toast('Lobby criado.');
+      if (requiresKey) {
+        // Servidor confirmou o lobby: relê as chaves e compara o saldo
+        // confirmado anterior; se o disponível não mudou, mostra só o giro
+        // ("1 chave em uso"). Erro na releitura não anima.
+        void refreshLobbyKeys({ heldIfUnchanged: true });
+      }
     } catch (error) {
       const code = error instanceof ApiError ? error.code : '';
       const status = error instanceof ApiError ? error.status : 0;
@@ -2120,14 +2069,17 @@ function LobbyCreate() {
 
   return (
     <Page brandHeader title="Criar lobby">
-      <Row between wrap gap={8}>
-        {keyBalance != null ? (
-          <Badge tone="lime">{`${keyBalance} ${keyBalance === 1 ? 'CHAVE' : 'CHAVES'}`}</Badge>
-        ) : (
-          <View />
-        )}
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+        }}
+      >
+        <KeyBalance balance={lobbyKeysBalance} variant="chip" />
         <TextBtn onPress={() => nav.go('lobby-keys')}>Como ganhar chaves</TextBtn>
-      </Row>
+      </View>
 
       {createdId ? (
         <Card tone="blue" padding={14}>
