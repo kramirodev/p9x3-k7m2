@@ -25,6 +25,7 @@ import { BottomSheetFrame } from '../ui/BottomSheetFrame';
 import { dateOnly } from '../ui/datetime';
 import { Icon } from '../ui/icons';
 import { InsigniaMark } from '../ui/InsigniaMark';
+import { insigniaArtLayout } from '../ui/insigniaGeometry';
 import {
   Badge,
   Btn,
@@ -120,15 +121,22 @@ function LocalArtPreview() {
         paddingVertical: 6,
       }}
     >
-      {INSIGNIA_ART_KEYS.map((key) => (
-        <Image
-          key={key}
-          source={INSIGNIA_ART[key]}
-          style={{ width: 38, height: 38, opacity: 0.24 }}
-          resizeMode="contain"
-          accessibilityIgnoresInvertColors
-        />
-      ))}
+      {INSIGNIA_ART_KEYS.map((key) => {
+        const art = insigniaArtLayout(key, 38).art;
+        return (
+          <View
+            key={key}
+            style={{ width: 38, height: 38, alignItems: 'center', justifyContent: 'center' }}
+          >
+            <Image
+              source={INSIGNIA_ART[key]}
+              style={{ width: art, height: art, opacity: 0.24 }}
+              resizeMode="contain"
+              accessibilityIgnoresInvertColors
+            />
+          </View>
+        );
+      })}
     </View>
   );
 }

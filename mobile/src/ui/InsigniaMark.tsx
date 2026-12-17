@@ -1,6 +1,7 @@
-import { Image } from 'react-native';
+import { Image, View } from 'react-native';
 import { memo, type ReactNode } from 'react';
 
+import { insigniaArtLayout } from './insigniaGeometry';
 import { insigniaKeyForArtRef, insigniaKeyForBadge, INSIGNIA_ART } from './tierArt';
 
 type InsigniaMarkProps = {
@@ -53,15 +54,25 @@ export const InsigniaMark = memo(function InsigniaMark({
   if (!key) {
     return fallback;
   }
+  const layout = insigniaArtLayout(key, size);
   return (
-    <Image
-      source={INSIGNIA_ART[key]}
-      style={{ width: size, height: size, opacity: locked ? 0.3 : 1 }}
-      resizeMode="contain"
-      // Arte estática pequena: o fade padrão de 300ms só adiava a pintura e
-      // animava cada ícone durante a entrada da tela.
-      fadeDuration={0}
-      accessibilityIgnoresInvertColors
-    />
+    <View
+      style={{
+        width: layout.box,
+        height: layout.box,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <Image
+        source={INSIGNIA_ART[key]}
+        style={{ width: layout.art, height: layout.art, opacity: locked ? 0.3 : 1 }}
+        resizeMode="contain"
+        // Arte estática pequena: o fade padrão de 300ms só adiava a pintura e
+        // animava cada ícone durante a entrada da tela.
+        fadeDuration={0}
+        accessibilityIgnoresInvertColors
+      />
+    </View>
   );
 }, insigniaMarkPropsEqual);
