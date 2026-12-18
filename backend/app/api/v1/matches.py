@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.v1.auth import get_current_session
@@ -66,6 +67,8 @@ class MatchSummary(BaseModel):
     substitution_deadline: datetime
     cancelled_reason: str | None
     my_status: str
+    participant_count: int = 0
+    confirmed_count: int = 0
     participants: list[MatchParticipantResponse] | None = None
 
 
@@ -131,13 +134,69 @@ def _status_for(session: Session, match_id: UUID, user_id: UUID) -> str:
     return participant.status if participant else "unknown"
 
 
+def _participant_counts(
+    session: Session,
+    match_ids: Iterable[UUID],
+) -> dict[UUID, tuple[int, int]]:
+    """Contagens (não-substitutos, confirmados) por partida em uma única query.
+
+    Confirmado é qualquer participante não-substituto com ``confirmed_at`` ou
+    ``checked_in_at`` preenchido.
+    """
+
+    ids = list(match_ids)
+    if not ids:
+        return {}
+    confirmed = func.count().filter(
+        or_(
+            MatchParticipant.confirmed_at.is_not(None),
+            MatchParticipant.checked_in_at.is_not(None),
+        )
+    )
+    rows = session.execute(
+        select(MatchParticipant.match_id, func.count(), confirmed)
+        .where(
+            MatchParticipant.match_id.in_(ids),
+            MatchParticipant.is_substitute.is_(False),
+        )
+        .group_by(MatchParticipant.match_id)
+    ).all()
+    return {
+        match_id: (int(participant_count), int(confirmed_count))
+        for match_id, participant_count, confirmed_count in rows
+    }
+
+
+def _statuses_for(
+    session: Session,
+    user_id: UUID,
+    match_ids: Iterable[UUID],
+) -> dict[UUID, str]:
+    ids = list(match_ids)
+    if not ids:
+        return {}
+    rows = session.execute(
+        select(MatchParticipant.match_id, MatchParticipant.status).where(
+            MatchParticipant.match_id.in_(ids),
+            MatchParticipant.user_id == user_id,
+        )
+    ).all()
+    return {match_id: participant_status for match_id, participant_status in rows}
+
+
 def _summary(
     session: Session,
     match: Match,
     user_id: UUID,
     *,
     with_participants: bool,
+    counts: tuple[int, int] | None = None,
+    my_status: str | None = None,
 ) -> MatchSummary:
+    if counts is None:
+        counts = _participant_counts(session, [match.id]).get(match.id, (0, 0))
+    if my_status is None:
+        my_status = _status_for(session, match.id, user_id)
     participants = None
     if with_participants:
         rows = session.scalars(
@@ -175,7 +234,9 @@ def _summary(
         check_in_deadline=match.check_in_deadline,
         substitution_deadline=match.substitution_deadline,
         cancelled_reason=match.cancelled_reason,
-        my_status=_status_for(session, match.id, user_id),
+        my_status=my_status,
+        participant_count=counts[0],
+        confirmed_count=counts[1],
         participants=participants,
     )
 
@@ -188,9 +249,20 @@ def list_matches(
 ) -> MatchListResponse:
     """Partidas do usuário autenticado."""
     matches = service.list_for_user(current.user_id)
+    match_ids = [match.id for match in matches]
+    counts = _participant_counts(session, match_ids)
+    statuses = _statuses_for(session, current.user_id, match_ids)
     return MatchListResponse(
         matches=[
-            _summary(session, match, current.user_id, with_participants=False) for match in matches
+            _summary(
+                session,
+                match,
+                current.user_id,
+                with_participants=False,
+                counts=counts.get(match.id, (0, 0)),
+                my_status=statuses.get(match.id, "unknown"),
+            )
+            for match in matches
         ]
     )
 
