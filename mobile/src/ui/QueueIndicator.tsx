@@ -164,7 +164,7 @@ export function QueueIndicator({
               {timer}
               {nav.id === 'queue' ? (
                 <Btn small tone="ghost" onPress={() => nav.go('queue-search')}>
-                  Ver
+                  Ver buscas
                 </Btn>
               ) : null}
             </View>
@@ -306,9 +306,14 @@ export function QueueIndicator({
                     </View>
                   ) : (
                     <BtnRow>
-                      <Btn small tone="ghost" onPress={() => nav.go('queue-search')}>
-                        Ver
-                      </Btn>
+                      {/* Com lobby pronto, `queue-search` redireciona para
+                          `lobby-found` (mesmo destino de "Ver partida"); o
+                          atalho só aparece quando há buscas para conferir. */}
+                      {matchedEntry?.lobby ? null : (
+                        <Btn small tone="ghost" onPress={() => nav.go('queue-search')}>
+                          Ver buscas
+                        </Btn>
+                      )}
                       <Btn
                         small
                         tone="ghost"
