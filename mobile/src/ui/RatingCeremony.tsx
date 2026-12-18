@@ -24,6 +24,8 @@ import {
   POST_MATCH_OP_MS,
   POST_MATCH_PLACEMENT_MS,
   POST_MATCH_POSITION_MS,
+  ceremonyBlockUsesKickerLine,
+  ceremonyNextBlockTarget,
   eloDirectionWord,
   opDirectionWord,
   type CeremonyPlan,
@@ -1202,56 +1204,89 @@ export function RatingCeremonyOverlay({
         indexRef.current = target;
         setFast(false);
         setAccelerateTick(0);
-        if (isSummary) {
-          setPhase('finalEnter');
-          enterAnim.stopAnimation();
-          enterAnim.setValue(0);
-          const enter = Animated.timing(enterAnim, {
-            toValue: 1,
-            duration: CEREMONY_ENTER_MS,
-            easing: ceremonyMotion.enter,
-            useNativeDriver: true,
-          });
-          enter.start(({ finished: entered }) => {
-            if (entered && phaseRef.current === 'finalEnter') {
-              enterFinalHold();
-            }
-          });
-          return;
-        }
-        setPhase('enter');
+        // A entrada (e o filete do kicker, quando o bloco tem) é iniciada no
+        // efeito pós-commit — nunca antes de a view nativa do bloco montar.
         enterAnim.stopAnimation();
         enterAnim.setValue(0);
-        kickerLine.stopAnimation();
-        kickerLine.setValue(0);
-        const enter = Animated.parallel([
-          Animated.timing(enterAnim, {
-            toValue: 1,
-            duration: CEREMONY_ENTER_MS,
-            easing: ceremonyMotion.enter,
-            useNativeDriver: true,
-          }),
-          Animated.timing(kickerLine, {
-            toValue: 1,
-            duration: CEREMONY_KICKER_LINE_MS,
-            easing: ceremonyMotion.enter,
-            useNativeDriver: true,
-          }),
-        ]);
-        enter.start(({ finished: entered }) => {
-          if (!entered || phaseRef.current !== 'enter') {
-            return;
-          }
-          setTimer(() => {
-            if (phaseRef.current === 'enter') {
-              setPhase('move');
-            }
-          }, CEREMONY_BREATH_MS);
-        });
+        setPhase(isSummary ? 'finalEnter' : 'enter');
       });
     },
-    [clearTimer, enterAnim, enterFinalHold, exitAnim, kickerLine, setPhase, setTimer],
+    [clearTimer, enterAnim, exitAnim, setPhase],
   );
+
+  // Entrada do próximo bloco: só o `enterAnim` (wrapper sempre montado) comanda
+  // a fase; o filete do kicker anima em paralelo apenas nos blocos que o
+  // desenham (OP/Posição). Em Elo/Colocação o `kickerLine` não tem view nativa
+  // e não pode travar a respiração/avanço para `move`.
+  useEffect(() => {
+    if (reduceMotion) {
+      return;
+    }
+    if (phase === 'finalEnter') {
+      enterAnim.stopAnimation();
+      enterAnim.setValue(0);
+      const enter = Animated.timing(enterAnim, {
+        toValue: 1,
+        duration: CEREMONY_ENTER_MS,
+        easing: ceremonyMotion.enter,
+        useNativeDriver: true,
+      });
+      enter.start(({ finished }) => {
+        if (finished && phaseRef.current === 'finalEnter') {
+          enterFinalHold();
+        }
+      });
+      return () => enter.stop();
+    }
+    if (phase !== 'enter') {
+      return;
+    }
+    enterAnim.stopAnimation();
+    enterAnim.setValue(0);
+    const enter = Animated.timing(enterAnim, {
+      toValue: 1,
+      duration: CEREMONY_ENTER_MS,
+      easing: ceremonyMotion.enter,
+      useNativeDriver: true,
+    });
+    enter.start(({ finished }) => {
+      if (!finished || phaseRef.current !== 'enter') {
+        return;
+      }
+      setTimer(() => {
+        if (phaseRef.current === 'enter') {
+          setPhase('move');
+        }
+      }, CEREMONY_BREATH_MS);
+    });
+    let line: Animated.CompositeAnimation | null = null;
+    const block = blocks[index];
+    if (block && ceremonyBlockUsesKickerLine(block.kind)) {
+      kickerLine.stopAnimation();
+      kickerLine.setValue(0);
+      line = Animated.timing(kickerLine, {
+        toValue: 1,
+        duration: CEREMONY_KICKER_LINE_MS,
+        easing: ceremonyMotion.enter,
+        useNativeDriver: true,
+      });
+      line.start();
+    }
+    return () => {
+      enter.stop();
+      line?.stop();
+    };
+  }, [
+    blocks,
+    enterAnim,
+    enterFinalHold,
+    index,
+    kickerLine,
+    phase,
+    reduceMotion,
+    setPhase,
+    setTimer,
+  ]);
 
   const enterHold = useCallback(() => {
     if (phaseRef.current !== 'move') {
@@ -1270,17 +1305,17 @@ export function RatingCeremonyOverlay({
         beginClose(plan.fadeMs || CEREMONY_FADE_MS);
         return;
       }
-      startExitTo(currentIndex + 1, currentIndex + 1 >= blockCount);
+      const next = ceremonyNextBlockTarget(plan, currentIndex);
+      startExitTo(next.index, next.isSummary);
     }, blockHoldMs(currentIndex));
   }, [
     announce,
     beginClose,
-    blockCount,
     blockHoldMs,
     blocks,
     clearTimer,
     isEloScene,
-    plan.fadeMs,
+    plan,
     setPhase,
     setTimer,
     startExitTo,
@@ -1349,15 +1384,17 @@ export function RatingCeremonyOverlay({
       setIndex(target);
       indexRef.current = target;
       setPhase('move');
-      phaseRef.current = 'move';
       setFast(true);
       setAccelerateTick((value) => value + 1);
       enterAnim.stopAnimation();
       enterAnim.setValue(1);
-      kickerLine.stopAnimation();
-      kickerLine.setValue(1);
+      const targetBlock = blocks[target];
+      if (targetBlock && ceremonyBlockUsesKickerLine(targetBlock.kind)) {
+        kickerLine.stopAnimation();
+        kickerLine.setValue(1);
+      }
     },
-    [clearTimer, enterAnim, kickerLine, setPhase],
+    [blocks, clearTimer, enterAnim, kickerLine, setPhase],
   );
 
   const fastEnterSummary = useCallback(() => {
@@ -1365,21 +1402,10 @@ export function RatingCeremonyOverlay({
     setIndex(summaryIndex);
     indexRef.current = summaryIndex;
     setFast(false);
-    setPhase('finalEnter');
-    phaseRef.current = 'finalEnter';
     enterAnim.stopAnimation();
-    const run = Animated.timing(enterAnim, {
-      toValue: 1,
-      duration: CEREMONY_TOUCH_MS,
-      easing: ceremonyMotion.touch,
-      useNativeDriver: true,
-    });
-    run.start(({ finished }) => {
-      if (finished && phaseRef.current === 'finalEnter') {
-        enterFinalHold();
-      }
-    });
-  }, [clearTimer, enterAnim, enterFinalHold, setPhase, summaryIndex]);
+    enterAnim.setValue(1);
+    enterFinalHold();
+  }, [clearTimer, enterAnim, enterFinalHold, summaryIndex]);
 
   const handleTouch = useCallback(() => {
     const current = phaseRef.current;
@@ -1401,25 +1427,28 @@ export function RatingCeremonyOverlay({
         beginClose(plan.fadeMs || CEREMONY_FADE_MS);
         return;
       }
-      startExitTo(currentIndex + 1, currentIndex + 1 >= blockCount);
+      const next = ceremonyNextBlockTarget(plan, currentIndex);
+      startExitTo(next.index, next.isSummary);
       return;
     }
     if (current === 'exit') {
-      const target = indexRef.current + 1;
-      if (target >= blockCount) {
+      const next = ceremonyNextBlockTarget(plan, indexRef.current);
+      if (next.isSummary) {
         fastEnterSummary();
       } else {
-        fastEnterBlock(target);
+        fastEnterBlock(next.index);
       }
       return;
     }
     if (current === 'enter') {
       enterAnim.stopAnimation();
       enterAnim.setValue(1);
-      kickerLine.stopAnimation();
-      kickerLine.setValue(1);
+      const currentBlock = blocks[indexRef.current];
+      if (currentBlock && ceremonyBlockUsesKickerLine(currentBlock.kind)) {
+        kickerLine.stopAnimation();
+        kickerLine.setValue(1);
+      }
       setPhase('move');
-      phaseRef.current = 'move';
       setFast(true);
       setAccelerateTick((value) => value + 1);
       return;
@@ -1448,7 +1477,7 @@ export function RatingCeremonyOverlay({
     }
   }, [
     beginClose,
-    blockCount,
+    blocks,
     clearTimer,
     enterAnim,
     enterFinalHold,
@@ -1458,7 +1487,7 @@ export function RatingCeremonyOverlay({
     finishNow,
     isEloScene,
     kickerLine,
-    plan.fadeMs,
+    plan,
     setPhase,
     startExitTo,
   ]);

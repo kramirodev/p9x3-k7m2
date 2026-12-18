@@ -53,7 +53,9 @@ import {
   TICKET_COUNT_MS,
   TICKET_DELTA_IN_MS,
   TICKET_DELTA_OUT_MS,
+  ceremonyBlockUsesKickerLine,
   ceremonyFrame,
+  ceremonyNextBlockTarget,
   ceremonyTouchDecision,
   countAt,
   eloBlockTiming,
@@ -981,6 +983,75 @@ test('Q-119: direção do OP e do elo tem palavra redundante', () => {
   assert.equal(eloDirectionWord('up'), 'SUBIU');
   assert.equal(eloDirectionWord('down'), 'DESCEU');
   assert.equal(eloDirectionWord('lenda'), 'SUBIU');
+});
+
+test('pós-partida: bloco de elo (COROADO III → II) faz hold 2000 ms e avança sem depender do filete do kicker', () => {
+  const prev = rating({
+    op: 10,
+    elo: 'COROADO',
+    subdivision: 3,
+    position: 1,
+    in_placement: false,
+    in_legend: false,
+  });
+  const next = rating({
+    op: 55,
+    elo: 'COROADO',
+    subdivision: 2,
+    position: 2,
+    in_placement: false,
+    in_legend: false,
+  });
+  const plan = ratingCeremonyPlan(prev, next);
+  assert.equal(plan.kind, 'post-match');
+  assert.deepEqual(
+    plan.blocks.map((block) => block.kind),
+    ['op', 'elo', 'position'],
+  );
+  assert.deepEqual(
+    plan.steps.map((step) => step.name),
+    ['op', 'elo', 'position', 'final'],
+  );
+  const eloBlock = plan.blocks[1];
+  assert.equal(eloBlock.fromKey, 'coroado');
+  assert.equal(eloBlock.toKey, 'coroado');
+  assert.equal(eloBlock.direction, 'up');
+  assert.equal(eloBlock.label, 'COROADO II');
+  // Bloco de elo no modo pós-partida: câmera 2400 + foco 800 + hold 2000.
+  assert.equal(plan.steps[1].moveMs, 3200);
+  assert.equal(plan.steps[1].holdMs, 2000);
+  assert.equal(plan.steps[1].durationMs, 5200);
+  // A posição só começa depois do movimento + hold do elo.
+  assert.equal(plan.steps[2].startMs, 3000 + 3200 + 2000);
+  assert.equal(plan.steps[2].startMs, 8200);
+  // Só OP e Posição usam o `kickerLine` animável; Elo/Colocação/Resumo não.
+  assert.equal(ceremonyBlockUsesKickerLine('op'), true);
+  assert.equal(ceremonyBlockUsesKickerLine('position'), true);
+  assert.equal(ceremonyBlockUsesKickerLine('elo'), false);
+  assert.equal(ceremonyBlockUsesKickerLine('placement'), false);
+  assert.equal(ceremonyBlockUsesKickerLine('final'), false);
+  // Sequência de alvos da máquina de fases: OP → Elo (sem filete) → Posição → resumo.
+  assert.deepEqual(ceremonyNextBlockTarget(plan, 0), {
+    index: 1,
+    kind: 'elo',
+    isSummary: false,
+    usesKickerLine: false,
+  });
+  assert.deepEqual(ceremonyNextBlockTarget(plan, 1), {
+    index: 2,
+    kind: 'position',
+    isSummary: false,
+    usesKickerLine: true,
+  });
+  assert.deepEqual(ceremonyNextBlockTarget(plan, 2), {
+    index: 3,
+    kind: 'final',
+    isSummary: true,
+    usesKickerLine: false,
+  });
+  // Clamp para índices fora do intervalo.
+  assert.equal(ceremonyNextBlockTarget(plan, 99).isSummary, true);
+  assert.equal(ceremonyNextBlockTarget(plan, -1).index, 0);
 });
 
 test('Q-119: cartaz MANCHETE da Lenda segue a geometria do storyboard', () => {
