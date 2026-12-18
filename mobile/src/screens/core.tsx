@@ -69,6 +69,7 @@ import {
   lobbyChatResultAction,
   lobbyChatRowFromMessage,
   lobbyChatRowsFromMessages,
+  lobbyChatSenderName,
   lobbyChatTrimmedBody,
   markLobbyChatSendFailed,
   markLobbyChatSendRetrying,
@@ -1562,6 +1563,7 @@ function LobbyChat() {
         }
         renderItem={({ item }) => {
           const mine = item.senderId === selfUserId;
+          const author = lobbyChatSenderName(item, mine);
           const sentAt = timeOnly(item.createdAt);
           const bodyText = emotePlainText(item.body, visualCatalog);
           return (
@@ -1600,9 +1602,7 @@ function LobbyChat() {
                   }}
                 >
                   <Txt variant="tiny">
-                    <Text style={{ fontWeight: '800', color: palette.ink }}>
-                      {mine ? 'Você' : 'Jogador'}
-                    </Text>
+                    <Text style={{ fontWeight: '800', color: palette.ink }}>{author}</Text>
                     {sentAt ? ` · ${sentAt}` : ''}
                   </Txt>
                   <Text
