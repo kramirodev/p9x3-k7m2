@@ -327,6 +327,10 @@ export type MatchSummary = {
   cancelled_reason: string | null;
   my_status: string;
   participants: MatchParticipant[] | null;
+  /** Contagem de participantes não-substitutos (aditivo; pode faltar em resposta antiga). */
+  participant_count?: number | null;
+  /** Confirmados (`confirmed_at` ou `checked_in_at`), sem substitutos (aditivo). */
+  confirmed_count?: number | null;
 };
 
 export type MyRating = {

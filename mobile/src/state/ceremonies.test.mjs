@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+// A suíte (`pnpm test`) é uma lista fixa; registra aqui o teste estático das
+// telas de reserva que montam o TicketBalance (cena 6).
+import '../ui/venuesTicket.test.mjs';
+
 import {
   BALANCE_EVENT_TTL_MS,
   CASUAL_NO_OP_NOTICE,

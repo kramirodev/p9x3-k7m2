@@ -32,6 +32,7 @@ import { useActiveInterval } from '../state/useActiveInterval';
 import { IdentityBadge } from '../ui/IdentityBadge';
 import { identityFromSeed } from '../ui/identity';
 import { PaymentPix, paymentState } from '../ui/PaymentPix';
+import { TicketBalance } from '../ui/TicketBalance';
 import { useBetaMoneyGate } from '../ui/betaMoney';
 import {
   Badge,
@@ -1387,7 +1388,7 @@ function BookingActions({ booking }: { booking: Booking }) {
 
 function BookingT1T2() {
   const nav = useNav();
-  const { bookings, loadBookings, session } = useApp();
+  const { bookings, loadBookings, session, wallet } = useApp();
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     loadBookings()
@@ -1483,6 +1484,9 @@ function BookingT1T2() {
             {booking.formation_note}
           </Txt>
         ) : null}
+        <View style={{ marginTop: 10 }}>
+          <TicketBalance balance={wallet?.balance ?? null} variant="row" />
+        </View>
       </Card>
       {booking.pricing_version !== 'legacy_v0' || booking.total_cents > 0 ? (
         <>
@@ -1530,7 +1534,7 @@ function BookingT1T2() {
 
 function BookingConfirmed() {
   const nav = useNav();
-  const { bookings, session } = useApp();
+  const { bookings, session, wallet } = useApp();
   const bookingId = typeof nav.params.bookingId === 'string' ? nav.params.bookingId : null;
   const booking = bookings.find((item) => item.id === bookingId) ?? bookings[0];
   const ownParticipant =
@@ -1570,6 +1574,9 @@ function BookingConfirmed() {
           label="Ingressos por vaga"
           value={booking?.tickets_per_seat != null ? `${booking.tickets_per_seat}` : '—'}
         />
+        <View style={{ marginTop: 10 }}>
+          <TicketBalance balance={wallet?.balance ?? null} variant="row" />
+        </View>
       </Card>
       {booking ? (
         <>
@@ -2834,7 +2841,7 @@ function Matches() {
                       fontVariant: ['tabular-nums'],
                     }}
                   >
-                    {matchParticipantCountLabel(match.participants)}
+                    {matchParticipantCountLabel(match)}
                   </Text>
                 </View>
                 <View
@@ -3330,7 +3337,7 @@ function MatchDetail() {
 
 function BookingPayment() {
   const nav = useNav();
-  const { session, bookings, loadBookings, loadWallet } = useApp();
+  const { session, bookings, loadBookings, loadWallet, wallet } = useApp();
   const bookingId = typeof nav.params.bookingId === 'string' ? nav.params.bookingId : null;
   const [booking, setBooking] = useState<Booking | null>(
     bookings.find((item) => item.id === bookingId) ?? null,
@@ -3492,6 +3499,9 @@ function BookingPayment() {
             </Row>
           </>
         ) : null}
+        <View style={{ marginTop: 10 }}>
+          <TicketBalance balance={wallet?.balance ?? null} variant="row" />
+        </View>
       </Card>
       <PaymentPix
         payment={payment}

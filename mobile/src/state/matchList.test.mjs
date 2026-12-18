@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { MATCH_TABS, matchParticipantCountLabel, matchTabFor, matchesForTab } from './matchList.ts';
+import {
+  MATCH_TABS,
+  matchConfirmedCountLabel,
+  matchCounts,
+  matchParticipantCountLabel,
+  matchTabFor,
+  matchesForTab,
+} from './matchList.ts';
 
 const NOW = new Date('2026-12-17T21:00:00.000Z').getTime();
 const FUTURE = '2026-12-17T21:37:00.000Z';
@@ -61,10 +68,68 @@ test('cada partida aparece em exatamente uma aba, sem duplicação', () => {
   assert.deepEqual(idsPerTab[2], ['g', 'h', 'i', 'j']);
 });
 
-test('contagem de jogadores não inventa zero quando a lista omite participantes', () => {
+test('contagem de jogadores usa participant_count mesmo sem lista de participantes', () => {
+  assert.equal(
+    matchParticipantCountLabel({ participants: null, participant_count: 0 }),
+    '0 jogadores',
+  );
+  assert.equal(
+    matchParticipantCountLabel({ participants: null, participant_count: 1 }),
+    '1 jogador',
+  );
+  assert.equal(
+    matchParticipantCountLabel({ participants: null, participant_count: 6 }),
+    '6 jogadores',
+  );
+});
+
+test('contagem cai para a lista de participantes quando participant_count falta', () => {
+  assert.equal(matchParticipantCountLabel({ participants: [] }), '0 jogadores');
+  assert.equal(matchParticipantCountLabel({ participants: [{}] }), '1 jogador');
+  assert.equal(matchParticipantCountLabel({ participants: [{}, {}, {}] }), '3 jogadores');
+  assert.equal(
+    matchParticipantCountLabel({
+      participants: [{}, { is_substitute: true }, { is_substitute: true }],
+      participant_count: null,
+    }),
+    '1 jogador',
+  );
+});
+
+test('contagem não inventa zero quando não há nem count nem participantes', () => {
+  assert.equal(matchParticipantCountLabel({ participants: null }), '—');
+  assert.equal(matchParticipantCountLabel({}), '—');
   assert.equal(matchParticipantCountLabel(null), '—');
   assert.equal(matchParticipantCountLabel(undefined), '—');
-  assert.equal(matchParticipantCountLabel([]), '0 jogadores');
-  assert.equal(matchParticipantCountLabel([{}]), '1 jogador');
-  assert.equal(matchParticipantCountLabel([{}, {}, {}]), '3 jogadores');
+  assert.deepEqual(matchCounts({ participants: null }), { total: null, confirmed: null });
+  assert.deepEqual(matchCounts(null), { total: null, confirmed: null });
+});
+
+test('counts priorizam o servidor e calculam confirmados reais sem substitutos', () => {
+  assert.deepEqual(matchCounts({ participants: null, participant_count: 6, confirmed_count: 5 }), {
+    total: 6,
+    confirmed: 5,
+  });
+  assert.deepEqual(
+    matchCounts({
+      participants: [
+        { confirmed_at: '2026-12-18T10:00:00Z' },
+        { checked_in_at: '2026-12-18T10:05:00Z' },
+        { confirmed_at: null, checked_in_at: null },
+        { confirmed_at: '2026-12-18T10:00:00Z', is_substitute: true },
+      ],
+    }),
+    { total: 3, confirmed: 2 },
+  );
+  // Jogador real não confirmado com zero real: 0 é exibido, não "—".
+  assert.equal(
+    matchConfirmedCountLabel({ participants: null, participant_count: 2, confirmed_count: 0 }),
+    '0 / 2 confirmados',
+  );
+  assert.equal(matchConfirmedCountLabel({ participants: null, participant_count: 6 }), null);
+  assert.equal(matchConfirmedCountLabel({ participants: null }), null);
+  assert.equal(
+    matchConfirmedCountLabel({ participants: null, participant_count: 1, confirmed_count: 1 }),
+    '1 / 1 confirmados',
+  );
 });
