@@ -10,10 +10,12 @@ import {
   profileCardEloBlock,
   profileCardEloLabel,
   profileCardHeightForWidth,
+  profileCardInPlacement,
   profileCardMetrics,
   profileCardPositionLabel,
   profileCardSeasonBadge,
   profileCardThemeLabel,
+  resolveProfileCardEmblem,
   resolveProfileEmblemKey,
 } from './profileCardModel.ts';
 
@@ -275,4 +277,135 @@ test('sem estado novo cai no rótulo legado e não mostra OP', () => {
     title: 'SEM COLOCAÇÃO',
     op: null,
   });
+});
+
+test('colocação/sem posição vence elo antigo e sempre resolve o emblema em-colocacao', () => {
+  // Rótulo de colocação é a fonte canônica quando `in_placement` chega
+  // ausente/falso com um `elo` defasado no payload (próprio ou observado).
+  assert.equal(
+    resolveProfileEmblemKey({ elo: 'COROADO', qualifier: 'PROVISÓRIO', inPlacement: false }),
+    'em-colocacao',
+  );
+  assert.equal(
+    resolveProfileEmblemKey({ elo: 'COROADO', qualifier: 'PROVISÓRIO' }),
+    'em-colocacao',
+  );
+  assert.equal(
+    resolveProfileEmblemKey({ elo: 'COROADO', qualifier: 'EM COLOCAÇÃO (2/5)' }),
+    'em-colocacao',
+  );
+  assert.equal(resolveProfileEmblemKey({ elo: 'PROVISIONAL' }), 'em-colocacao');
+  assert.equal(resolveProfileEmblemKey({ elo: 'PROVISÓRIO' }), 'em-colocacao');
+  assert.equal(
+    resolveProfileEmblemKey({
+      elo: 'COROADO',
+      qualifier: null,
+      fallbackLabel: 'EM COLOCAÇÃO (2/5)',
+    }),
+    'em-colocacao',
+  );
+  assert.equal(profileCardInPlacement({ qualifier: 'PROVISÓRIO' }), true);
+  assert.equal(profileCardInPlacement({ elo: 'PROVISIONAL' }), true);
+  assert.equal(profileCardInPlacement({ inPlacement: false, qualifier: 'COROADO' }), false);
+  // Estado normal e Lenda continuam iguais; in_legend não vira atalho.
+  assert.equal(
+    resolveProfileEmblemKey({ elo: 'COROADO', qualifier: 'COROADO', inPlacement: false }),
+    'coroado',
+  );
+  assert.equal(
+    resolveProfileEmblemKey({ elo: 'LENDA', qualifier: 'LENDA', inPlacement: false }),
+    'lenda',
+  );
+  assert.equal(resolveProfileEmblemKey({ elo: null, qualifier: null, inLegend: true }), null);
+});
+
+test('card próprio e público em colocação escolhem em-colocacao em todas as origens', () => {
+  // Perfil próprio (/ratings/me): in_placement=true, elo null.
+  assert.equal(
+    resolveProfileCardEmblem({
+      elo: null,
+      qualifier: 'PROVISÓRIO',
+      tier: 'Bronze',
+      inPlacement: true,
+    }),
+    'em-colocacao',
+  );
+  // Perfil observado/public card: qualifier PROVISÓRIO e in_placement ausente.
+  assert.equal(
+    resolveProfileCardEmblem({
+      elo: null,
+      qualifier: 'PROVISÓRIO',
+      tier: 'Bronze',
+      inPlacement: null,
+    }),
+    'em-colocacao',
+  );
+  // Cache/estado misto: elo antigo + in_placement false, mas qualifier de colocação.
+  assert.equal(
+    resolveProfileCardEmblem({
+      elo: 'COROADO',
+      qualifier: 'PROVISÓRIO',
+      tier: 'Bronze',
+      inPlacement: false,
+    }),
+    'em-colocacao',
+  );
+  assert.equal(
+    resolveProfileCardEmblem({
+      elo: 'COROADO',
+      qualifier: 'EM COLOCAÇÃO (3/5)',
+      tier: null,
+    }),
+    'em-colocacao',
+  );
+  // Estados normais e Lenda preservam o emblema da divisão.
+  assert.equal(
+    resolveProfileCardEmblem({
+      elo: 'COROADO',
+      qualifier: 'COROADO',
+      tier: 'Ouro',
+      inPlacement: false,
+      inLegend: true,
+    }),
+    'coroado',
+  );
+  assert.equal(
+    resolveProfileCardEmblem({
+      elo: 'LENDA',
+      qualifier: 'LENDA',
+      tier: 'Ouro',
+      inPlacement: false,
+    }),
+    'lenda',
+  );
+});
+
+test('bloco do elo em colocação mostra N/5 mesmo com elo antigo no payload', () => {
+  assert.deepEqual(
+    profileCardEloBlock({
+      fallbackLabel: 'SEM COLOCAÇÃO',
+      elo: 'COROADO',
+      qualifier: 'PROVISÓRIO',
+      subdivision: 3,
+      op: 45,
+      inPlacement: false,
+      placementMatchesPlayed: 2,
+      inLegend: false,
+    }),
+    { title: 'EM COLOCAÇÃO (2/5)', op: '—' },
+  );
+  assert.deepEqual(
+    profileCardEloBlock({
+      fallbackLabel: 'COROADO III',
+      elo: 'COROADO',
+      qualifier: 'PROVISÓRIO',
+      subdivision: 3,
+      op: 45,
+      inPlacement: null,
+      provisional: true,
+      placementMatchesPlayed: null,
+      inLegend: true,
+    }),
+    { title: 'EM COLOCAÇÃO', op: '—' },
+  );
 });

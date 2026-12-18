@@ -2689,7 +2689,11 @@ function ProfileMe() {
     op: rating?.op ?? null,
     elo: rating?.elo ?? null,
     subdivision: rating?.subdivision ?? null,
-    inPlacement: rating ? (rating.in_placement ?? null) : false,
+    inPlacement: rating
+      ? rating.in_placement === true || rating.provisional === true
+        ? true
+        : (rating.in_placement ?? null)
+      : null,
     placementMatchesPlayed: rating?.placement_matches_played ?? null,
     inLegend: rating?.in_legend ?? null,
     divisionProgress: rating && !rating.provisional ? rating.progress : null,
@@ -3133,8 +3137,10 @@ function ProfileOther() {
     subdivision: isSelf ? (selfRating?.subdivision ?? null) : publicCard.subdivision,
     inPlacement: isSelf
       ? selfRating
-        ? (selfRating.in_placement ?? null)
-        : false
+        ? selfRating.in_placement === true || selfRating.provisional === true
+          ? true
+          : (selfRating.in_placement ?? null)
+        : null
       : publicCard.inPlacement,
     placementMatchesPlayed: isSelf
       ? (selfRating?.placement_matches_played ?? null)

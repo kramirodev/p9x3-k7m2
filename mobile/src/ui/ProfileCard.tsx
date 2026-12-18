@@ -16,12 +16,13 @@ import {
   profileCardEloBlock,
   profileCardEloLabel,
   profileCardHeightForWidth,
+  profileCardInPlacement,
   profileCardMetrics,
   profileCardPositionLabel,
   profileCardSeasonBadge,
   profileCardThemeLabel,
   PROFILE_CARD_BADGE_EMPTY_LABEL,
-  resolveProfileEmblemKey,
+  resolveProfileCardEmblem,
   PROFILE_CARD_DESIGN_HEIGHT,
   PROFILE_CARD_DESIGN_WIDTH,
   type ProfileCardVariant,
@@ -199,7 +200,13 @@ export function ProfileCard({
       }
     : null;
   const eloSource = data.qualifier ?? data.tier;
-  const provisionalFromQualifier = (data.qualifier ?? '').toUpperCase() === 'PROVISÓRIO';
+  const provisionalFromQualifier = profileCardInPlacement({ qualifier: data.qualifier });
+  const inPlacement = profileCardInPlacement({
+    elo: data.elo,
+    qualifier: data.qualifier,
+    inPlacement: data.inPlacement,
+    provisional: provisionalFromQualifier,
+  });
   const eloDisplay = eloFromProgress(eloSource, data.divisionProgress, provisionalFromQualifier);
   // Como no perfil próprio: com elo canônico mostra "COMPETIDOR III"; sem elo
   // (provisório ou contrato incompleto) mostra "EM COLOCAÇÃO"/"SEM COLOCAÇÃO".
@@ -209,19 +216,16 @@ export function ProfileCard({
     qualifier: data.qualifier,
     subdivision: data.subdivision,
     op: data.op,
-    inPlacement: data.inPlacement ?? provisionalFromQualifier,
+    inPlacement,
+    provisional: provisionalFromQualifier,
     placementMatchesPlayed: data.placementMatchesPlayed,
     inLegend: data.inLegend,
   });
   const placementLabel = eloBlock.title;
   // Emblema (avatar e bloco de elo) sempre do elo/divisão confirmados do
-  // formato principal; `inLegend` nunca transforma COROADO em LENDA.
-  const emblemKey = resolveProfileEmblemKey({
-    elo: data.elo,
-    qualifier: data.qualifier,
-    fallbackLabel: data.qualifier ?? data.tier,
-    inPlacement: data.inPlacement ?? provisionalFromQualifier,
-  });
+  // formato principal; `inLegend` nunca transforma COROADO em LENDA, e
+  // colocação/sem posição (`in_placement`/PROVISÓRIO) sempre usa em-colocacao.
+  const emblemKey = resolveProfileCardEmblem(data);
   const eloArtKey = emblemKey ?? eloKeyForTier(data.qualifier) ?? eloKeyForTier(data.tier);
   const tagText = data.tag && data.tag !== '—' ? `#${data.tag}` : '';
   const levelLine = data.level != null ? `Nível ${data.level}` : '';
@@ -241,7 +245,7 @@ export function ProfileCard({
   const themeLabel = profileCardThemeLabel(requestedCard);
   const positionLabel = profileCardPositionLabel({
     position: data.position,
-    inPlacement: data.inPlacement,
+    inPlacement,
   });
   const metrics = profileCardMetrics({
     record: data.record,

@@ -85,7 +85,7 @@ function normalizedToken(value: string | null | undefined): string {
     .replace(/\s+/g, ' ');
 }
 
-function isPlacementLabel(value: string | null | undefined): boolean {
+export function isPlacementLabel(value: string | null | undefined): boolean {
   const token = normalizedToken(value);
   return (
     token === 'PROVISORIO' ||
@@ -93,6 +93,27 @@ function isPlacementLabel(value: string | null | undefined): boolean {
     token === 'EM COLOCACAO' ||
     token.startsWith('EM COLOCACAO ') ||
     token.startsWith('EM COLOCACAO(')
+  );
+}
+
+/**
+ * Colocação/sem posição canônica do card: qualquer marcador de colocação
+ * (flag canônica, provisório ou rótulo "PROVISÓRIO"/"EM COLOCAÇÃO (N/5)")
+ * vence um elo/divisão antigo que tenha sobrado no mesmo payload.
+ */
+export function profileCardInPlacement(input: {
+  elo?: string | null;
+  qualifier?: string | null;
+  fallbackLabel?: string | null;
+  inPlacement?: boolean | null;
+  provisional?: boolean | null;
+}): boolean {
+  return (
+    input.inPlacement === true ||
+    input.provisional === true ||
+    isPlacementLabel(input.elo) ||
+    isPlacementLabel(input.qualifier) ||
+    isPlacementLabel(input.fallbackLabel)
   );
 }
 
@@ -104,9 +125,10 @@ export type ProfileEmblemKey = EloKey | 'em-colocacao';
  *
  * Não usa `in_legend` como atalho: uma flag antiga/inconsistente de outro
  * formato ou cache não pode transformar COROADO em LENDA. LENDA só aparece
- * quando o próprio elo/divisão resolve para `lenda`. Sem elo/divisão válidos
- * ainda assim confirmados como colocação (provisório), usa o emblema de
- * colocação; caso contrário devolve `null` (sem emblema inventado).
+ * quando o próprio elo/divisão resolve para `lenda`. Colocação/sem posição
+ * (`in_placement`, provisório, `PROVISÓRIO` ou `EM COLOCAÇÃO (N/5)`) sempre
+ * usa o emblema de colocação, mesmo que um `elo` antigo tenha sobrado no
+ * payload. Sem elo/divisão válidos devolve `null` (sem emblema inventado).
  */
 export function resolveProfileEmblemKey(input: {
   elo?: string | null;
@@ -115,7 +137,7 @@ export function resolveProfileEmblemKey(input: {
   inPlacement?: boolean | null;
   provisional?: boolean | null;
 }): ProfileEmblemKey | null {
-  if (input.inPlacement === true || input.provisional === true) {
+  if (profileCardInPlacement(input)) {
     return 'em-colocacao';
   }
   const fromElo = eloForDivision(input.elo);
@@ -126,14 +148,8 @@ export function resolveProfileEmblemKey(input: {
   if (fromQualifier) {
     return fromQualifier;
   }
-  if (isPlacementLabel(input.qualifier)) {
-    return 'em-colocacao';
-  }
   const fallback = (input.fallbackLabel ?? '').trim();
   if (fallback) {
-    if (isPlacementLabel(fallback)) {
-      return 'em-colocacao';
-    }
     if (normalizedToken(fallback).startsWith('SEM COLOCACAO')) {
       return null;
     }
@@ -144,6 +160,30 @@ export function resolveProfileEmblemKey(input: {
     }
   }
   return null;
+}
+
+/**
+ * Emblema do card do perfil (próprio ou observado) a partir do mesmo
+ * `ProfileCardData`: o qualificador `PROVISÓRIO`/`EM COLOCAÇÃO` também conta
+ * como colocação quando `inPlacement` chega ausente ou falso de um cache
+ * antigo, em vez de deixar um `elo` defasado escolher um emblema de divisão.
+ */
+export function resolveProfileCardEmblem(input: {
+  elo?: string | null;
+  qualifier?: string | null;
+  fallbackLabel?: string | null;
+  tier?: string | null;
+  inPlacement?: boolean | null;
+  provisional?: boolean | null;
+}): ProfileEmblemKey | null {
+  const placementQualifier = isPlacementLabel(input.qualifier);
+  return resolveProfileEmblemKey({
+    elo: input.elo,
+    qualifier: input.qualifier,
+    fallbackLabel: input.fallbackLabel ?? input.qualifier ?? input.tier,
+    inPlacement: input.inPlacement === true || placementQualifier,
+    provisional: input.provisional === true || placementQualifier,
+  });
 }
 
 export type ProfileCardEloBlock = {
@@ -168,10 +208,16 @@ export function profileCardEloBlock(input: {
   subdivision: number | null | undefined;
   op: number | null | undefined;
   inPlacement: boolean | null | undefined;
+  provisional?: boolean | null;
   placementMatchesPlayed: number | null | undefined;
   inLegend: boolean | null | undefined;
 }): ProfileCardEloBlock {
-  const inPlacement = input.inPlacement === true;
+  const inPlacement =
+    input.inPlacement === true ||
+    input.provisional === true ||
+    isPlacementLabel(input.elo) ||
+    isPlacementLabel(input.qualifier) ||
+    isPlacementLabel(input.fallbackLabel);
   let title: string;
   if (inPlacement) {
     const played =
