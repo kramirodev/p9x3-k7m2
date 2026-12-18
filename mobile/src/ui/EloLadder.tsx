@@ -131,6 +131,7 @@ export function EloLadderView({
   const isLenda = timing.lenda;
   const isDown = block.direction === 'down' && !isLenda;
   const staticFinal = reduceMotion || startAtFinal;
+  const posterCutMs = timing.cutMs ?? 0;
   const totalMs = Math.max(1, timing.moveMs);
   const K = timing.steps;
   const overshoot = eloReelOvershoot(compact, block.direction, isLenda, mode);
@@ -144,6 +145,12 @@ export function EloLadderView({
   const [ghostsOn, setGhostsOn] = useState(false);
   const [ghostsDone, setGhostsDone] = useState(staticFinal || settled);
   const [cut, setCut] = useState(staticFinal || settled);
+  const [posterStampGhostsDone, setPosterStampGhostsDone] = useState(staticFinal || settled);
+  const [posterSliceGhostsDone, setPosterSliceGhostsDone] = useState<boolean[]>(() => [
+    staticFinal || settled,
+    staticFinal || settled,
+    staticFinal || settled,
+  ]);
   const onMoveDoneRef = useRef(onMoveDone);
   useEffect(() => {
     onMoveDoneRef.current = onMoveDone;
@@ -257,6 +264,37 @@ export function EloLadderView({
     const timer = setTimeout(() => setCut(true), Math.max(0, timing.cutMs ?? 0));
     return () => clearTimeout(timer);
   }, [cut, isLenda, run, settled, staticFinal, timing.cutMs]);
+
+  // Lenda (Q-122): ghosts de impacto do carimbo somem até R+150; cada fatia
+  // desmonta o próprio ghost de impacto ao travar (R+600/660/720).
+  useEffect(() => {
+    if (!isLenda || staticFinal || settled || !run || posterCutMs <= 0) {
+      return;
+    }
+    const stampTimer = setTimeout(
+      () => setPosterStampGhostsDone(true),
+      Math.max(0, posterCutMs + 150),
+    );
+    const sliceTimers = [0, 1, 2].map((index) =>
+      setTimeout(
+        () => {
+          setPosterSliceGhostsDone((previous) => {
+            if (previous[index]) {
+              return previous;
+            }
+            const next = [...previous];
+            next[index] = true;
+            return next;
+          });
+        },
+        Math.max(0, posterCutMs + 300 + index * 60 + 300),
+      ),
+    );
+    return () => {
+      clearTimeout(stampTimer);
+      sliceTimers.forEach((timer) => clearTimeout(timer));
+    };
+  }, [isLenda, posterCutMs, run, settled, staticFinal]);
 
   const reelVisible = !staticFinal && !settled && (isLenda ? !cut && accelerateTick === 0 : true);
   const showGhosts =
@@ -626,13 +664,15 @@ export function EloLadderView({
   // ---------------------------------------------------------------------------
   if (isLenda) {
     const W = poster.width;
-    const R = timing.cutMs ?? 0;
+    const R = posterCutMs;
     const sliceCount = 3;
+    const posterGhostsActive = run && !staticFinal && !settled && accelerateTick === 0;
     const posterShiftSamples: EloReelSample[] = [
       { ms: 0, value: 0 },
       { ms: Math.max(0, R - 1), value: 0 },
       { ms: R, value: 12 },
-      ...easeOutSamples(R, 140, 12, 0),
+      { ms: Math.min(totalMs, R + 40), value: 12 },
+      ...easeOutSamples(R + 40, 140, 12, 0),
       { ms: totalMs, value: 0 },
     ];
     const posterShift = interpolateSamples(clock, totalMs, posterShiftSamples);
@@ -655,15 +695,26 @@ export function EloLadderView({
     const stampOpacity = interpolateSamples(clock, totalMs, [
       { ms: 0, value: 0 },
       { ms: R, value: 0 },
-      { ms: Math.min(totalMs, R + 80), value: 1 },
+      { ms: Math.min(totalMs, R + 40), value: 1 },
       { ms: totalMs, value: 1 },
     ]);
+    // Carimbo com hit-stop curto: R→R+50 já em scale 1,30; assenta em 130 ms.
     const stampScale = interpolateSamples(clock, totalMs, [
-      { ms: 0, value: 1.24 },
-      { ms: R, value: 1.24 },
-      ...easeOutSamples(R, 180, 1.24, 1),
+      { ms: 0, value: 1.3 },
+      { ms: R, value: 1.3 },
+      { ms: Math.min(totalMs, R + 50), value: 1.3 },
+      ...easeOutSamples(R + 50, 130, 1.3, 1),
       { ms: totalMs, value: 1 },
     ]);
+    const stampGhostOpacities = [0.28, 0.14].map((peakOpacity) =>
+      interpolateSamples(clock, totalMs, [
+        { ms: 0, value: 0 },
+        { ms: R, value: 0 },
+        { ms: Math.min(totalMs, R + 40), value: peakOpacity },
+        { ms: Math.min(totalMs, R + 150), value: 0 },
+        { ms: totalMs, value: 0 },
+      ]),
+    );
 
     const negativeOpacity = interpolateSamples(clock, totalMs, [
       { ms: 0, value: 0 },
@@ -695,7 +746,36 @@ export function EloLadderView({
 
     const sliceStyles = Array.from({ length: sliceCount }, (_, index) => {
       const start = R + 300 + index * 60;
+      const lockMs = start + 300;
       const fromX = index === 1 ? 64 : -64;
+      const recoilX = fromX < 0 ? 2 : -2;
+      const ghostLagX = fromX < 0 ? -14 : 14;
+      const translateSamples: EloReelSample[] = [
+        { ms: 0, value: fromX },
+        { ms: Math.min(totalMs, start), value: fromX },
+        ...easeOutSamples(start, 300, fromX, 0),
+        { ms: Math.min(totalMs, lockMs), value: 0 },
+        // Toque curto ao travar: 0 → ∓2 dp → 0 (40 + 40 ms, antes de R+830).
+        ...easeOutSamples(lockMs, 40, 0, recoilX),
+        ...SMOOTH_FRACTIONS.map((fraction, sampleIndex) => ({
+          ms: Math.min(totalMs, lockMs + 40 + 40 * fraction),
+          value: recoilX * (1 - SMOOTH_VALUES[sampleIndex]),
+        })),
+        { ms: totalMs, value: 0 },
+      ];
+      const ghostOpacitySamples: EloReelSample[] = [
+        { ms: 0, value: 0 },
+        { ms: Math.max(0, start - 1), value: 0 },
+        { ms: start, value: 0 },
+      ];
+      for (let ms = start; ms <= start + 300; ms += 10) {
+        const u = Math.min(1, (ms - start) / 300);
+        const speedRatio = 3 * (1 - u) * (1 - u);
+        const blur = Math.max(0, Math.min(1, (speedRatio - 0.35) / 0.4));
+        const fadeIn = Math.max(0, Math.min(1, (ms - start) / 100));
+        ghostOpacitySamples.push({ ms: Math.min(totalMs, ms), value: 0.3 * blur * fadeIn });
+      }
+      ghostOpacitySamples.push({ ms: totalMs, value: 0 });
       return {
         top: poster.mastheadTop + index * poster.sliceHeight,
         textTop: -index * poster.sliceHeight,
@@ -705,12 +785,17 @@ export function EloLadderView({
           { ms: Math.min(totalMs, start + 100), value: 1 },
           { ms: totalMs, value: 1 },
         ]),
-        translateX: interpolateSamples(clock, totalMs, [
-          { ms: 0, value: fromX },
-          { ms: Math.min(totalMs, start), value: fromX },
-          ...easeOutSamples(start, 300, fromX, 0),
-          { ms: totalMs, value: 0 },
-        ]),
+        translateX: interpolateSamples(clock, totalMs, translateSamples),
+        ghostOpacity: interpolateSamples(clock, totalMs, ghostOpacitySamples),
+        ghostTranslateX: interpolateSamples(
+          clock,
+          totalMs,
+          translateSamples.map((sample) => ({
+            ms: sample.ms,
+            value: sample.value + ghostLagX,
+          })),
+        ),
+        showGhost: posterGhostsActive && !posterSliceGhostsDone[index],
       };
     });
 
@@ -772,6 +857,30 @@ export function EloLadderView({
                 overflow: 'hidden',
               }}
             >
+              {slice.showGhost ? (
+                <Animated.View
+                  pointerEvents="none"
+                  style={{
+                    position: 'absolute',
+                    left: 0,
+                    top: slice.textTop,
+                    width: W,
+                    alignItems: 'center',
+                    opacity: slice.ghostOpacity,
+                    transform: [{ translateX: slice.ghostTranslateX }],
+                  }}
+                >
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.7}
+                    maxFontSizeMultiplier={1.05}
+                    style={mastheadStyle}
+                  >
+                    Lenda
+                  </Text>
+                </Animated.View>
+              ) : null}
               <Animated.View
                 style={{
                   position: 'absolute',
@@ -829,7 +938,31 @@ export function EloLadderView({
             </Animated.View>
           </View>
 
-          {/* Emblema carimbado. */}
+          {/* Emblema carimbado: 2 ghosts de impacto atrás do carimbo. */}
+          {posterGhostsActive && !posterStampGhostsDone
+            ? [1.48, 1.38].map((ghostScale, ghostIndex) => (
+                <Animated.View
+                  key={`stamp-ghost-${ghostIndex}`}
+                  pointerEvents="none"
+                  style={{
+                    position: 'absolute',
+                    left: (W - poster.emblemSize) / 2,
+                    top: poster.emblemTop,
+                    width: poster.emblemSize,
+                    height: poster.emblemSize,
+                    opacity: stampGhostOpacities[ghostIndex === 0 ? 1 : 0],
+                    transform: [{ scale: ghostScale }],
+                  }}
+                >
+                  <Image
+                    source={ELO_ART.lenda}
+                    style={{ width: poster.emblemSize, height: poster.emblemSize }}
+                    resizeMode="contain"
+                    accessibilityIgnoresInvertColors
+                  />
+                </Animated.View>
+              ))
+            : null}
           <Animated.View
             style={{
               position: 'absolute',

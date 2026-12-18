@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   AccessibilityInfo,
   Animated,
@@ -9,7 +9,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import Svg, { Polygon, Rect } from 'react-native-svg';
+import Svg, { Defs, LinearGradient, Polygon, Rect, Stop } from 'react-native-svg';
 
 import {
   CEREMONY_BREATH_MS,
@@ -20,14 +20,57 @@ import {
   CEREMONY_REDUCED_HOLD_MS,
   CEREMONY_TOUCH_GUARD_MS,
   CEREMONY_TOUCH_MS,
+  OP_COUNT_START_MS,
+  OP_FADE_MS,
+  OP_GHOST_LAGS,
+  OP_GHOST_LAGS_NORMAL,
+  OP_GHOST_OPACITY,
+  OP_HIGHLIGHT_MS,
+  OP_HIGHLIGHT_START_MS,
+  OP_LINE_MS,
+  OP_LINE_START_MS,
+  OP_MOMENTUM_MS,
+  OP_POP_END_MS,
+  OP_SETTLE_MS,
+  OP_STRIKE_END_MS,
+  OP_STRIKE_PEAK_MS,
+  OP_STRIKE_START_MS,
+  OP_WEDGE_MS,
+  OP_WEDGE_START_MS,
+  OP_WORD_MS,
+  OP_WORD_START_MS,
+  POSITION_ANT_MS,
+  POSITION_BOUNCE1_MS,
+  POSITION_BOUNCE2_MS,
+  POSITION_CRUISE_MS,
+  POSITION_DECEL_MS,
+  POSITION_GHOST_LAGS,
+  POSITION_GHOST_LAGS_NORMAL,
+  POSITION_GHOST_OPACITY,
+  POSITION_HITSTOP_MS,
+  POSITION_LAUNCH_MS,
+  POSITION_OVERSHOOT,
+  POSITION_OVERSHOOT_COMPACT,
+  POSITION_ROLL_END_MS,
   POST_MATCH_FINAL_HOLD_MS,
   POST_MATCH_OP_MS,
   POST_MATCH_PLACEMENT_MS,
   POST_MATCH_POSITION_MS,
+  SUMMARY_ENTER_MS,
+  SUMMARY_LINE_MS,
+  SUMMARY_LINE_START_MS,
+  SUMMARY_PULSE_DOWN_MS,
+  SUMMARY_PULSE_START_MS,
+  SUMMARY_PULSE_UP_MS,
+  SUMMARY_ROW_MS,
+  SUMMARY_ROW_STAGGER_MS,
+  SUMMARY_ROW_START_MS,
   ceremonyBlockUsesKickerLine,
   ceremonyNextBlockTarget,
   eloDirectionWord,
+  opCounterOvershoot,
   opDirectionWord,
+  positionOdometerCells,
   type CeremonyPlan,
   type EloBlock,
   type OpBlock,
@@ -122,6 +165,66 @@ function easeOutInterp(
     ),
     extrapolate: 'clamp',
   });
+}
+
+type AnimSample = { ms: number; value: number };
+
+function interpSamples(
+  progress: Animated.Value,
+  moveMs: number,
+  samples: readonly AnimSample[],
+): Animated.AnimatedInterpolation<number> {
+  const sorted = [...samples].sort((a, b) => a.ms - b.ms);
+  const inputRange: number[] = [];
+  const outputRange: number[] = [];
+  for (const sample of sorted) {
+    const ratio = at(sample.ms, moveMs);
+    if (inputRange.length > 0 && ratio <= inputRange[inputRange.length - 1]) {
+      outputRange[outputRange.length - 1] = sample.value;
+      continue;
+    }
+    inputRange.push(ratio);
+    outputRange.push(sample.value);
+  }
+  if (inputRange.length === 0) {
+    inputRange.push(0, 1);
+    outputRange.push(0, 0);
+  } else if (inputRange.length === 1) {
+    if (inputRange[0] === 0) {
+      inputRange.push(1);
+      outputRange.push(outputRange[0]);
+    } else {
+      inputRange.unshift(0);
+      outputRange.unshift(outputRange[0]);
+    }
+  }
+  return progress.interpolate({ inputRange, outputRange, extrapolate: 'clamp' });
+}
+
+function outCubicFraction(
+  fraction: number,
+  durationMs: number,
+  from: number,
+  to: number,
+): AnimSample[] {
+  return OUT_CUBIC_FRACTIONS.map((fractionValue, index) => ({
+    ms: fraction + durationMs * fractionValue,
+    value: from + (to - from) * OUT_CUBIC_VALUES[index],
+  }));
+}
+
+function smoothFraction(
+  startMs: number,
+  durationMs: number,
+  from: number,
+  to: number,
+): AnimSample[] {
+  const fractions = [0, 0.25, 0.5, 0.75, 1];
+  const values = [0, 0.15625, 0.5, 0.84375, 1];
+  return fractions.map((fraction, index) => ({
+    ms: startMs + durationMs * fraction,
+    value: from + (to - from) * values[index],
+  }));
 }
 
 /**
@@ -246,6 +349,8 @@ function OpBlockView({
   const { height, width } = useWindowDimensions();
   const compact = height < 700;
   const { progress, countActive } = useBlockClock({ run, fast, moveMs, onMoveDone });
+  const [ghostsOn, setGhostsOn] = useState(false);
+  const [ghostsDone, setGhostsDone] = useState(false);
   const wedgeWidth = compact ? 28 : 32;
   const wedgeHeight = compact ? 32 : 36;
   const gap = compact ? 12 : 14;
@@ -255,23 +360,83 @@ function OpBlockView({
   const word = opDirectionWord(direction);
   const positive = direction === 'up';
   const neutral = direction === 'stay';
-  const contentOpacity = easeOutInterp(progress, moveMs, 0, 360, 0, 1);
-  const contentScale = easeOutInterp(progress, moveMs, 0, 360, 1.12, 1);
+  const momentumTarget = opCounterOvershoot(block.delta, block.to);
+  const hasMomentum = momentumTarget != null;
+  const contentOpacity = easeOutInterp(progress, moveMs, 0, OP_FADE_MS, 0, 1);
+  const deltaScale = interpSamples(progress, moveMs, [
+    ...outCubicFraction(0, 280, 1.14, 0.985),
+    ...smoothFraction(280, OP_POP_END_MS - 280, 0.985, 1),
+    { ms: OP_POP_END_MS, value: 1 },
+    { ms: OP_STRIKE_START_MS, value: 1 },
+    { ms: OP_STRIKE_START_MS + OP_STRIKE_PEAK_MS, value: 1.05 },
+    { ms: OP_STRIKE_START_MS + OP_STRIKE_END_MS, value: 1 },
+    { ms: moveMs, value: 1 },
+  ]);
   const wedgeOpacity = progress.interpolate({
-    inputRange: [0, at(380, moveMs), at(470, moveMs), 1],
+    inputRange: [0, at(OP_WEDGE_START_MS, moveMs), at(470, moveMs), 1],
     outputRange: [0, 0, 1, 1],
     extrapolate: 'clamp',
   });
-  const wedgeTranslateX = neutral ? 0 : easeOutInterp(progress, moveMs, 380, 220, -64, 0);
-  const wedgeBarScaleX = neutral ? easeOutInterp(progress, moveMs, 380, 220, 0, 1) : 1;
-  const deltaScale = progress.interpolate({
-    inputRange: [at(0, moveMs), at(600, moveMs), at(690, moveMs), at(780, moveMs), 1],
-    outputRange: [1, 1, 1.045, 1, 1],
+  const wedgeTranslateX = neutral
+    ? 0
+    : easeOutInterp(progress, moveMs, OP_WEDGE_START_MS, OP_WEDGE_MS, -64, 0);
+  const wedgeBarScaleX = neutral
+    ? easeOutInterp(progress, moveMs, OP_WEDGE_START_MS, OP_WEDGE_MS, 0, 1)
+    : 1;
+  const ghostLags = compact ? OP_GHOST_LAGS : OP_GHOST_LAGS_NORMAL;
+  const showGhosts = run && !fast && !neutral && ghostsOn && !ghostsDone;
+  useEffect(() => {
+    if (!run || fast || neutral) {
+      return;
+    }
+    const startTimer = setTimeout(() => setGhostsOn(true), OP_WEDGE_START_MS);
+    const endTimer = setTimeout(() => setGhostsDone(true), OP_WEDGE_START_MS + OP_WEDGE_MS);
+    return () => {
+      clearTimeout(startTimer);
+      clearTimeout(endTimer);
+    };
+  }, [fast, neutral, run]);
+  const wedgeBlurAt = (ms: number) => {
+    const u = at(Math.max(0, Math.min(OP_WEDGE_MS, ms - OP_WEDGE_START_MS)), OP_WEDGE_MS);
+    const speed = u <= 0 || u >= 1 ? 0 : Math.pow(1 - u, 2);
+    const blur = Math.max(0, Math.min(1, (speed - 0.15) / 0.4));
+    const fadeIn = Math.max(0, Math.min(1, (ms - OP_WEDGE_START_MS) / 90));
+    return blur * fadeIn;
+  };
+  const ghostTimes = [0, 380, 390, 400, 420, 440, 460, 480, 500, 510, 520, 600];
+  const ghostOpacities = OP_GHOST_OPACITY.map((baseOpacity) =>
+    interpSamples(
+      progress,
+      moveMs,
+      ghostTimes.map((ms) => ({ ms, value: baseOpacity * wedgeBlurAt(ms) })),
+    ),
+  );
+  const ghostTranslateX = ghostLags.map((lag) =>
+    easeOutInterp(progress, moveMs, OP_WEDGE_START_MS, OP_WEDGE_MS, -64 - lag, -lag),
+  );
+  const linePulseScale = hasMomentum
+    ? 1
+    : interpSamples(progress, moveMs, [
+        { ms: 0, value: 1 },
+        { ms: OP_COUNT_START_MS + OP_MOMENTUM_MS, value: 1 },
+        { ms: OP_COUNT_START_MS + OP_MOMENTUM_MS + 70, value: 1.03 },
+        { ms: OP_COUNT_START_MS + OP_MOMENTUM_MS + OP_SETTLE_MS, value: 1 },
+        { ms: moveMs, value: 1 },
+      ]);
+  const wordOpacity = easeOutInterp(progress, moveMs, OP_WORD_START_MS, OP_WORD_MS, 0, 1);
+  const wordTranslateX = easeOutInterp(progress, moveMs, OP_WORD_START_MS, OP_WORD_MS, -10, 0);
+  const lineScaleX = easeOutInterp(progress, moveMs, OP_LINE_START_MS, OP_LINE_MS, 0, 1);
+  const lineHighlight = progress.interpolate({
+    inputRange: [
+      0,
+      at(OP_HIGHLIGHT_START_MS, moveMs),
+      at(OP_HIGHLIGHT_START_MS + 60, moveMs),
+      at(OP_HIGHLIGHT_START_MS + OP_HIGHLIGHT_MS, moveMs),
+      1,
+    ],
+    outputRange: [1, 1, 1.6, 1, 1],
     extrapolate: 'clamp',
   });
-  const wordOpacity = easeOutInterp(progress, moveMs, 660, 240, 0, 1);
-  const wordTranslateX = easeOutInterp(progress, moveMs, 660, 240, -10, 0);
-  const lineScaleX = easeOutInterp(progress, moveMs, 660, 240, 0, 1);
   const lineColor = positive ? CEREMONY_RED_STRONG : CEREMONY_MUTED;
   const opLineStyle = {
     fontSize: compact ? 17 : 19,
@@ -292,7 +457,6 @@ function OpBlockView({
           alignItems: 'center',
           justifyContent: 'center',
           opacity: contentOpacity,
-          transform: [{ scale: contentScale }],
         }}
       >
         <View style={{ alignItems: 'center', width: '100%' }}>
@@ -306,37 +470,75 @@ function OpBlockView({
               gap,
             }}
           >
-            <Animated.View
+            <View
               style={{
                 width: wedgeWidth,
                 height: wedgeHeight,
                 alignItems: 'center',
                 justifyContent: 'center',
-                opacity: wedgeOpacity,
-                transform: [{ translateX: wedgeTranslateX }],
+                position: 'relative',
               }}
             >
-              {neutral ? (
-                <Animated.View
-                  style={{
-                    transformOrigin: 'left center',
-                    transform: [{ scaleX: wedgeBarScaleX }],
-                  }}
-                >
+              {showGhosts
+                ? ghostLags.map((_lag, layerIndex) => (
+                    <Animated.View
+                      key={`op-wedge-ghost-${layerIndex}`}
+                      pointerEvents="none"
+                      style={{
+                        position: 'absolute',
+                        left: 0,
+                        top: 0,
+                        width: wedgeWidth,
+                        height: wedgeHeight,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        opacity: ghostOpacities[layerIndex],
+                        transform: [{ translateX: ghostTranslateX[layerIndex] }],
+                      }}
+                    >
+                      <DirectionWedge
+                        direction={direction}
+                        slotWidth={wedgeWidth}
+                        slotHeight={wedgeHeight}
+                      />
+                    </Animated.View>
+                  ))
+                : null}
+              <Animated.View
+                style={{
+                  position: 'absolute',
+                  left: 0,
+                  top: 0,
+                  width: wedgeWidth,
+                  height: wedgeHeight,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  opacity: wedgeOpacity,
+                  transform: [{ translateX: wedgeTranslateX }],
+                }}
+              >
+                {neutral ? (
+                  <Animated.View
+                    style={{
+                      transformOrigin: 'left center',
+                      transform: [{ scaleX: wedgeBarScaleX }],
+                    }}
+                  >
+                    <DirectionWedge
+                      direction={direction}
+                      slotWidth={wedgeWidth}
+                      slotHeight={wedgeHeight}
+                    />
+                  </Animated.View>
+                ) : (
                   <DirectionWedge
                     direction={direction}
                     slotWidth={wedgeWidth}
                     slotHeight={wedgeHeight}
                   />
-                </Animated.View>
-              ) : (
-                <DirectionWedge
-                  direction={direction}
-                  slotWidth={wedgeWidth}
-                  slotHeight={wedgeHeight}
-                />
-              )}
-            </Animated.View>
+                )}
+              </Animated.View>
+            </View>
             <Animated.View
               style={{
                 maxWidth: deltaMaxWidth,
@@ -365,13 +567,14 @@ function OpBlockView({
               </Text>
             </Animated.View>
           </View>
-          <View
+          <Animated.View
             style={{
               marginTop: compact ? 16 : 18,
               height: compact ? 24 : 26,
               flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'center',
+              transform: [{ scale: linePulseScale }],
             }}
           >
             <Text maxFontSizeMultiplier={1.15} numberOfLines={1} style={opLineStyle}>
@@ -381,13 +584,15 @@ function OpBlockView({
               from={block.from}
               to={block.to}
               active={countActive}
-              durationMs={700}
-              delayMs={360}
+              durationMs={OP_MOMENTUM_MS}
+              delayMs={OP_COUNT_START_MS}
+              midTo={momentumTarget}
+              settleMs={hasMomentum ? OP_SETTLE_MS : 0}
               easingFn={ceremonyMotion.count}
               maxFontSizeMultiplier={1.15}
               style={opLineStyle}
             />
-          </View>
+          </Animated.View>
           <Animated.View
             style={{
               marginTop: compact ? 10 : 12,
@@ -407,7 +612,7 @@ function OpBlockView({
                   height: 2,
                   backgroundColor: lineColor,
                   transformOrigin: 'left center',
-                  transform: [{ scaleX: lineScaleX }],
+                  transform: [{ scaleX: lineScaleX }, { scaleY: lineHighlight }],
                 }}
               />
             ) : null}
@@ -558,6 +763,7 @@ function PositionBlockView({
   run,
   fast,
   kickerLine,
+  settled,
   onMoveDone,
 }: {
   block: PositionBlock;
@@ -565,81 +771,292 @@ function PositionBlockView({
   run: boolean;
   fast: boolean;
   kickerLine: Animated.Value;
+  settled: boolean;
   onMoveDone: () => void;
 }) {
   const { height, width } = useWindowDimensions();
   const compact = height < 700;
   const { progress } = useBlockClock({ run, fast, moveMs, onMoveDone });
-  const oldOpacity = progress.interpolate({
-    inputRange: [0, at(60, moveMs), at(420, moveMs), at(560, moveMs)],
-    outputRange: [0.2, 1, 1, 0],
-    extrapolate: 'clamp',
-  });
-  const oldX = progress.interpolate({
-    inputRange: [at(420, moveMs), at(560, moveMs)],
-    outputRange: [0, -36],
-    extrapolate: 'clamp',
-  });
-  const slashScale = progress.interpolate({
-    inputRange: [at(100, moveMs), at(460, moveMs)],
-    outputRange: [0, 1],
-    extrapolate: 'clamp',
-  });
-  const slashOpacity = progress.interpolate({
-    inputRange: [0, at(60, moveMs), at(460, moveMs), at(560, moveMs)],
-    outputRange: [0, 1, 1, 0],
-    extrapolate: 'clamp',
-  });
-  const newOpacity = progress.interpolate({
-    inputRange: [0, at(420, moveMs), at(800, moveMs)],
-    outputRange: [0, 0, 1],
-    extrapolate: 'clamp',
-  });
-  const newX = progress.interpolate({
-    inputRange: [at(420, moveMs), at(1150, moveMs)],
-    outputRange: [56, 0],
-    extrapolate: 'clamp',
-  });
-  const newScale = progress.interpolate({
-    inputRange: [at(420, moveMs), at(1150, moveMs)],
-    outputRange: [0.9, 1],
-    extrapolate: 'clamp',
-  });
-  const statusOpacity = progress.interpolate({
-    inputRange: [at(1150, moveMs), at(1390, moveMs)],
-    outputRange: [0, 1],
-    extrapolate: 'clamp',
-  });
-  const statusY = progress.interpolate({
-    inputRange: [at(1150, moveMs), at(1390, moveMs)],
-    outputRange: [8, 0],
-    extrapolate: 'clamp',
-  });
-  const statusLine = progress.interpolate({
-    inputRange: [at(1200, moveMs), at(1390, moveMs)],
-    outputRange: [0, 1],
-    extrapolate: 'clamp',
-  });
-  const positive = block.direction === 'up' || block.direction === 'entered';
+  const maskId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const [ghostsOn, setGhostsOn] = useState(false);
+  const [ghostsDone, setGhostsDone] = useState(false);
+  const direction = block.direction;
+  const isLeft = direction === 'left';
+  const positive = direction === 'up' || direction === 'entered';
+  const isDown = direction === 'down';
   const statusLabel =
-    block.direction === 'entered'
+    direction === 'entered'
       ? 'ENTROU NO RANKING'
-      : block.direction === 'left'
+      : direction === 'left'
         ? 'SEM POSIÇÃO NO RANKING'
-        : block.direction === 'up'
+        : direction === 'up'
           ? 'SUBIU'
           : 'DESCEU';
-  const numberStyle = (size: number, color: string) => [
+  const cells = positionOdometerCells(block.from, block.to, direction);
+  const viewportHeight = compact ? 124 : 140;
+  const overshoot = compact ? POSITION_OVERSHOOT_COMPACT : POSITION_OVERSHOOT;
+  const antDip = compact ? 10 : 12;
+  const lags = compact ? POSITION_GHOST_LAGS : POSITION_GHOST_LAGS_NORMAL;
+  const targetDistance = Math.max(0, (cells.length - 1) * viewportHeight);
+  const finalCell = cells.length > 0 ? cells[cells.length - 1] : null;
+
+  useEffect(() => {
+    if (!run || fast || settled || isLeft || cells.length <= 1) {
+      return;
+    }
+    const startTimer = setTimeout(() => setGhostsOn(true), 150);
+    const endTimer = setTimeout(() => setGhostsDone(true), 620);
+    return () => {
+      clearTimeout(startTimer);
+      clearTimeout(endTimer);
+    };
+  }, [cells.length, fast, isLeft, run, settled]);
+  const showGhosts =
+    run && !fast && !settled && !isLeft && cells.length > 1 && ghostsOn && !ghostsDone;
+
+  const numberFontSize = compact ? 112 : 128;
+  const numberLineHeight = compact ? 106 : 120;
+  const numberStyle = (color: string) => [
     ceremonyDisplay,
     {
-      fontSize: size,
-      lineHeight: size * 0.94,
+      fontSize: numberFontSize,
+      lineHeight: numberLineHeight,
       letterSpacing: -1.6,
       color,
       fontVariant: ['tabular-nums' as const],
       textAlign: 'center' as const,
     },
   ];
+
+  // ---- odômetro (subiu/desceu/entrou) ----
+  const O = overshoot;
+  const L = POSITION_LAUNCH_MS;
+  const C = POSITION_CRUISE_MS;
+  const D = POSITION_DECEL_MS;
+  const launchStart = POSITION_ANT_MS;
+  const cruiseStart = launchStart + L;
+  const decelStart = cruiseStart + C;
+  const decelEnd = POSITION_ROLL_END_MS;
+  const hitStopEnd = decelEnd + POSITION_HITSTOP_MS;
+  const bounce1End = hitStopEnd + POSITION_BOUNCE1_MS;
+  const bounce2End = bounce1End + POSITION_BOUNCE2_MS;
+  const vmax = L / 2 + C + D / 4 > 0 ? (targetDistance + O + antDip) / (L / 2 + C + D / 4) : 0;
+  const odoSamples: AnimSample[] = [];
+  const pushOdo = (ms: number, value: number) => {
+    odoSamples.push({
+      ms: Math.max(0, Math.round(ms)),
+      value: Object.is(value, -0) ? 0 : value,
+    });
+  };
+  for (const fraction of [0, 0.25, 0.5, 0.75, 1]) {
+    const eased = 1 - Math.pow(1 - fraction, 3);
+    pushOdo(POSITION_ANT_MS * fraction, -antDip * eased);
+  }
+  const launchDistance = (vmax * L) / 2;
+  for (const fraction of [0, 0.2, 0.4, 0.6, 0.8, 1]) {
+    pushOdo(launchStart + L * fraction, -antDip + launchDistance * fraction * fraction);
+  }
+  const cruiseStartValue = -antDip + launchDistance;
+  const cruiseEndValue = cruiseStartValue + vmax * C;
+  pushOdo(cruiseStart, cruiseStartValue);
+  pushOdo(decelStart, cruiseEndValue);
+  const decelDistance = (vmax * D) / 4;
+  for (let step = 0; step <= 10; step += 1) {
+    const u = step / 10;
+    const fraction = 1 - Math.pow(1 - u, 4);
+    pushOdo(decelStart + D * u, cruiseEndValue + decelDistance * fraction);
+  }
+  const targetWithOvershoot = targetDistance + O;
+  pushOdo(decelEnd, targetWithOvershoot);
+  pushOdo(hitStopEnd, targetWithOvershoot);
+  const bounce1From = O;
+  const bounce1To = -3;
+  OUT_CUBIC_FRACTIONS.forEach((fraction, index) => {
+    pushOdo(
+      hitStopEnd + POSITION_BOUNCE1_MS * fraction,
+      targetDistance + bounce1From + (bounce1To - bounce1From) * OUT_CUBIC_VALUES[index],
+    );
+  });
+  const smoothValues = [0, 0.15625, 0.5, 0.84375, 1];
+  const smoothFractions = [0, 0.25, 0.5, 0.75, 1];
+  smoothFractions.forEach((fraction, index) => {
+    pushOdo(
+      bounce1End + POSITION_BOUNCE2_MS * fraction,
+      targetDistance + bounce1To * (1 - smoothValues[index]),
+    );
+  });
+  pushOdo(bounce2End, targetDistance);
+  pushOdo(moveMs, targetDistance);
+  const stripTranslateY = interpSamples(progress, moveMs, odoSamples);
+
+  const positionBlurAt = (ms: number) => {
+    let ratio = 0;
+    if (ms > launchStart && ms < launchStart + L) {
+      ratio = (ms - launchStart) / L;
+    } else if (ms >= launchStart + L && ms < decelStart) {
+      ratio = 1;
+    } else if (ms >= decelStart && ms < decelEnd) {
+      const u = (ms - decelStart) / D;
+      ratio = Math.pow(1 - u, 3);
+    }
+    return Math.max(0, Math.min(1, (ratio - 0.18) / 0.42));
+  };
+  const blurTimes = [
+    0,
+    140,
+    160,
+    180,
+    200,
+    220,
+    240,
+    260,
+    300,
+    400,
+    420,
+    440,
+    460,
+    480,
+    500,
+    520,
+    540,
+    560,
+    580,
+    600,
+    620,
+    760,
+    moveMs,
+  ];
+  const ghostOpacities = POSITION_GHOST_OPACITY.map((baseOpacity) =>
+    interpSamples(
+      progress,
+      moveMs,
+      blurTimes.map((ms) => ({ ms, value: baseOpacity * positionBlurAt(ms) })),
+    ),
+  );
+
+  const tagOpacity = easeOutInterp(progress, moveMs, 0, 120, 0, 1);
+  const oldSlashScale = easeOutInterp(progress, moveMs, 140, 300, 0, 1);
+  const pulsePeak = isDown ? 1.03 : 1.05;
+  const pulseScale = interpSamples(progress, moveMs, [
+    { ms: 0, value: 1 },
+    { ms: 900, value: 1 },
+    { ms: 970, value: pulsePeak },
+    { ms: 1040, value: 1 },
+    { ms: moveMs, value: 1 },
+  ]);
+  // Tranco da coluna do odômetro: 3/4 dp em 60 ms e volta em 90 ms (840–990).
+  const trancoAmp = compact ? 3 : 4;
+  const trancoY = interpSamples(progress, moveMs, [
+    { ms: 0, value: 0 },
+    { ms: hitStopEnd, value: 0 },
+    ...outCubicFraction(hitStopEnd, 60, 0, trancoAmp),
+    ...smoothFraction(hitStopEnd + 60, 90, trancoAmp, 0),
+    { ms: moveMs, value: 0 },
+  ]);
+  const numberLineScale = easeOutInterp(progress, moveMs, 900, 180, 0, 1);
+  const labelOpacity = easeOutInterp(progress, moveMs, 860, 240, 0, 1);
+  const labelY = easeOutInterp(progress, moveMs, 860, 240, 8, 0);
+  const labelLineScale = easeOutInterp(progress, moveMs, 880, 200, 0, 1);
+
+  // ---- saiu (to = null): fluxo próprio, sem odômetro/ghosts ----
+  const leftOldOpacity = interpSamples(progress, moveMs, [
+    { ms: 0, value: 0 },
+    { ms: 200, value: 1 },
+    { ms: 420, value: 1 },
+    { ms: 700, value: 0 },
+    { ms: moveMs, value: 0 },
+  ]);
+  const leftOldScale = interpSamples(progress, moveMs, [
+    { ms: 0, value: 0.94 },
+    { ms: 200, value: 1 },
+    { ms: moveMs, value: 1 },
+  ]);
+  const leftOldX = interpSamples(progress, moveMs, [
+    { ms: 0, value: 0 },
+    { ms: 420, value: 0 },
+    { ms: 700, value: -36 },
+    { ms: moveMs, value: -36 },
+  ]);
+  const leftSlashScale = easeOutInterp(progress, moveMs, 180, 260, 0, 1);
+  const leftSlashOpacity = interpSamples(progress, moveMs, [
+    { ms: 0, value: 0 },
+    { ms: 180, value: 1 },
+    { ms: 420, value: 1 },
+    { ms: 700, value: 0 },
+    { ms: moveMs, value: 0 },
+  ]);
+  const dashOpacity = interpSamples(progress, moveMs, [
+    { ms: 0, value: 0 },
+    { ms: 480, value: 0 },
+    { ms: 560, value: 1 },
+    { ms: moveMs, value: 1 },
+  ]);
+  const dashY = interpSamples(progress, moveMs, [
+    { ms: 0, value: 14 },
+    { ms: 480, value: 14 },
+    ...outCubicFraction(480, 180, 14, -3),
+    ...smoothFraction(660, 80, -3, 0),
+    { ms: moveMs, value: 0 },
+  ]);
+  const dashPulseScale = interpSamples(progress, moveMs, [
+    { ms: 0, value: 1 },
+    { ms: 760, value: 1 },
+    { ms: 830, value: 1.03 },
+    { ms: 900, value: 1 },
+    { ms: moveMs, value: 1 },
+  ]);
+  const leftLabelOpacity = easeOutInterp(progress, moveMs, 760, 240, 0, 1);
+  const leftLabelY = easeOutInterp(progress, moveMs, 760, 240, 8, 0);
+
+  const renderStrip = (ghost: boolean): ReactNode =>
+    cells.map((value, index) => (
+      <View
+        key={`${ghost ? 'g' : 'b'}-${value}-${index}`}
+        style={{
+          position: 'absolute',
+          left: 0,
+          right: 0,
+          top: -index * viewportHeight,
+          height: viewportHeight,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        {(() => {
+          const text = (
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              maxFontSizeMultiplier={1.05}
+              style={[numberStyle(CEREMONY_PAPER), { opacity: isDown ? 0.85 : 1 }]}
+            >
+              {`#${value}`}
+            </Text>
+          );
+          if (!ghost && index === cells.length - 1) {
+            return (
+              <Animated.View style={{ transform: [{ scale: pulseScale }] }}>{text}</Animated.View>
+            );
+          }
+          return text;
+        })()}
+      </View>
+    ));
+
+  const staticFinalNumber =
+    finalCell != null ? (
+      <Animated.View style={{ transform: [{ scale: 1 }] }}>
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          maxFontSizeMultiplier={1.05}
+          style={[numberStyle(CEREMONY_PAPER), { opacity: isDown ? 0.85 : 1 }]}
+        >
+          {`#${finalCell}`}
+        </Text>
+      </Animated.View>
+    ) : null;
+
   return (
     <View
       accessible
@@ -650,97 +1067,279 @@ function PositionBlockView({
         <CeremonyKicker lineProgress={kickerLine}>Ranking global</CeremonyKicker>
       </View>
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-        <View
-          style={{
-            width: width - 40,
-            height: compact ? 128 : 140,
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <Animated.View
+        <View style={{ width: width - 40, alignItems: 'center' }}>
+          <View
             style={{
-              position: 'absolute',
-              opacity: oldOpacity,
-              transform: [{ translateX: oldX }],
+              width: width - 40,
+              height: isLeft ? viewportHeight : viewportHeight,
+              alignItems: 'center',
+              justifyContent: 'center',
+              position: 'relative',
             }}
           >
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              maxFontSizeMultiplier={1.05}
-              style={numberStyle(compact ? 64 : 76, CEREMONY_MUTED)}
-            >
-              {block.fromLabel}
-            </Text>
-          </Animated.View>
-          {block.fromLabel !== '—' ? (
-            <Animated.View
-              pointerEvents="none"
-              style={{
-                position: 'absolute',
-                width: Math.max(120, (width - 40) * 0.62),
-                height: 3,
-                backgroundColor: CEREMONY_RED_STRONG,
-                transformOrigin: 'left center',
-                opacity: slashOpacity,
-                transform: [{ scaleX: slashScale }],
-              }}
-            />
-          ) : null}
+            {/* Tag do antigo (#from riscado) acima do odômetro (subiu/desceu). */}
+            {(direction === 'up' || direction === 'down') && (
+              <Animated.View
+                pointerEvents="none"
+                style={{
+                  position: 'absolute',
+                  left: 0,
+                  right: 0,
+                  top: -((compact ? 48 : 56) + (compact ? 10 : 12)),
+                  alignItems: 'center',
+                  opacity: tagOpacity,
+                  zIndex: 4,
+                }}
+              >
+                <View
+                  style={{ alignItems: 'center', justifyContent: 'center', position: 'relative' }}
+                >
+                  <Text
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={1.05}
+                    style={[
+                      ceremonyDisplay,
+                      {
+                        fontSize: compact ? 56 : 64,
+                        lineHeight: compact ? 48 : 56,
+                        letterSpacing: -1,
+                        color: CEREMONY_MUTED,
+                        fontVariant: ['tabular-nums'],
+                        includeFontPadding: false,
+                      },
+                    ]}
+                  >
+                    {block.fromLabel}
+                  </Text>
+                  <Animated.View
+                    pointerEvents="none"
+                    style={{
+                      position: 'absolute',
+                      left: 0,
+                      right: 0,
+                      top: (compact ? 48 : 56) / 2 - 1.5,
+                      height: 3,
+                      backgroundColor: CEREMONY_RED_STRONG,
+                      transformOrigin: 'left center',
+                      transform: [{ scaleX: oldSlashScale }],
+                    }}
+                  />
+                </View>
+              </Animated.View>
+            )}
+
+            {isLeft ? (
+              <>
+                <Animated.View
+                  style={{
+                    position: 'absolute',
+                    opacity: leftOldOpacity,
+                    transform: [{ translateX: leftOldX }, { scale: leftOldScale }],
+                  }}
+                >
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    maxFontSizeMultiplier={1.05}
+                    style={numberStyle(CEREMONY_MUTED)}
+                  >
+                    {block.fromLabel}
+                  </Text>
+                </Animated.View>
+                {block.fromLabel !== '—' ? (
+                  <Animated.View
+                    pointerEvents="none"
+                    style={{
+                      position: 'absolute',
+                      width: Math.max(120, (width - 40) * 0.62),
+                      height: 3,
+                      backgroundColor: CEREMONY_RED_STRONG,
+                      transformOrigin: 'left center',
+                      opacity: leftSlashOpacity,
+                      transform: [{ scaleX: leftSlashScale }],
+                    }}
+                  />
+                ) : null}
+                <Animated.View
+                  style={{
+                    opacity: dashOpacity,
+                    transform: [{ translateY: dashY }, { scale: dashPulseScale }],
+                  }}
+                >
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    maxFontSizeMultiplier={1.05}
+                    style={numberStyle(CEREMONY_MUTED)}
+                  >
+                    —
+                  </Text>
+                </Animated.View>
+              </>
+            ) : (
+              <>
+                {settled ? (
+                  <View
+                    style={{
+                      width: width - 40,
+                      height: viewportHeight,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    {staticFinalNumber}
+                  </View>
+                ) : (
+                  <View
+                    style={{
+                      width: width - 40,
+                      height: viewportHeight,
+                      overflow: 'hidden',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Animated.View
+                      style={{
+                        position: 'absolute',
+                        left: 0,
+                        right: 0,
+                        top: 0,
+                        height: viewportHeight,
+                        transform: [{ translateY: trancoY }],
+                      }}
+                    >
+                      <Animated.View
+                        style={{
+                          position: 'absolute',
+                          left: 0,
+                          right: 0,
+                          top: 0,
+                          height: viewportHeight,
+                          transform: [{ translateY: stripTranslateY }],
+                        }}
+                      >
+                        {renderStrip(false)}
+                        {showGhosts
+                          ? lags.map((lag, layerIndex) => (
+                              <Animated.View
+                                key={`pos-ghost-${layerIndex}`}
+                                pointerEvents="none"
+                                style={{
+                                  position: 'absolute',
+                                  left: 0,
+                                  right: 0,
+                                  top: 0,
+                                  height: viewportHeight,
+                                  opacity: ghostOpacities[layerIndex],
+                                  transform: [{ translateY: -lag }],
+                                }}
+                              >
+                                {renderStrip(true)}
+                              </Animated.View>
+                            ))
+                          : null}
+                      </Animated.View>
+                    </Animated.View>
+                    {/* Máscaras pretas de 14 dp (topo/base) do viewport. */}
+                    <View
+                      pointerEvents="none"
+                      style={{
+                        position: 'absolute',
+                        left: 0,
+                        right: 0,
+                        top: 0,
+                        height: 14,
+                      }}
+                    >
+                      <Svg width="100%" height={14} preserveAspectRatio="none">
+                        <Defs>
+                          <LinearGradient id={`${maskId}-top`} x1="0" y1="0" x2="0" y2="1">
+                            <Stop offset="0" stopColor="#0E0E10" stopOpacity="1" />
+                            <Stop offset="1" stopColor="#0E0E10" stopOpacity="0" />
+                          </LinearGradient>
+                        </Defs>
+                        <Rect width="100%" height="100%" fill={`url(#${maskId}-top)`} />
+                      </Svg>
+                    </View>
+                    <View
+                      pointerEvents="none"
+                      style={{
+                        position: 'absolute',
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        height: 14,
+                      }}
+                    >
+                      <Svg width="100%" height={14} preserveAspectRatio="none">
+                        <Defs>
+                          <LinearGradient id={`${maskId}-bottom`} x1="0" y1="0" x2="0" y2="1">
+                            <Stop offset="0" stopColor="#0E0E10" stopOpacity="0" />
+                            <Stop offset="1" stopColor="#0E0E10" stopOpacity="1" />
+                          </LinearGradient>
+                        </Defs>
+                        <Rect width="100%" height="100%" fill={`url(#${maskId}-bottom)`} />
+                      </Svg>
+                    </View>
+                  </View>
+                )}
+                {positive ? (
+                  <Animated.View
+                    pointerEvents="none"
+                    style={{
+                      position: 'absolute',
+                      bottom: 0,
+                      left: (width - 40) / 2 - 42,
+                      width: 84,
+                      height: 3,
+                      backgroundColor: CEREMONY_RED_STRONG,
+                      transformOrigin: 'center center',
+                      transform: [{ scaleX: numberLineScale }],
+                    }}
+                  />
+                ) : null}
+              </>
+            )}
+          </View>
+
           <Animated.View
             style={{
-              opacity: newOpacity,
-              transform: [{ translateX: newX }, { scale: newScale }],
+              marginTop: compact ? 10 : 12,
+              alignItems: 'center',
+              opacity: isLeft ? leftLabelOpacity : labelOpacity,
+              transform: [{ translateY: isLeft ? leftLabelY : labelY }],
             }}
           >
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              maxFontSizeMultiplier={1.05}
-              style={numberStyle(compact ? 112 : 128, CEREMONY_PAPER)}
-            >
-              {block.toLabel}
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              {positive ? (
+                <Animated.View
+                  style={{
+                    width: 18,
+                    height: 2,
+                    backgroundColor: CEREMONY_RED_STRONG,
+                    transformOrigin: 'left center',
+                    transform: [{ scaleX: labelLineScale }],
+                  }}
+                />
+              ) : null}
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.2}
+                style={{
+                  fontSize: compact ? 12 : 13,
+                  lineHeight: 17,
+                  fontWeight: '800',
+                  letterSpacing: 1.3,
+                  textTransform: 'uppercase',
+                  color: positive ? CEREMONY_PAPER : CEREMONY_MUTED,
+                }}
+              >
+                {statusLabel}
+              </Text>
+            </View>
           </Animated.View>
         </View>
-        <Animated.View
-          style={{
-            marginTop: compact ? 8 : 14,
-            alignItems: 'center',
-            gap: 8,
-            opacity: statusOpacity,
-            transform: [{ translateY: statusY }],
-          }}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            {positive ? (
-              <Animated.View
-                style={{
-                  width: 18,
-                  height: 2,
-                  backgroundColor: CEREMONY_RED_STRONG,
-                  transformOrigin: 'left center',
-                  transform: [{ scaleX: statusLine }],
-                }}
-              />
-            ) : null}
-            <Text
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.2}
-              style={{
-                fontSize: compact ? 12 : 13,
-                lineHeight: 17,
-                fontWeight: '800',
-                letterSpacing: 1.3,
-                textTransform: 'uppercase',
-                color: positive ? CEREMONY_PAPER : CEREMONY_MUTED,
-              }}
-            >
-              {statusLabel}
-            </Text>
-          </View>
-        </Animated.View>
       </View>
     </View>
   );
@@ -794,22 +1393,23 @@ function FinalSummary({
 }) {
   const { height } = useWindowDimensions();
   const isCompact = compact || height < 700;
-  const [line] = useState(() => new Animated.Value(staticFinal ? 1 : 0));
+  const [clock] = useState(() => new Animated.Value(staticFinal ? 1 : 0));
   useEffect(() => {
     if (staticFinal) {
-      line.setValue(1);
+      clock.stopAnimation();
+      clock.setValue(1);
       return;
     }
-    line.setValue(0);
-    const run = Animated.timing(line, {
+    clock.setValue(0);
+    const run = Animated.timing(clock, {
       toValue: 1,
-      duration: 240,
-      easing: ceremonyMotion.enter,
+      duration: SUMMARY_ENTER_MS,
+      easing: (value) => value,
       useNativeDriver: true,
     });
     run.start();
     return () => run.stop();
-  }, [line, staticFinal]);
+  }, [clock, staticFinal]);
 
   if (plan.kind === 'elo') {
     const block = plan.blocks[0];
@@ -860,6 +1460,25 @@ function FinalSummary({
     );
   }
 
+  const lineScaleX = easeOutInterp(
+    clock,
+    SUMMARY_ENTER_MS,
+    SUMMARY_LINE_START_MS,
+    SUMMARY_LINE_MS,
+    0,
+    1,
+  );
+  const pulseScale = interpSamples(clock, SUMMARY_ENTER_MS, [
+    { ms: 0, value: 1 },
+    { ms: SUMMARY_PULSE_START_MS, value: 1 },
+    { ms: SUMMARY_PULSE_START_MS + SUMMARY_PULSE_DOWN_MS, value: 1.015 },
+    {
+      ms: SUMMARY_PULSE_START_MS + SUMMARY_PULSE_DOWN_MS + SUMMARY_PULSE_UP_MS,
+      value: 1,
+    },
+    { ms: SUMMARY_ENTER_MS, value: 1 },
+  ]);
+
   return (
     <View
       style={{
@@ -867,178 +1486,211 @@ function FinalSummary({
         alignItems: 'center',
         justifyContent: 'center',
         paddingHorizontal: 6,
-        gap: isCompact ? 14 : 20,
       }}
     >
-      {plan.blocks.map((block, index) => {
-        if (block.kind === 'op') {
-          return (
-            <View key={index} style={{ alignItems: 'center', gap: 2 }}>
-              <View
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 8,
-                }}
-              >
-                <DirectionWedge direction={block.direction} slotWidth={20} slotHeight={24} />
+      <Animated.View
+        style={{
+          width: '100%',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: isCompact ? 14 : 20,
+          transform: [{ scale: pulseScale }],
+        }}
+      >
+        {plan.blocks.map((block, index) => {
+          const rowStart = SUMMARY_ROW_START_MS + index * SUMMARY_ROW_STAGGER_MS;
+          const rowOpacity = easeOutInterp(clock, SUMMARY_ENTER_MS, rowStart, SUMMARY_ROW_MS, 0, 1);
+          const rowY = easeOutInterp(clock, SUMMARY_ENTER_MS, rowStart, SUMMARY_ROW_MS, 10, 0);
+          const rowScale = easeOutInterp(
+            clock,
+            SUMMARY_ENTER_MS,
+            rowStart,
+            SUMMARY_ROW_MS,
+            0.98,
+            1,
+          );
+          let rowBody: ReactNode;
+          if (block.kind === 'op') {
+            rowBody = (
+              <View style={{ alignItems: 'center', gap: 2 }}>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 8,
+                  }}
+                >
+                  <DirectionWedge direction={block.direction} slotWidth={20} slotHeight={24} />
+                  <Text
+                    maxFontSizeMultiplier={1.05}
+                    style={[
+                      ceremonyDisplay,
+                      {
+                        fontSize: isCompact ? 54 : 68,
+                        lineHeight: isCompact ? 60 : 74,
+                        letterSpacing: -1.2,
+                        color: CEREMONY_PAPER,
+                        fontVariant: ['tabular-nums'],
+                      },
+                    ]}
+                  >
+                    {block.deltaLabel}
+                  </Text>
+                </View>
+                <Text
+                  style={{
+                    fontSize: 15,
+                    lineHeight: 20,
+                    fontWeight: '800',
+                    color: CEREMONY_PAPER,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {`OP ${block.from} → ${block.to}`}
+                </Text>
+              </View>
+            );
+          } else if (block.kind === 'placement') {
+            rowBody = (
+              <View style={{ alignItems: 'center', gap: 8 }}>
+                <Text
+                  style={[
+                    ceremonyDisplay,
+                    {
+                      fontSize: isCompact ? 34 : 40,
+                      lineHeight: isCompact ? 32 : 38,
+                      textTransform: 'uppercase',
+                      color: CEREMONY_PAPER,
+                      textAlign: 'center',
+                    },
+                  ]}
+                >
+                  {`EM COLOCAÇÃO ${block.played}/${block.total}`}
+                </Text>
+                <View style={{ flexDirection: 'row', alignSelf: 'stretch', gap: 6 }}>
+                  {Array.from({ length: block.total }, (_, trace) => (
+                    <View
+                      key={trace}
+                      style={{
+                        flex: 1,
+                        height: 4,
+                        backgroundColor: trace < block.played ? CEREMONY_RED_STRONG : CEREMONY_LINE,
+                      }}
+                    />
+                  ))}
+                </View>
+              </View>
+            );
+          } else if (block.kind === 'elo') {
+            rowBody = (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                <Image
+                  source={ELO_ART[block.toKey]}
+                  style={{ width: isCompact ? 76 : 84, height: isCompact ? 76 : 84 }}
+                  resizeMode="contain"
+                  accessibilityIgnoresInvertColors
+                />
+                <View style={{ gap: 1 }}>
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    style={[
+                      ceremonyDisplay,
+                      {
+                        fontSize: isCompact ? 28 : 32,
+                        lineHeight: isCompact ? 28 : 32,
+                        letterSpacing: -0.5,
+                        textTransform: 'uppercase',
+                        color: CEREMONY_PAPER,
+                      },
+                    ]}
+                  >
+                    {block.label}
+                  </Text>
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      lineHeight: 16,
+                      fontWeight: '800',
+                      letterSpacing: 1,
+                      color: CEREMONY_PAPER,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    {`${block.op} OP`}
+                  </Text>
+                </View>
+              </View>
+            );
+          } else {
+            rowBody = (
+              <View style={{ alignItems: 'center', gap: 2 }}>
                 <Text
                   maxFontSizeMultiplier={1.05}
                   style={[
                     ceremonyDisplay,
                     {
-                      fontSize: isCompact ? 54 : 68,
-                      lineHeight: isCompact ? 60 : 74,
-                      letterSpacing: -1.2,
+                      fontSize: isCompact ? 48 : 58,
+                      lineHeight: isCompact ? 46 : 56,
+                      letterSpacing: -1,
                       color: CEREMONY_PAPER,
                       fontVariant: ['tabular-nums'],
                     },
                   ]}
                 >
-                  {block.deltaLabel}
-                </Text>
-              </View>
-              <Text
-                style={{
-                  fontSize: 15,
-                  lineHeight: 20,
-                  fontWeight: '800',
-                  color: CEREMONY_PAPER,
-                  fontVariant: ['tabular-nums'],
-                }}
-              >
-                {`OP ${block.from} → ${block.to}`}
-              </Text>
-            </View>
-          );
-        }
-        if (block.kind === 'placement') {
-          return (
-            <View key={index} style={{ alignItems: 'center', gap: 8 }}>
-              <Text
-                style={[
-                  ceremonyDisplay,
-                  {
-                    fontSize: isCompact ? 34 : 40,
-                    lineHeight: isCompact ? 32 : 38,
-                    textTransform: 'uppercase',
-                    color: CEREMONY_PAPER,
-                    textAlign: 'center',
-                  },
-                ]}
-              >
-                {`EM COLOCAÇÃO ${block.played}/${block.total}`}
-              </Text>
-              <View style={{ flexDirection: 'row', alignSelf: 'stretch', gap: 6 }}>
-                {Array.from({ length: block.total }, (_, trace) => (
-                  <View
-                    key={trace}
-                    style={{
-                      flex: 1,
-                      height: 4,
-                      backgroundColor: trace < block.played ? CEREMONY_RED_STRONG : CEREMONY_LINE,
-                    }}
-                  />
-                ))}
-              </View>
-            </View>
-          );
-        }
-        if (block.kind === 'elo') {
-          return (
-            <View key={index} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <Image
-                source={ELO_ART[block.toKey]}
-                style={{ width: isCompact ? 76 : 84, height: isCompact ? 76 : 84 }}
-                resizeMode="contain"
-                accessibilityIgnoresInvertColors
-              />
-              <View style={{ gap: 1 }}>
-                <Text
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  style={[
-                    ceremonyDisplay,
-                    {
-                      fontSize: isCompact ? 28 : 32,
-                      lineHeight: isCompact ? 28 : 32,
-                      letterSpacing: -0.5,
-                      textTransform: 'uppercase',
-                      color: CEREMONY_PAPER,
-                    },
-                  ]}
-                >
-                  {block.label}
+                  {block.direction === 'entered'
+                    ? block.toLabel
+                    : block.direction === 'left'
+                      ? '—'
+                      : `${block.fromLabel} → ${block.toLabel}`}
                 </Text>
                 <Text
                   style={{
                     fontSize: 12,
                     lineHeight: 16,
                     fontWeight: '800',
-                    letterSpacing: 1,
-                    color: CEREMONY_PAPER,
-                    fontVariant: ['tabular-nums'],
+                    letterSpacing: 1.1,
+                    textTransform: 'uppercase',
+                    color: CEREMONY_MUTED,
                   }}
                 >
-                  {`${block.op} OP`}
+                  {block.direction === 'entered'
+                    ? 'Entrou no ranking'
+                    : block.direction === 'left'
+                      ? 'Sem posição no ranking'
+                      : block.direction === 'up'
+                        ? 'Subiu'
+                        : 'Desceu'}
                 </Text>
               </View>
-            </View>
-          );
-        }
-        return (
-          <View key={index} style={{ alignItems: 'center', gap: 2 }}>
-            <Text
-              maxFontSizeMultiplier={1.05}
-              style={[
-                ceremonyDisplay,
-                {
-                  fontSize: isCompact ? 48 : 58,
-                  lineHeight: isCompact ? 46 : 56,
-                  letterSpacing: -1,
-                  color: CEREMONY_PAPER,
-                  fontVariant: ['tabular-nums'],
-                },
-              ]}
-            >
-              {block.direction === 'entered'
-                ? block.toLabel
-                : block.direction === 'left'
-                  ? '—'
-                  : `${block.fromLabel} → ${block.toLabel}`}
-            </Text>
-            <Text
+            );
+          }
+          return (
+            <Animated.View
+              key={index}
               style={{
-                fontSize: 12,
-                lineHeight: 16,
-                fontWeight: '800',
-                letterSpacing: 1.1,
-                textTransform: 'uppercase',
-                color: CEREMONY_MUTED,
+                width: '100%',
+                alignItems: 'center',
+                opacity: rowOpacity,
+                transform: [{ translateY: rowY }, { scale: rowScale }],
               }}
             >
-              {block.direction === 'entered'
-                ? 'Entrou no ranking'
-                : block.direction === 'left'
-                  ? 'Sem posição no ranking'
-                  : block.direction === 'up'
-                    ? 'Subiu'
-                    : 'Desceu'}
-            </Text>
-          </View>
-        );
-      })}
-      <Animated.View
-        style={{
-          alignSelf: 'stretch',
-          height: 2,
-          marginTop: 4,
-          backgroundColor: CEREMONY_RED_STRONG,
-          transformOrigin: 'center center',
-          transform: [{ scaleX: line }],
-        }}
-      />
+              {rowBody}
+            </Animated.View>
+          );
+        })}
+        <Animated.View
+          style={{
+            alignSelf: 'stretch',
+            height: 2,
+            marginTop: 4,
+            backgroundColor: CEREMONY_RED_STRONG,
+            transformOrigin: 'center center',
+            transform: [{ scaleX: lineScaleX }],
+          }}
+        />
+      </Animated.View>
     </View>
   );
 }
@@ -1232,9 +1884,18 @@ export function RatingCeremonyOverlay({
         useNativeDriver: true,
       });
       enter.start(({ finished }) => {
-        if (finished && phaseRef.current === 'finalEnter') {
-          enterFinalHold();
+        if (!finished || phaseRef.current !== 'finalEnter') {
+          return;
         }
+        // A cascata do resumo dura 900 ms; o hold de 2.600 ms começa aos 900 ms.
+        setTimer(
+          () => {
+            if (phaseRef.current === 'finalEnter') {
+              enterFinalHold();
+            }
+          },
+          Math.max(0, SUMMARY_ENTER_MS - CEREMONY_ENTER_MS),
+        );
       });
       return () => enter.stop();
     }
@@ -1559,6 +2220,7 @@ export function RatingCeremonyOverlay({
           run={run}
           fast={fast}
           kickerLine={kickerLine}
+          settled={phase === 'hold' || phase === 'closing' || phase === 'exit'}
           onMoveDone={enterHold}
         />
       );

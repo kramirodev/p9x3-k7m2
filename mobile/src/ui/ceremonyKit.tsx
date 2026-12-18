@@ -201,9 +201,17 @@ export function easeLinear(value: number): number {
   return value;
 }
 
+/** Ease-in-out suave para o assentamento de contagens com momentum. */
+export function easeInOutSmooth(value: number): number {
+  const v = Math.max(0, Math.min(1, value));
+  return v * v * (3 - 2 * v);
+}
+
 /**
  * Texto numérico isolado (folha): só este nó re-renderiza durante a contagem.
  * O resto do bloco continua em `transform`/`opacity` no driver nativo.
+ * `midTo`/`settleMs` habilitam contagem em duas fases (momentum: `from → midTo`
+ * e depois `midTo → to` em `settleMs`); o número final é sempre `to`.
  */
 export function AnimatedCountText({
   from,
@@ -211,7 +219,10 @@ export function AnimatedCountText({
   active,
   durationMs,
   delayMs = 0,
+  midTo = null,
+  settleMs = 0,
   easingFn = ceremonyMotion.count,
+  settleEasing = easeInOutSmooth,
   style,
   maxFontSizeMultiplier = 1.1,
   numberOfLines = 1,
@@ -224,7 +235,10 @@ export function AnimatedCountText({
   active: boolean;
   durationMs: number;
   delayMs?: number;
+  midTo?: number | null;
+  settleMs?: number;
   easingFn?: (value: number) => number;
+  settleEasing?: (value: number) => number;
   style?: StyleProp<TextStyle>;
   maxFontSizeMultiplier?: number;
   numberOfLines?: number;
@@ -238,7 +252,10 @@ export function AnimatedCountText({
     active,
     durationMs,
     delayMs,
+    midTo,
+    settleMs,
     easingFn,
+    settleEasing,
     onDone,
   });
   return (
@@ -259,7 +276,10 @@ export function useAnimatedCount({
   active,
   durationMs,
   delayMs = 0,
+  midTo = null,
+  settleMs = 0,
   easingFn = easing.enter,
+  settleEasing = easeInOutSmooth,
   onDone,
 }: {
   from: number;
@@ -267,10 +287,13 @@ export function useAnimatedCount({
   active: boolean;
   durationMs: number;
   delayMs?: number;
+  midTo?: number | null;
+  settleMs?: number;
   easingFn?: (value: number) => number;
+  settleEasing?: (value: number) => number;
   onDone?: () => void;
 }): number {
-  const key = `${from}:${to}:${durationMs}:${delayMs}`;
+  const key = `${from}:${to}:${midTo ?? ''}:${settleMs}:${durationMs}:${delayMs}`;
   const [count, setCount] = useState<{ key: string; value: number } | null>(null);
   const onDoneRef = useRef(onDone);
 
@@ -284,39 +307,72 @@ export function useAnimatedCount({
     }
     const driver = new Animated.Value(0);
     let listening = true;
-    const listener = driver.addListener(({ value: progress }) => {
-      if (listening) {
-        setCount({ key, value: countAt(from, to, progress) });
+    let activeAnimation: Animated.CompositeAnimation | null = null;
+    let activeListenerId: string | null = null;
+    const detach = () => {
+      if (activeListenerId != null) {
+        driver.removeListener(activeListenerId);
+        activeListenerId = null;
       }
-    });
-    const animation = Animated.timing(driver, {
-      toValue: 1,
-      duration: durationMs,
-      delay: delayMs,
-      easing: easingFn,
-      // O contador é um componente-folha: só o texto re-renderiza com o valor;
-      // o resto da cena usa transform/opacity no driver nativo.
-      useNativeDriver: false,
-    });
-    animation.start(({ finished }) => {
+    };
+    const runPhase = (
+      startValue: number,
+      endValue: number,
+      dur: number,
+      delay: number,
+      ease: (value: number) => number,
+      after?: () => void,
+    ) => {
       if (!listening) {
         return;
       }
-      listening = false;
-      driver.removeListener(listener);
-      if (finished) {
-        setCount({ key, value: to });
-        onDoneRef.current?.();
-      }
-    });
-    return () => {
-      if (listening) {
-        listening = false;
-        driver.removeListener(listener);
-      }
-      animation.stop();
+      detach();
+      driver.setValue(0);
+      activeListenerId = driver.addListener(({ value: progress }) => {
+        if (listening) {
+          setCount({ key, value: countAt(startValue, endValue, progress) });
+        }
+      });
+      const animation = Animated.timing(driver, {
+        toValue: 1,
+        duration: dur,
+        delay,
+        easing: ease,
+        // O contador é um componente-folha: só o texto re-renderiza com o valor;
+        // o resto da cena usa transform/opacity no driver nativo.
+        useNativeDriver: false,
+      });
+      activeAnimation = animation;
+      animation.start(({ finished }) => {
+        if (!listening) {
+          return;
+        }
+        detach();
+        if (!finished) {
+          return;
+        }
+        if (after) {
+          after();
+        } else {
+          setCount({ key, value: endValue });
+          onDoneRef.current?.();
+        }
+      });
     };
-  }, [active, delayMs, durationMs, easingFn, from, key, to]);
+    if (midTo != null && midTo !== to && settleMs > 0) {
+      runPhase(from, midTo, durationMs, delayMs, easingFn, () => {
+        setCount({ key, value: midTo });
+        runPhase(midTo, to, settleMs, 0, settleEasing);
+      });
+    } else {
+      runPhase(from, to, durationMs, delayMs, easingFn);
+    }
+    return () => {
+      listening = false;
+      activeAnimation?.stop();
+      detach();
+    };
+  }, [active, delayMs, durationMs, easingFn, from, key, midTo, settleEasing, settleMs, to]);
 
   if (!active) {
     return to;
