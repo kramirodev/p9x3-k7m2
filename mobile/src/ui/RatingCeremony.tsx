@@ -9,6 +9,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import Svg, { Polygon, Rect } from 'react-native-svg';
 
 import {
   CEREMONY_BREATH_MS,
@@ -23,6 +24,8 @@ import {
   POST_MATCH_OP_MS,
   POST_MATCH_PLACEMENT_MS,
   POST_MATCH_POSITION_MS,
+  eloDirectionWord,
+  opDirectionWord,
   type CeremonyPlan,
   type EloBlock,
   type OpBlock,
@@ -74,21 +77,97 @@ function at(ms: number, totalMs: number): number {
   return Math.max(0, Math.min(1, ms / totalMs));
 }
 
+function opAnnouncement(block: OpBlock): string {
+  const word = opDirectionWord(block.direction).toLowerCase();
+  return `OP ${block.from} para ${block.to}, ${block.deltaLabel}, ${word}.`;
+}
+
 function blockAnnouncement(block: RatingBlock): string {
   if (block.kind === 'op') {
-    return `OP ${block.from} para ${block.to}, ${block.deltaLabel}.`;
+    return opAnnouncement(block);
   }
   if (block.kind === 'placement') {
     return `Em colocação ${block.played} de ${block.total}.`;
   }
   if (block.kind === 'elo') {
-    return `Nova divisão: ${block.label}, ${block.op} OP.`;
+    const word = eloDirectionWord(block.direction);
+    const sentence = `${word.charAt(0)}${word.slice(1).toLowerCase()}`;
+    return `Nova divisão: ${block.label}, ${block.op} OP. ${sentence}.`;
   }
   return block.direction === 'left'
     ? 'Sem posição no ranking.'
     : block.direction === 'entered'
       ? `Entrou no ranking em ${block.toLabel}.`
       : `Posição ${block.toLabel}.`;
+}
+
+const OUT_CUBIC_FRACTIONS = [0, 0.25, 0.5, 0.75, 1] as const;
+const OUT_CUBIC_VALUES = [0, 0.578, 0.875, 0.984, 1] as const;
+
+/** Interpolação ease-out cúbica em cima do relógio linear do bloco. */
+function easeOutInterp(
+  progress: Animated.Value,
+  moveMs: number,
+  startMs: number,
+  durationMs: number,
+  from: number,
+  to: number,
+): Animated.AnimatedInterpolation<number> {
+  return progress.interpolate({
+    inputRange: OUT_CUBIC_FRACTIONS.map((fraction) => at(startMs + durationMs * fraction, moveMs)),
+    outputRange: OUT_CUBIC_FRACTIONS.map(
+      (_fraction, index) => from + (to - from) * OUT_CUBIC_VALUES[index],
+    ),
+    extrapolate: 'clamp',
+  });
+}
+
+/**
+ * Cunha de direção do OP (seção 1.1): triângulo sólido para cima/baixo ou
+ * barra horizontal no neutro, desenhada em Svg (sem ícone novo).
+ */
+function DirectionWedge({
+  direction,
+  slotWidth,
+  slotHeight,
+}: {
+  direction: OpBlock['direction'];
+  slotWidth: number;
+  slotHeight: number;
+}) {
+  const barWidth = Math.round(slotWidth * 0.86);
+  const barHeight = slotHeight >= 36 ? 7 : slotHeight <= 24 ? 5 : 6;
+  if (direction === 'stay') {
+    return (
+      <Svg width={slotWidth} height={slotHeight}>
+        <Rect
+          x={(slotWidth - barWidth) / 2}
+          y={(slotHeight - barHeight) / 2}
+          width={barWidth}
+          height={barHeight}
+          fill={CEREMONY_MUTED}
+        />
+      </Svg>
+    );
+  }
+  const base = Math.round(slotWidth * 0.86);
+  const triHeight = Math.round(slotHeight * 0.66);
+  const left = (slotWidth - base) / 2;
+  const right = (slotWidth + base) / 2;
+  const topY = (slotHeight - triHeight) / 2;
+  const bottomY = (slotHeight + triHeight) / 2;
+  const points =
+    direction === 'up'
+      ? `${slotWidth / 2},${topY} ${right},${bottomY} ${left},${bottomY}`
+      : `${left},${topY} ${right},${topY} ${slotWidth / 2},${bottomY}`;
+  return (
+    <Svg width={slotWidth} height={slotHeight}>
+      <Polygon
+        points={points}
+        fill={direction === 'up' ? CEREMONY_RED_STRONG : 'rgba(245,245,247,0.85)'}
+      />
+    </Svg>
+  );
 }
 
 function summaryAnnouncement(plan: CeremonyPlan): string {
@@ -162,44 +241,46 @@ function OpBlockView({
   kickerLine: Animated.Value;
   onMoveDone: () => void;
 }) {
-  const { height } = useWindowDimensions();
+  const { height, width } = useWindowDimensions();
   const compact = height < 700;
   const { progress, countActive } = useBlockClock({ run, fast, moveMs, onMoveDone });
-  const travel = block.direction === 'up' ? -24 : block.direction === 'down' ? 24 : 0;
-  const contentOpacity = progress.interpolate({
-    inputRange: [0, at(380, moveMs)],
-    outputRange: [0, 1],
+  const wedgeWidth = compact ? 28 : 32;
+  const wedgeHeight = compact ? 32 : 36;
+  const gap = compact ? 12 : 14;
+  const slotHeight = compact ? 112 : 124;
+  const deltaMaxWidth = Math.max(120, width - 40 - wedgeWidth - gap);
+  const direction = block.direction;
+  const word = opDirectionWord(direction);
+  const positive = direction === 'up';
+  const neutral = direction === 'stay';
+  const contentOpacity = easeOutInterp(progress, moveMs, 0, 360, 0, 1);
+  const contentScale = easeOutInterp(progress, moveMs, 0, 360, 1.12, 1);
+  const wedgeOpacity = progress.interpolate({
+    inputRange: [0, at(380, moveMs), at(470, moveMs), 1],
+    outputRange: [0, 0, 1, 1],
     extrapolate: 'clamp',
   });
-  const contentScale = progress.interpolate({
-    inputRange: [0, at(380, moveMs)],
-    outputRange: [1.18, 1],
+  const wedgeTranslateX = neutral ? 0 : easeOutInterp(progress, moveMs, 380, 220, -64, 0);
+  const wedgeBarScaleX = neutral ? easeOutInterp(progress, moveMs, 380, 220, 0, 1) : 1;
+  const deltaScale = progress.interpolate({
+    inputRange: [at(0, moveMs), at(600, moveMs), at(690, moveMs), at(780, moveMs), 1],
+    outputRange: [1, 1, 1.045, 1, 1],
     extrapolate: 'clamp',
   });
-  const settleScale = progress.interpolate({
-    inputRange: [at(1080, moveMs), 1],
-    outputRange: [1.02, 1],
-    extrapolate: 'clamp',
-  });
-  const deltaTranslateY = progress.interpolate({
-    inputRange: [at(380, moveMs), at(1080, moveMs)],
-    outputRange: [0, travel],
-    extrapolate: 'clamp',
-  });
-  const pulseScale =
-    block.direction === 'stay'
-      ? progress.interpolate({
-          inputRange: [at(380, moveMs), at(800, moveMs), at(1080, moveMs), 1],
-          outputRange: [1, 1.06, 1, 1],
-          extrapolate: 'clamp',
-        })
-      : 1;
+  const wordOpacity = easeOutInterp(progress, moveMs, 660, 240, 0, 1);
+  const wordTranslateX = easeOutInterp(progress, moveMs, 660, 240, -10, 0);
+  const lineScaleX = easeOutInterp(progress, moveMs, 660, 240, 0, 1);
+  const lineColor = positive ? CEREMONY_RED_STRONG : CEREMONY_MUTED;
+  const opLineStyle = {
+    fontSize: compact ? 17 : 19,
+    lineHeight: compact ? 24 : 26,
+    fontWeight: '800' as const,
+    letterSpacing: 0.3,
+    color: CEREMONY_PAPER,
+    fontVariant: ['tabular-nums' as const],
+  };
   return (
-    <View
-      accessible
-      accessibilityLabel={`OP ${block.from} para ${block.to}. ${block.deltaLabel}.`}
-      style={{ flex: 1 }}
-    >
+    <View accessible accessibilityLabel={opAnnouncement(block)} style={{ flex: 1 }}>
       <View style={{ position: 'absolute', left: 0, top: compact ? 54 : 62 }}>
         <CeremonyKicker lineProgress={kickerLine}>OP</CeremonyKicker>
       </View>
@@ -212,44 +293,86 @@ function OpBlockView({
           transform: [{ scale: contentScale }],
         }}
       >
-        <Animated.View style={{ alignItems: 'center', transform: [{ scale: settleScale }] }}>
-          <Animated.View
+        <View style={{ alignItems: 'center', width: '100%' }}>
+          <View
             style={{
-              transform: [{ translateY: deltaTranslateY }, { scale: pulseScale }],
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              alignSelf: 'stretch',
+              height: slotHeight,
+              gap,
             }}
           >
-            <Text
-              maxFontSizeMultiplier={1.05}
-              adjustsFontSizeToFit
-              numberOfLines={1}
-              style={[
-                ceremonyDisplay,
-                {
-                  fontSize: compact ? 112 : 124,
-                  lineHeight: compact ? 108 : 120,
-                  letterSpacing: -2,
-                  color: CEREMONY_PAPER,
-                  fontVariant: ['tabular-nums'],
-                  textAlign: 'center',
-                },
-              ]}
-            >
-              {block.deltaLabel}
-            </Text>
-          </Animated.View>
-          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6, marginTop: 6 }}>
-            <Text
-              maxFontSizeMultiplier={1.15}
-              numberOfLines={1}
+            <Animated.View
               style={{
-                fontSize: compact ? 18 : 21,
-                lineHeight: compact ? 24 : 28,
-                fontWeight: '800',
-                letterSpacing: 0.4,
-                color: CEREMONY_PAPER,
-                fontVariant: ['tabular-nums'],
+                width: wedgeWidth,
+                height: wedgeHeight,
+                alignItems: 'center',
+                justifyContent: 'center',
+                opacity: wedgeOpacity,
+                transform: [{ translateX: wedgeTranslateX }],
               }}
             >
+              {neutral ? (
+                <Animated.View
+                  style={{
+                    transformOrigin: 'left center',
+                    transform: [{ scaleX: wedgeBarScaleX }],
+                  }}
+                >
+                  <DirectionWedge
+                    direction={direction}
+                    slotWidth={wedgeWidth}
+                    slotHeight={wedgeHeight}
+                  />
+                </Animated.View>
+              ) : (
+                <DirectionWedge
+                  direction={direction}
+                  slotWidth={wedgeWidth}
+                  slotHeight={wedgeHeight}
+                />
+              )}
+            </Animated.View>
+            <Animated.View
+              style={{
+                maxWidth: deltaMaxWidth,
+                flexShrink: 1,
+                transform: [{ scale: deltaScale }],
+              }}
+            >
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.65}
+                maxFontSizeMultiplier={1.05}
+                style={[
+                  ceremonyDisplay,
+                  {
+                    fontSize: compact ? 96 : 108,
+                    lineHeight: compact ? 104 : 116,
+                    letterSpacing: -1.5,
+                    color: CEREMONY_PAPER,
+                    fontVariant: ['tabular-nums'],
+                    textAlign: 'center',
+                  },
+                ]}
+              >
+                {block.deltaLabel}
+              </Text>
+            </Animated.View>
+          </View>
+          <View
+            style={{
+              marginTop: compact ? 16 : 18,
+              height: compact ? 24 : 26,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Text maxFontSizeMultiplier={1.15} numberOfLines={1} style={opLineStyle}>
               {`OP ${block.from} → `}
             </Text>
             <AnimatedCountText
@@ -257,20 +380,50 @@ function OpBlockView({
               to={block.to}
               active={countActive}
               durationMs={700}
-              delayMs={380}
+              delayMs={360}
               easingFn={ceremonyMotion.count}
               maxFontSizeMultiplier={1.15}
-              style={{
-                fontSize: compact ? 18 : 21,
-                lineHeight: compact ? 24 : 28,
-                fontWeight: '800',
-                letterSpacing: 0.4,
-                color: CEREMONY_PAPER,
-                fontVariant: ['tabular-nums'],
-              }}
+              style={opLineStyle}
             />
           </View>
-        </Animated.View>
+          <Animated.View
+            style={{
+              marginTop: compact ? 10 : 12,
+              height: compact ? 17 : 18,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 8,
+              opacity: wordOpacity,
+              transform: [{ translateX: wordTranslateX }],
+            }}
+          >
+            {direction !== 'down' ? (
+              <Animated.View
+                style={{
+                  width: 18,
+                  height: 2,
+                  backgroundColor: lineColor,
+                  transformOrigin: 'left center',
+                  transform: [{ scaleX: lineScaleX }],
+                }}
+              />
+            ) : null}
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+              style={{
+                fontSize: compact ? 12 : 13,
+                lineHeight: compact ? 17 : 18,
+                fontWeight: '800',
+                letterSpacing: 1.4,
+                color: positive ? CEREMONY_PAPER : CEREMONY_MUTED,
+              }}
+            >
+              {word}
+            </Text>
+          </Animated.View>
+        </View>
       </Animated.View>
     </View>
   );
@@ -597,6 +750,7 @@ function EloBlockView({
   reduceMotion,
   run,
   accelerateTick,
+  settled,
   onMoveDone,
 }: {
   block: EloBlock;
@@ -604,6 +758,7 @@ function EloBlockView({
   reduceMotion: boolean;
   run: boolean;
   accelerateTick: number;
+  settled: boolean;
   onMoveDone: () => void;
 }) {
   return (
@@ -615,6 +770,7 @@ function EloBlockView({
         run={run}
         accelerateTick={accelerateTick}
         startAtFinal={false}
+        settled={settled}
         onMoveDone={onMoveDone}
       />
     </View>
@@ -716,21 +872,31 @@ function FinalSummary({
         if (block.kind === 'op') {
           return (
             <View key={index} style={{ alignItems: 'center', gap: 2 }}>
-              <Text
-                maxFontSizeMultiplier={1.05}
-                style={[
-                  ceremonyDisplay,
-                  {
-                    fontSize: isCompact ? 54 : 68,
-                    lineHeight: isCompact ? 52 : 66,
-                    letterSpacing: -1.2,
-                    color: CEREMONY_PAPER,
-                    fontVariant: ['tabular-nums'],
-                  },
-                ]}
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                }}
               >
-                {block.deltaLabel}
-              </Text>
+                <DirectionWedge direction={block.direction} slotWidth={20} slotHeight={24} />
+                <Text
+                  maxFontSizeMultiplier={1.05}
+                  style={[
+                    ceremonyDisplay,
+                    {
+                      fontSize: isCompact ? 54 : 68,
+                      lineHeight: isCompact ? 60 : 74,
+                      letterSpacing: -1.2,
+                      color: CEREMONY_PAPER,
+                      fontVariant: ['tabular-nums'],
+                    },
+                  ]}
+                >
+                  {block.deltaLabel}
+                </Text>
+              </View>
               <Text
                 style={{
                   fontSize: 15,
@@ -1376,6 +1542,7 @@ export function RatingCeremonyOverlay({
         reduceMotion={reduceMotion}
         run={run}
         accelerateTick={accelerateTick}
+        settled={phase === 'hold' || phase === 'closing' || phase === 'exit'}
         onMoveDone={enterHold}
       />
     );

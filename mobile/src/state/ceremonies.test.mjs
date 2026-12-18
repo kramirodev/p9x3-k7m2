@@ -59,12 +59,16 @@ import {
   eloBlockTiming,
   eloCameraMs,
   eloCeremonyPlan,
+  eloDirectionWord,
+  eloStageOpacity,
+  eloStageScale,
   eloLadderIndex,
   eloLadderMove,
   finishCeremonyRun,
   initialCeremonyRun,
   keyMovement,
   keyMovementLabel,
+  lendaPosterLayout,
   lendaRampMs,
   lobbyKeysBalanceOf,
   matchFoundFormatLabel,
@@ -72,6 +76,7 @@ import {
   matchFoundPlaceLabel,
   matchFoundTimeline,
   mergeKeyMovements,
+  opDirectionWord,
   mergeTicketMovements,
   postMatchSummaryTiming,
   pruneBalanceEvents,
@@ -375,16 +380,25 @@ test('cena 2: câmera sobe na subida, desce na queda e Lenda tem rampa e hold pr
     inLegend: true,
     label: 'LENDA',
   };
+  assert.equal(ELO_LENDA_AFTER_RAMP_MS, 1600);
   const lendaTiming = eloBlockTiming(lendaBlock, 'isolated');
   assert.equal(lendaTiming.lenda, true);
   assert.equal(lendaTiming.cameraMs, 1000);
   assert.equal(lendaTiming.moveMs, 1000 + ELO_LENDA_AFTER_RAMP_MS);
+  assert.equal(lendaTiming.moveMs, 2600);
   assert.equal(lendaTiming.holdMs, ELO_LENDA_HOLD_MS);
   const postLenda = eloBlockTiming(lendaBlock, 'post-match');
-  assert.equal(postLenda.moveMs, 1000 + 2400);
+  assert.equal(postLenda.moveMs, 1000 + 1600);
   assert.equal(postLenda.holdMs, POST_MATCH_ELO_LENDA_HOLD_MS);
   const lendaPlan = eloCeremonyPlan(lendaBlock);
-  assert.equal(lendaPlan.totalMs, 1000 + 2400 + 3200 + 220);
+  assert.equal(lendaPlan.totalMs, 1000 + 1600 + 3200 + 220);
+  // 4 degraus até a Lenda: rampa 1.540 + cartaz 1.600 = 3.140 ms.
+  const lendaMax = eloBlockTiming({ ...lendaBlock, fromKey: 'iniciado' }, 'isolated');
+  assert.equal(lendaMax.cameraMs, 1540);
+  assert.equal(lendaMax.moveMs, 1540 + 1600);
+  // Veio da colocação: conta 1 degrau (rampa 1.000 + 1.600).
+  const lendaFromPlacement = eloBlockTiming({ ...lendaBlock, fromKey: null }, 'isolated');
+  assert.equal(lendaFromPlacement.moveMs, 1000 + 1600);
   // Veio da colocação: sem câmera; entrada 900 (isolado) / 700 (bloco) + foco 800.
   const fromPlacementBlock = { ...isolatedBlock, fromKey: null };
   const entryIsolated = eloBlockTiming(fromPlacementBlock, 'isolated');
@@ -939,4 +953,69 @@ test('saldo de chaves do servidor: balance/available/keys com fallback', () => {
   );
   assert.equal(lobbyKeysBalanceOf({}), null);
   assert.equal(lobbyKeysBalanceOf({ balance: Number.NaN }), null);
+});
+
+test('Q-119: opacidade/escala da escada somem a um degrau inteiro (sem resquício)', () => {
+  assert.equal(eloStageOpacity(0, 340), 1);
+  assert.equal(eloStageOpacity(340, 340), 0);
+  assert.equal(eloStageOpacity(680, 340), 0);
+  assert.equal(eloStageOpacity(-340, 340), 0);
+  // Meio caminho entre duas divisões: crossfade ~0.55.
+  const half = eloStageOpacity(170, 340);
+  assert.ok(half > 0.5 && half < 0.6);
+  // Queda: 0,85× a opacidade da subida.
+  assert.ok(Math.abs(eloStageOpacity(170, 340, true) - half * 0.85) < 1e-9);
+  assert.equal(eloStageOpacity(340, 340, true), 0);
+  // Escala: 1 no centro, 0.88 a partir de 55% do passo.
+  assert.equal(eloStageScale(0, 340), 1);
+  assert.ok(Math.abs(eloStageScale(187, 340) - 0.88) < 1e-9);
+  assert.equal(eloStageScale(340, 340), 0.88);
+  assert.equal(eloStageOpacity(0, 0), 0);
+  assert.equal(eloStageScale(0, 0), 0.88);
+});
+
+test('Q-119: direção do OP e do elo tem palavra redundante', () => {
+  assert.equal(opDirectionWord('up'), 'SUBIU');
+  assert.equal(opDirectionWord('down'), 'DESCEU');
+  assert.equal(opDirectionWord('stay'), 'MANTEVE');
+  assert.equal(eloDirectionWord('up'), 'SUBIU');
+  assert.equal(eloDirectionWord('down'), 'DESCEU');
+  assert.equal(eloDirectionWord('lenda'), 'SUBIU');
+});
+
+test('Q-119: cartaz MANCHETE da Lenda segue a geometria do storyboard', () => {
+  const compact = lendaPosterLayout(360, 640);
+  assert.equal(compact.compact, true);
+  assert.equal(compact.emblemSize, 281);
+  assert.equal(compact.mastheadTop, 112);
+  assert.equal(compact.mastheadFontSize, 124);
+  assert.equal(compact.mastheadLineHeight, 114);
+  assert.equal(compact.mastheadTracking, -3);
+  assert.equal(compact.sliceHeight, 38);
+  assert.equal(compact.stripHeight, 40);
+  assert.equal(compact.stripTop, 144);
+  assert.equal(compact.emblemTop, 240);
+  assert.equal(compact.emblemBottom, 521);
+  assert.equal(compact.posterCenterY, 380.5);
+  assert.equal(compact.metaTop, 535);
+
+  const normal756 = lendaPosterLayout(360, 756);
+  assert.equal(normal756.compact, false);
+  assert.equal(normal756.emblemSize, 281);
+  assert.equal(normal756.mastheadTop, 132);
+  assert.equal(normal756.mastheadFontSize, 148);
+  assert.equal(normal756.mastheadLineHeight, 136);
+  assert.equal(normal756.mastheadTracking, -3.5);
+  assert.equal(normal756.stripHeight, 48);
+  assert.equal(normal756.stripTop, 132 + 63 - 24);
+  assert.equal(normal756.emblemTop, 282);
+  assert.equal(normal756.emblemBottom, 563);
+
+  const s8 = lendaPosterLayout(390, 844);
+  assert.equal(s8.emblemSize, 304);
+  assert.equal(s8.mastheadTop, 148);
+  assert.equal(s8.stripTop, 187);
+  assert.equal(s8.emblemTop, 298);
+  assert.equal(s8.emblemBottom, 602);
+  assert.equal(s8.metaTop, 618);
 });
