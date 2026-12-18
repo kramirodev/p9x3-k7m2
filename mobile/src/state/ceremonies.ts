@@ -331,27 +331,49 @@ export const POST_MATCH_PLACEMENT_MS = 1200;
 export const POST_MATCH_POSITION_MS = 1400;
 export const POST_MATCH_BLOCK_HOLD_MS = 1800;
 export const POST_MATCH_POSITION_HOLD_MS = 1800;
-export const POST_MATCH_ELO_CAMERA_MS = 2400;
 export const POST_MATCH_ELO_HOLD_MS = 2000;
 export const POST_MATCH_ELO_LENDA_HOLD_MS = 2800;
-export const POST_MATCH_ELO_ENTRY_MS = 700;
 export const POST_MATCH_FINAL_ENTER_MS = 320;
 export const POST_MATCH_FINAL_HOLD_MS = 2600;
 export const POST_MATCH_FINAL_FADE_MS = 220;
 
-/** Elo isolado — câmera longa + foco 800 ms + hold. */
-export const ELO_CAMERA_MS = 2600;
-export const ELO_CAMERA_EXTRA_STEP_MS = 650;
-export const ELO_CAMERA_MAX_MS = 4600;
-export const ELO_FOCUS_MS = 800;
+/** Elo — roleta vertical de divisões (Q-121.1). */
+export const ELO_REEL_ROW_STEP_COMPACT = 336;
+export const ELO_REEL_ROW_STEP = 360;
+export const ELO_REEL_ANT_MS = 180;
+export const ELO_REEL_LAUNCH_MS = 220;
+export const ELO_REEL_CRUISE_MS = 930;
+export const ELO_REEL_DECEL_MS = 1450;
+export const ELO_REEL_LOCK_MS = 360;
+export const ELO_REEL_HITSTOP_MS = 100;
+export const ELO_REEL_REVEAL_END_MS = 3340;
+export const ELO_REEL_POST_ANT_MS = 150;
+export const ELO_REEL_POST_LAUNCH_MS = 180;
+export const ELO_REEL_POST_CRUISE_MS = 560;
+export const ELO_REEL_POST_DECEL_MS = 1000;
+export const ELO_REEL_POST_LOCK_MS = 300;
+export const ELO_REEL_POST_HITSTOP_MS = 90;
+export const ELO_REEL_POST_REVEAL_END_MS = 2360;
+export const ELO_LENDA_ANT_MS = 180;
+export const ELO_LENDA_SPIN_MS = 1150;
+export const ELO_LENDA_DECEL_MS = 1400;
+export const ELO_LENDA_LOCK_MS = 420;
+export const ELO_LENDA_HITSTOP_MS = 140;
+export const ELO_LENDA_CUT_MS = 3150;
+export const ELO_LENDA_POST_ANT_MS = 150;
+export const ELO_LENDA_POST_SPIN_MS = 740;
+export const ELO_LENDA_POST_DECEL_MS = 950;
+export const ELO_LENDA_POST_LOCK_MS = 360;
+export const ELO_LENDA_POST_HITSTOP_MS = 120;
+export const ELO_LENDA_POST_CUT_MS = 2200;
+export const ELO_LENDA_POSTER_MS = 1600;
 export const ELO_FINAL_HOLD_MS = 2600;
-export const ELO_ENTRY_MS = 900;
-/** Lenda: rampa (até a câmera chegar ao topo) + coreografia de 2,4 s. */
-export const ELO_LENDA_RAMP_BASE_MS = 1000;
-export const ELO_LENDA_RAMP_STEP_MS = 180;
-export const ELO_LENDA_RAMP_MAX_MS = 1540;
-export const ELO_LENDA_AFTER_RAMP_MS = 1600;
 export const ELO_LENDA_HOLD_MS = 3200;
+/** Atraso (dp) das 4 ghost layers acima da tira que desce. */
+export const ELO_REEL_BLUR_LAGS = [12, 28, 48, 72] as const;
+export const ELO_REEL_BLUR_LAGS_NORMAL = [14, 32, 54, 80] as const;
+/** Opacidade de cada ghost layer (× envelope de blur). */
+export const ELO_REEL_BLUR_OPACITY = [0.55, 0.4, 0.28, 0.18] as const;
 
 export type CeremonyKind = 'post-match' | 'elo';
 export type CeremonyStepName = 'op' | 'placement' | 'elo' | 'position' | 'final';
@@ -420,66 +442,315 @@ export function ceremonyNextBlockTarget(
 
 export type EloTimingMode = 'isolated' | 'post-match';
 
+export type EloReelSample = { ms: number; value: number };
+
 export type EloBlockTiming = {
   lenda: boolean;
   fromPlacement: boolean;
-  /** Degraus atravessados na escada (0 quando veio da colocação). */
+  mode: EloTimingMode;
+  /** K: número de passos da roleta (células percorridas). */
   steps: number;
-  /** Duração da câmera (ou da rampa na Lenda; 0 quando veio da colocação). */
-  cameraMs: number;
-  /** Entrada sem câmera quando veio da colocação. */
-  entryMs: number;
-  focusMs: number;
-  /** Movimento total até o resultado (câmera/rampa + foco/coreografia). */
+  startIndex: number;
+  endIndex: number;
+  antMs: number;
+  launchMs: number;
+  cruiseMs: number;
+  /** launchMs + cruiseMs. */
+  spinMs: number;
+  /** Fim do giro / início da desaceleração. */
+  spinEndMs: number;
+  decelMs: number;
+  decelEndMs: number;
+  lockStartMs: number;
+  hitStopMs: number;
+  hitStopEndMs: number;
+  bounce1Ms: number;
+  bounce2Ms: number;
+  lockEndMs: number;
+  lockMs: number;
+  /** Tempo total até a roleta travar (lockEnd; na Lenda = cutMs). */
+  reelMs: number;
+  revealStartMs: number;
+  revealEndMs: number;
+  /** Lenda: fim da tranca em que a roleta é desmontada e o cartaz começa (R). */
+  cutMs: number | null;
+  /** Lenda: duração do cartaz MANCHETE (1.600 ms). */
+  posterMs: number | null;
+  posterMetaStartMs: number | null;
+  blurEndMs: number;
+  blurUnmountMs: number;
+  /** Posição do bounce depois de passar do centro (-4 subida; 0 queda; -5/-4 Lenda). */
+  bounceBack: number;
+  trancoInMs: number;
+  trancoOutMs: number;
   moveMs: number;
   holdMs: number;
-  lendaRampMs: number | null;
 };
-
-export function eloLadderSteps(block: Pick<EloBlock, 'fromKey' | 'toKey'>): number {
-  const move = eloLadderMove(block.fromKey, block.toKey);
-  return Math.abs(move.endIndex - move.startIndex);
-}
-
-/** Câmera da escada: 2,6 s para 1 degrau, +650 ms por degrau extra, teto 4,6 s. */
-export function eloCameraMs(steps: number, baseMs = ELO_CAMERA_MS): number {
-  const count = Number.isFinite(steps) ? Math.max(1, Math.trunc(steps)) : 1;
-  return Math.min(ELO_CAMERA_MAX_MS, baseMs + ELO_CAMERA_EXTRA_STEP_MS * (count - 1));
-}
-
-/** Rampa da Lenda: 1.000 ms + 180 ms por degrau extra, teto 1.540 ms. */
-export function lendaRampMs(steps: number): number {
-  const count = Number.isFinite(steps) ? Math.max(1, Math.trunc(steps)) : 1;
-  return Math.min(
-    ELO_LENDA_RAMP_MAX_MS,
-    Math.max(ELO_LENDA_RAMP_BASE_MS, ELO_LENDA_RAMP_BASE_MS + ELO_LENDA_RAMP_STEP_MS * (count - 1)),
-  );
-}
 
 function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));
 }
 
-/**
- * Opacidade de um emblema da escada pela distância ao foco (seção 2.2):
- * `v = clamp01(1 − d/rowStep)`, `opacity = v^0.85` (×0.85 na queda). A um
- * degrau inteiro de distância a opacidade é exatamente 0.
- */
-export function eloStageOpacity(distance: number, rowStep: number, down = false): number {
-  if (!Number.isFinite(distance) || !Number.isFinite(rowStep) || rowStep <= 0) {
-    return 0;
-  }
-  const v = clamp01(1 - Math.abs(distance) / rowStep);
-  const opacity = Math.pow(v, 0.85);
-  return down ? opacity * 0.85 : opacity;
+function outCubic(value: number): number {
+  const u = clamp01(value);
+  return 1 - Math.pow(1 - u, 3);
 }
 
-/** Escala de um emblema da escada pela distância ao foco (seção 2.2). */
-export function eloStageScale(distance: number, rowStep: number): number {
-  if (!Number.isFinite(distance) || !Number.isFinite(rowStep) || rowStep <= 0) {
-    return 0.88;
+function mod5(value: number): number {
+  return ((value % 5) + 5) % 5;
+}
+
+export type EloReelSteps = {
+  startIndex: number;
+  endIndex: number;
+  /** K efetivo (sempre ≥ 1 volta completa e ≤ 14). */
+  K: number;
+  kMin: number;
+};
+
+/**
+ * Sorteio real da roleta (seção 2.3): K passos cíclicos da divisão atual até a
+ * destino. `fromKey = null` (colocação) começa em INICIADO. K mínimo:
+ * normal isolado 8 (K 8..12), normal pós-partida 7 (7..11), LENDA isolado
+ * `kMin + 10` (11..14), LENDA pós-partida ≥ 9 (9..13); teto 14.
+ */
+export function eloReelSteps(
+  fromKey: EloKey | null | undefined,
+  toKey: EloKey,
+  mode: EloTimingMode = 'isolated',
+  lenda?: boolean,
+): EloReelSteps {
+  const startIndex = eloLadderIndex(fromKey ?? 'iniciado') ?? ELO_LADDER_TOP_DOWN.length - 1;
+  const endIndex = eloLadderIndex(toKey) ?? ELO_LADDER_TOP_DOWN.length - 1;
+  const rawMin = mod5(startIndex - endIndex);
+  const kMin = rawMin === 0 ? 5 : rawMin;
+  const isLenda = lenda ?? toKey === 'lenda';
+  let K = kMin;
+  if (isLenda && mode === 'isolated') {
+    K = kMin + 10;
+  } else {
+    const min = isLenda ? 9 : mode === 'isolated' ? 8 : 7;
+    while (K < min) {
+      K += 5;
+    }
   }
-  return 0.88 + 0.12 * clamp01(1 - Math.abs(distance) / (0.55 * rowStep));
+  K = Math.max(1, Math.min(14, K));
+  return { startIndex, endIndex, K, kMin };
+}
+
+export function eloReelRowStep(compact: boolean): number {
+  return compact ? ELO_REEL_ROW_STEP_COMPACT : ELO_REEL_ROW_STEP;
+}
+
+export function eloReelBlurLags(compact: boolean): readonly number[] {
+  return compact ? ELO_REEL_BLUR_LAGS : ELO_REEL_BLUR_LAGS_NORMAL;
+}
+
+export function eloReelAntDip(compact: boolean): number {
+  return compact ? 14 : 16;
+}
+
+/** Overshoot (dp) da tranca: subida 14/16 (pós 10/12), queda 6/8, Lenda 16/18. */
+export function eloReelOvershoot(
+  compact: boolean,
+  direction: EloBlock['direction'],
+  lenda: boolean,
+  mode: EloTimingMode = 'isolated',
+): number {
+  if (lenda) {
+    return compact ? 16 : 18;
+  }
+  if (direction === 'down') {
+    return compact ? 6 : 8;
+  }
+  if (mode === 'post-match') {
+    return compact ? 10 : 12;
+  }
+  return compact ? 14 : 16;
+}
+
+/** Tranco do palco (dp) na tranca (um golpe para baixo). */
+export function eloReelTranco(
+  compact: boolean,
+  direction: EloBlock['direction'],
+  lenda: boolean,
+  mode: EloTimingMode = 'isolated',
+): number {
+  if (lenda) {
+    return mode === 'isolated' ? (compact ? 7 : 8) : compact ? 6 : 7;
+  }
+  if (direction === 'down') {
+    return mode === 'isolated' ? (compact ? 8 : 9) : compact ? 5 : 6;
+  }
+  return mode === 'isolated' ? (compact ? 5 : 6) : compact ? 4 : 5;
+}
+
+/**
+ * Envelope de blur proporcional à velocidade:
+ * `clamp01((v/vmax − 0,18) / 0,45)`.
+ */
+export function eloReelBlur(speed: number, vmax: number): number {
+  if (!Number.isFinite(speed) || !Number.isFinite(vmax) || vmax <= 0) {
+    return 0;
+  }
+  return clamp01((speed / vmax - 0.18) / 0.45);
+}
+
+/** Opacidade de uma ghost layer (1..4) = envelope de blur × 0,55/0,40/0,28/0,18. */
+export function eloReelBlurOpacity(blur: number, layer: number): number {
+  const base = ELO_REEL_BLUR_OPACITY[layer - 1] ?? 0;
+  return clamp01(Number.isFinite(blur) ? blur : 0) * base;
+}
+
+/** Velocidade máxima de cruzeiro (dp/ms) para K passos e overshoot. */
+export function eloReelVmax(
+  timing: Pick<EloBlockTiming, 'launchMs' | 'cruiseMs' | 'decelMs' | 'antMs'>,
+  rowStep: number,
+  K: number,
+  overshoot: number,
+): number {
+  const antDip = rowStep <= ELO_REEL_ROW_STEP_COMPACT ? 14 : 16;
+  const denominator = timing.launchMs / 3 + timing.cruiseMs + timing.decelMs / 4;
+  if (denominator <= 0 || K <= 0 || rowStep <= 0) {
+    return 0;
+  }
+  return (K * rowStep + overshoot + antDip) / denominator;
+}
+
+function reelSpeedAt(
+  timing: Pick<
+    EloBlockTiming,
+    'antMs' | 'launchMs' | 'cruiseMs' | 'decelMs' | 'spinEndMs' | 'lockStartMs'
+  >,
+  vmax: number,
+  ms: number,
+): number {
+  const launchStart = timing.antMs;
+  const launchEnd = launchStart + timing.launchMs;
+  const decelStart = timing.spinEndMs;
+  if (ms <= launchStart || ms >= timing.lockStartMs) {
+    return 0;
+  }
+  if (ms < launchEnd) {
+    const u = (ms - launchStart) / Math.max(1, timing.launchMs);
+    return vmax * u * u;
+  }
+  if (ms < decelStart) {
+    return vmax;
+  }
+  const u = (ms - decelStart) / Math.max(1, timing.decelMs);
+  return vmax * Math.pow(1 - clamp01(u), 3);
+}
+
+/**
+ * Amostras do envelope de blur no relógio mestre: 0 na antecipação, sobe no
+ * lançamento (≈90 ms), 1 no cruzeiro, cai na desaceleração até 0 em ~43%.
+ */
+export function eloReelBlurSamples(
+  timing: EloBlockTiming,
+  rowStep: number,
+  K: number,
+  overshoot: number,
+): EloReelSample[] {
+  const vmax = eloReelVmax(timing, rowStep, K, overshoot);
+  const launchStart = timing.antMs;
+  const launchEnd = launchStart + timing.launchMs;
+  const decelStart = timing.spinEndMs;
+  const decelEnd = timing.lockStartMs;
+  const times = new Set<number>([0, launchStart, timing.moveMs]);
+  for (let index = 1; index <= 10; index += 1) {
+    times.add(Math.round(launchStart + (timing.launchMs * index) / 10));
+  }
+  times.add(launchEnd);
+  times.add(decelStart);
+  for (let index = 1; index <= 20; index += 1) {
+    times.add(Math.round(decelStart + (timing.decelMs * index) / 20));
+  }
+  times.add(decelEnd);
+  times.add(timing.hitStopEndMs);
+  times.add(timing.lockEndMs);
+  return [...times]
+    .filter((ms) => Number.isFinite(ms) && ms >= 0 && ms <= timing.moveMs)
+    .sort((a, b) => a - b)
+    .map((ms) => ({
+      ms,
+      value: eloReelBlur(reelSpeedAt(timing, vmax, ms), vmax),
+    }));
+}
+
+/**
+ * Posição vertical S(t) da tira em dp (amostras para o relógio mestre linear):
+ * antecipação (0 → −antDip) → lançamento ease-in (v ∝ u²) → cruzeiro linear →
+ * desaceleração ease-out cúbico até `K·rowStep + overshoot` → hit-stop →
+ * bounce `+overshoot → bounceBack → 0` → repouso em `K·rowStep`.
+ */
+export function eloReelPositionSamples(
+  timing: EloBlockTiming,
+  rowStep: number,
+  K: number,
+  overshoot: number,
+): EloReelSample[] {
+  const antDip = rowStep <= ELO_REEL_ROW_STEP_COMPACT ? 14 : 16;
+  const launchStart = timing.antMs;
+  const launchEnd = launchStart + timing.launchMs;
+  const decelStart = timing.spinEndMs;
+  const vmax =
+    timing.launchMs / 3 + timing.cruiseMs + timing.decelMs / 4 > 0
+      ? (K * rowStep + overshoot + antDip) /
+        (timing.launchMs / 3 + timing.cruiseMs + timing.decelMs / 4)
+      : 0;
+  const base = K * rowStep;
+  const target = base + overshoot;
+  const samples: EloReelSample[] = [];
+  const push = (ms: number, value: number) => {
+    samples.push({
+      ms: Math.max(0, Math.round(ms)),
+      value: Object.is(value, -0) ? 0 : value,
+    });
+  };
+  // 1. Antecipação (ease-out cúbico).
+  for (const fraction of [0, 0.25, 0.5, 0.75, 1]) {
+    push(timing.antMs * fraction, -antDip * outCubic(fraction));
+  }
+  // 2. Lançamento (v ∝ u² ⇒ deslocamento vmax·L·u³/3).
+  const launchDistance = (vmax * timing.launchMs) / 3;
+  for (const fraction of [0, 0.2, 0.4, 0.6, 0.8, 1]) {
+    const u = fraction;
+    push(launchStart + timing.launchMs * u, -antDip + launchDistance * u * u * u);
+  }
+  // 3. Cruzeiro linear.
+  const cruiseStartValue = -antDip + launchDistance;
+  const cruiseEndValue = cruiseStartValue + vmax * timing.cruiseMs;
+  push(launchEnd, cruiseStartValue);
+  push(decelStart, cruiseEndValue);
+  // 4. Desaceleração ease-out cúbico de velocidade: ∫(1−u)³ = (1−(1−u)^4)/4.
+  const decelDistance = (vmax * timing.decelMs) / 4;
+  for (let step = 0; step <= 10; step += 1) {
+    const u = step / 10;
+    const fraction = 1 - Math.pow(1 - u, 4);
+    push(decelStart + timing.decelMs * u, cruiseEndValue + decelDistance * fraction);
+  }
+  // 5. Hit-stop congelado no overshoot.
+  push(timing.lockStartMs, target);
+  push(timing.hitStopEndMs, target);
+  // 6. Bounce: +overshoot → bounceBack (ease-out) → 0 (ease-in-out).
+  const bounce1End = timing.hitStopEndMs + timing.bounce1Ms;
+  for (const fraction of [0, 0.25, 0.5, 0.75, 1]) {
+    const offset = overshoot + (timing.bounceBack - overshoot) * outCubic(fraction);
+    push(timing.hitStopEndMs + timing.bounce1Ms * fraction, base + offset);
+  }
+  const bounce2End = bounce1End + timing.bounce2Ms;
+  for (const fraction of [0, 0.25, 0.5, 0.75, 1]) {
+    const smooth = fraction * fraction * (3 - 2 * fraction);
+    const offset = timing.bounceBack * (1 - smooth);
+    push(bounce1End + timing.bounce2Ms * fraction, base + offset);
+  }
+  push(bounce2End, base);
+  push(timing.lockEndMs, base);
+  push(timing.moveMs, base);
+  return samples
+    .filter((sample) => Number.isFinite(sample.ms) && sample.ms <= timing.moveMs)
+    .sort((a, b) => a.ms - b.ms);
 }
 
 export type LendaPosterLayout = {
@@ -546,63 +817,136 @@ export function lendaPosterLayout(width: number, height: number): LendaPosterLay
   };
 }
 
-/** Tempos de um bloco de elo, na cena isolada ou como bloco da pós-partida. */
+/** Tempos de um bloco de elo (roleta/Lenda), isolado ou bloco da pós-partida. */
 export function eloBlockTiming(block: EloBlock, mode: EloTimingMode = 'isolated'): EloBlockTiming {
-  const fromPlacement = block.fromKey == null;
-  const steps = fromPlacement ? 0 : eloLadderSteps(block);
+  const isolated = mode === 'isolated';
   const lenda = block.toKey === 'lenda' || block.inLegend || block.direction === 'lenda';
-  const holdMs =
-    mode === 'isolated'
-      ? lenda
-        ? ELO_LENDA_HOLD_MS
-        : ELO_FINAL_HOLD_MS
-      : lenda
-        ? POST_MATCH_ELO_LENDA_HOLD_MS
-        : POST_MATCH_ELO_HOLD_MS;
+  const fromPlacement = block.fromKey == null;
+  const isDown = block.direction === 'down' && !lenda;
+  const reel = eloReelSteps(block.fromKey, block.toKey, mode, lenda);
+  const antMs = lenda
+    ? isolated
+      ? ELO_LENDA_ANT_MS
+      : ELO_LENDA_POST_ANT_MS
+    : isolated
+      ? ELO_REEL_ANT_MS
+      : ELO_REEL_POST_ANT_MS;
+  const launchMs = isolated ? ELO_REEL_LAUNCH_MS : ELO_REEL_POST_LAUNCH_MS;
+  const cruiseMs = isolated ? ELO_REEL_CRUISE_MS : ELO_REEL_POST_CRUISE_MS;
+  const spinMs = launchMs + cruiseMs;
+  const spinEndMs = antMs + spinMs;
+  // (decelEndMs é só o lockStartMs; mantido explícito abaixo)
+  const decelMs = lenda
+    ? isolated
+      ? ELO_LENDA_DECEL_MS
+      : ELO_LENDA_POST_DECEL_MS
+    : isolated
+      ? ELO_REEL_DECEL_MS
+      : ELO_REEL_POST_DECEL_MS;
+  const decelEndMs = spinEndMs + decelMs;
+  const lockStartMs = decelEndMs;
+  const hitStopMs = lenda
+    ? isolated
+      ? ELO_LENDA_HITSTOP_MS
+      : ELO_LENDA_POST_HITSTOP_MS
+    : isDown
+      ? isolated
+        ? 110
+        : 100
+      : isolated
+        ? ELO_REEL_HITSTOP_MS
+        : ELO_REEL_POST_HITSTOP_MS;
+
+  let bounce1Ms: number;
+  let bounce2Ms: number;
+  let bounceBack: number;
+  let replayRevealStartMs: number;
+  let cutMs: number | null = null;
+  let posterMs: number | null = null;
+  let posterMetaStartMs: number | null = null;
+  let moveMs: number;
+  let holdMs: number;
+  let trancoInMs: number;
+  let trancoOutMs: number;
+
   if (lenda) {
-    const ramp = lendaRampMs(fromPlacement ? 1 : steps);
-    const moveMs = ramp + ELO_LENDA_AFTER_RAMP_MS;
-    return {
-      lenda: true,
-      fromPlacement,
-      steps,
-      cameraMs: ramp,
-      entryMs: 0,
-      focusMs: 0,
-      moveMs,
-      holdMs,
-      lendaRampMs: ramp,
-    };
+    bounce1Ms = isolated ? 180 : 140;
+    bounce2Ms = isolated ? 100 : 100;
+    bounceBack = isolated ? -5 : -4;
+    replayRevealStartMs = lockStartMs;
+    holdMs = isolated ? ELO_LENDA_HOLD_MS : POST_MATCH_ELO_LENDA_HOLD_MS;
+    trancoInMs = isolated ? 90 : 70;
+    trancoOutMs = isolated ? 160 : 120;
+  } else if (isDown) {
+    bounce1Ms = isolated ? 200 : 180;
+    bounce2Ms = isolated ? 100 : 80;
+    bounceBack = 0;
+    replayRevealStartMs = isolated ? 2960 : 2060;
+    holdMs = isolated ? ELO_FINAL_HOLD_MS : POST_MATCH_ELO_HOLD_MS;
+    trancoInMs = isolated ? 90 : 70;
+    trancoOutMs = isolated ? 180 : 140;
+  } else {
+    bounce1Ms = isolated ? 160 : 120;
+    bounce2Ms = isolated ? 100 : 90;
+    bounceBack = -4;
+    replayRevealStartMs = isolated ? 2960 : 2060;
+    holdMs = isolated ? ELO_FINAL_HOLD_MS : POST_MATCH_ELO_HOLD_MS;
+    trancoInMs = isolated ? 80 : 60;
+    trancoOutMs = isolated ? 140 : 100;
   }
-  if (fromPlacement) {
-    const entryMs = mode === 'isolated' ? ELO_ENTRY_MS : POST_MATCH_ELO_ENTRY_MS;
-    const moveMs = entryMs + ELO_FOCUS_MS;
-    return {
-      lenda: false,
-      fromPlacement: true,
-      steps: 0,
-      cameraMs: 0,
-      entryMs,
-      focusMs: ELO_FOCUS_MS,
-      moveMs,
-      holdMs,
-      lendaRampMs: null,
-    };
+  const lockMs = lenda
+    ? isolated
+      ? ELO_LENDA_LOCK_MS
+      : ELO_LENDA_POST_LOCK_MS
+    : hitStopMs + bounce1Ms + bounce2Ms;
+  const hitStopEndMs = lockStartMs + hitStopMs;
+  const lockEndMs = lockStartMs + lockMs;
+  const reelMs = lockEndMs;
+  if (lenda) {
+    cutMs = lockEndMs;
+    replayRevealStartMs = cutMs;
+    posterMs = ELO_LENDA_POSTER_MS;
+    posterMetaStartMs = cutMs + 860;
+    moveMs = cutMs + ELO_LENDA_POSTER_MS;
+  } else {
+    moveMs = isolated ? ELO_REEL_REVEAL_END_MS : ELO_REEL_POST_REVEAL_END_MS;
   }
-  const cameraMs = eloCameraMs(
-    steps,
-    mode === 'isolated' ? ELO_CAMERA_MS : POST_MATCH_ELO_CAMERA_MS,
-  );
+  const revealEndMs = moveMs;
+  const blurEndMs = Math.round(spinEndMs + decelMs * (1 - Math.cbrt(0.18)));
   return {
-    lenda: false,
-    fromPlacement: false,
-    steps,
-    cameraMs,
-    entryMs: 0,
-    focusMs: ELO_FOCUS_MS,
-    moveMs: cameraMs + ELO_FOCUS_MS,
+    lenda,
+    fromPlacement,
+    mode,
+    steps: reel.K,
+    startIndex: reel.startIndex,
+    endIndex: reel.endIndex,
+    antMs,
+    launchMs,
+    cruiseMs,
+    spinMs,
+    spinEndMs,
+    decelMs,
+    decelEndMs,
+    lockStartMs,
+    hitStopMs,
+    hitStopEndMs,
+    bounce1Ms,
+    bounce2Ms,
+    lockEndMs,
+    lockMs,
+    reelMs,
+    revealStartMs: replayRevealStartMs,
+    revealEndMs,
+    cutMs,
+    posterMs,
+    posterMetaStartMs,
+    blurEndMs,
+    blurUnmountMs: blurEndMs + 80,
+    bounceBack,
+    trancoInMs,
+    trancoOutMs,
+    moveMs,
     holdMs,
-    lendaRampMs: null,
   };
 }
 

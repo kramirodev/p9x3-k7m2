@@ -13,15 +13,27 @@ import {
   CEREMONY_SKIP_HOLD_MS,
   CEREMONY_TOUCH_GUARD_MS,
   CEREMONY_TOUCH_MS,
-  ELO_CAMERA_MAX_MS,
-  ELO_CAMERA_MS,
-  ELO_ENTRY_MS,
   ELO_FINAL_HOLD_MS,
-  ELO_FOCUS_MS,
   ELO_LADDER_TOP_DOWN,
-  ELO_LENDA_AFTER_RAMP_MS,
+  ELO_LENDA_CUT_MS,
+  ELO_LENDA_HITSTOP_MS,
   ELO_LENDA_HOLD_MS,
-  ELO_LENDA_RAMP_MAX_MS,
+  ELO_LENDA_LOCK_MS,
+  ELO_LENDA_POST_CUT_MS,
+  ELO_LENDA_POSTER_MS,
+  ELO_REEL_ANT_MS,
+  ELO_REEL_BLUR_LAGS,
+  ELO_REEL_BLUR_LAGS_NORMAL,
+  ELO_REEL_BLUR_OPACITY,
+  ELO_REEL_CRUISE_MS,
+  ELO_REEL_DECEL_MS,
+  ELO_REEL_HITSTOP_MS,
+  ELO_REEL_LAUNCH_MS,
+  ELO_REEL_LOCK_MS,
+  ELO_REEL_POST_REVEAL_END_MS,
+  ELO_REEL_REVEAL_END_MS,
+  ELO_REEL_ROW_STEP,
+  ELO_REEL_ROW_STEP_COMPACT,
   KEY_GAIN_MS,
   KEY_HELD_MS,
   KEY_SPEND_MS,
@@ -32,7 +44,6 @@ import {
   PLACEMENT_MATCHES_TOTAL,
   POST_MATCH_BLOCK_HOLD_MS,
   POST_MATCH_BLOCK_MS,
-  POST_MATCH_ELO_CAMERA_MS,
   POST_MATCH_ELO_HOLD_MS,
   POST_MATCH_ELO_LENDA_HOLD_MS,
   POST_MATCH_FINAL_ENTER_MS,
@@ -59,19 +70,25 @@ import {
   ceremonyTouchDecision,
   countAt,
   eloBlockTiming,
-  eloCameraMs,
   eloCeremonyPlan,
   eloDirectionWord,
-  eloStageOpacity,
-  eloStageScale,
   eloLadderIndex,
-  eloLadderMove,
+  eloReelAntDip,
+  eloReelBlur,
+  eloReelBlurLags,
+  eloReelBlurOpacity,
+  eloReelBlurSamples,
+  eloReelOvershoot,
+  eloReelPositionSamples,
+  eloReelRowStep,
+  eloReelSteps,
+  eloReelTranco,
+  eloReelVmax,
   finishCeremonyRun,
   initialCeremonyRun,
   keyMovement,
   keyMovementLabel,
   lendaPosterLayout,
-  lendaRampMs,
   lobbyKeysBalanceOf,
   matchFoundFormatLabel,
   matchFoundFrame,
@@ -271,10 +288,11 @@ test('cena 1: cada bloco tem movimento longo + hold e o resumo tem hold de 2,6 s
   assert.equal(plan.steps[0].moveMs, 1200);
   assert.equal(plan.steps[0].holdMs, 1800);
   assert.equal(plan.steps[0].durationMs, 3000);
-  // Elo em modo bloco: câmera 2.400 + foco 800 + hold 2.000.
-  assert.equal(plan.steps[1].moveMs, POST_MATCH_ELO_CAMERA_MS + ELO_FOCUS_MS);
+  // Elo em modo bloco (roleta pós-partida): movimento 2.360 + hold 2.000.
+  assert.equal(plan.steps[1].moveMs, ELO_REEL_POST_REVEAL_END_MS);
+  assert.equal(plan.steps[1].moveMs, 2360);
   assert.equal(plan.steps[1].holdMs, POST_MATCH_ELO_HOLD_MS);
-  assert.equal(plan.steps[1].durationMs, 3200 + POST_MATCH_ELO_HOLD_MS);
+  assert.equal(plan.steps[1].durationMs, 2360 + POST_MATCH_ELO_HOLD_MS);
   // Posição
   assert.equal(plan.steps[2].moveMs, 1400);
   assert.equal(plan.steps[2].holdMs, 1800);
@@ -285,7 +303,7 @@ test('cena 1: cada bloco tem movimento longo + hold e o resumo tem hold de 2,6 s
   assert.equal(plan.steps[3].durationMs, 320 + 2600 + 220);
   assert.equal(plan.finalHoldMs, 2600);
   assert.equal(plan.fadeMs, 220);
-  assert.equal(plan.totalMs, 3000 + (3200 + POST_MATCH_ELO_HOLD_MS) + 3200 + (320 + 2600 + 220));
+  assert.equal(plan.totalMs, 3000 + (2360 + POST_MATCH_ELO_HOLD_MS) + 3200 + (320 + 2600 + 220));
   // Um bloco só: OP + resumo.
   const one = ratingCeremonyPlan(rating({ op: 10 }), rating({ op: 20 }));
   assert.equal(one.steps.length, 2);
@@ -298,7 +316,7 @@ test('cena 1: cada bloco tem movimento longo + hold e o resumo tem hold de 2,6 s
   });
 });
 
-test('cena 2: elo isolado usa câmera 2,6 s + foco 800 ms + hold 2,6 s', () => {
+test('cena 2: elo isolado usa roleta 3.340 ms + hold 2.600 ms', () => {
   const onlyElo = ratingCeremonyPlan(
     rating({ op: 100, elo: 'COMPETIDOR', subdivision: 1, position: 3 }),
     rating({ op: 100, elo: 'CAMPEAO', subdivision: 4, position: 3 }),
@@ -306,45 +324,67 @@ test('cena 2: elo isolado usa câmera 2,6 s + foco 800 ms + hold 2,6 s', () => {
   assert.equal(onlyElo.kind, 'elo');
   assert.equal(onlyElo.blocks.length, 1);
   assert.equal(onlyElo.blocks[0].kind, 'elo');
-  assert.equal(ELO_CAMERA_MS, 2600);
-  assert.equal(ELO_FOCUS_MS, 800);
+  assert.equal(ELO_REEL_REVEAL_END_MS, 3340);
   assert.equal(ELO_FINAL_HOLD_MS, 2600);
-  assert.equal(
-    onlyElo.totalMs,
-    ELO_CAMERA_MS + ELO_FOCUS_MS + ELO_FINAL_HOLD_MS + CEREMONY_FADE_MS,
-  );
+  assert.equal(onlyElo.totalMs, 3340 + 2600 + CEREMONY_FADE_MS);
   assert.ok(onlyElo.totalMs >= 6000);
   assert.deepEqual(
     onlyElo.steps.map((step) => step.name),
     ['elo', 'final'],
   );
-  assert.equal(onlyElo.steps[0].durationMs, ELO_CAMERA_MS + ELO_FOCUS_MS);
-  assert.equal(onlyElo.finalHoldMs, ELO_FINAL_HOLD_MS);
-  // 2 degraus: +650 ms; teto de 4,6 s.
-  assert.equal(eloCameraMs(1), 2600);
-  assert.equal(eloCameraMs(2), 3250);
-  assert.equal(eloCameraMs(4), 4550);
-  assert.equal(eloCameraMs(10), ELO_CAMERA_MAX_MS);
+  assert.equal(onlyElo.steps[0].durationMs, 3340);
+  assert.equal(onlyElo.finalHoldMs, 2600);
 });
 
-test('cena 2: câmera sobe na subida, desce na queda e Lenda tem rampa e hold próprios', () => {
+test('cena 2: roleta dá o sorteio real (K passos cíclicos) em subida, queda e LENDA', () => {
   assert.deepEqual(ELO_LADDER_TOP_DOWN, ['lenda', 'coroado', 'campeao', 'competidor', 'iniciado']);
   assert.equal(eloLadderIndex('lenda'), 0);
   assert.equal(eloLadderIndex('iniciado'), 4);
-  const up = eloLadderMove('competidor', 'campeao');
-  assert.equal(up.moves, 'up');
-  assert.ok(up.endIndex < up.startIndex);
-  const down = eloLadderMove('campeao', 'competidor');
-  assert.equal(down.moves, 'down');
-  assert.ok(down.endIndex > down.startIndex);
-  const lenda = eloLadderMove('coroado', 'lenda');
-  assert.equal(lenda.moves, 'up');
-  assert.equal(lenda.endIndex, 0);
-  const unknown = eloLadderMove(null, 'lenda');
-  assert.equal(unknown.startIndex, 0);
-  assert.equal(unknown.endIndex, 0);
-  assert.equal(unknown.moves, 'none');
-  assert.equal(unknown.startsAtTop, true);
+  // Ordem cíclica: INICIADO(4) → COMPETIDOR(3) → CAMPEÃO(2) → COROADO(1) → LENDA(0).
+  const fromIniciado = eloReelSteps('iniciado', 'competidor', 'isolated', false);
+  assert.equal(fromIniciado.startIndex, 4);
+  assert.equal(fromIniciado.endIndex, 3);
+  assert.equal(fromIniciado.kMin, 1);
+  assert.equal(fromIniciado.K, 11);
+  assert.ok(fromIniciado.K >= 8 && fromIniciado.K <= 12);
+  assert.equal((fromIniciado.startIndex - fromIniciado.K + 5 * 4) % 5, fromIniciado.endIndex);
+
+  // K sempre ≡ (start − end) mod 5, ≥ mínimo do modo e ≤ 14.
+  for (const from of ['lenda', 'coroado', 'campeao', 'competidor', 'iniciado', null]) {
+    for (const to of ['lenda', 'coroado', 'campeao', 'competidor', 'iniciado']) {
+      const lenda = to === 'lenda' && from !== 'lenda';
+      for (const mode of ['isolated', 'post-match']) {
+        const r = eloReelSteps(from, to, mode, lenda);
+        assert.ok(r.K >= 1 && r.K <= 14);
+        assert.equal(
+          (((r.startIndex - r.K) % 5) + 5) % 5,
+          r.endIndex,
+          `K deve travar no destino (${from}→${to}, ${mode})`,
+        );
+        const minimum = lenda ? (mode === 'isolated' ? 11 : 9) : mode === 'isolated' ? 8 : 7;
+        assert.ok(r.K >= minimum, `${from}→${to} ${mode}: K=${r.K} < ${minimum}`);
+        if (from === null) {
+          assert.equal(r.startIndex, 4, 'colocação começa em INICIADO');
+        }
+      }
+    }
+  }
+  // Mesma divisão (COROADO III → II): volta completa em vez de 0 passos.
+  const same = eloReelSteps('coroado', 'coroado', 'isolated', false);
+  assert.equal(same.kMin, 5);
+  assert.equal(same.K, 10);
+  const samePost = eloReelSteps('coroado', 'coroado', 'post-match', false);
+  assert.equal(samePost.K, 10);
+  // Faixas da LENDA: 11..14 isolado, 9..13 pós-partida.
+  assert.equal(eloReelSteps('coroado', 'lenda', 'isolated', true).K, 11);
+  assert.equal(eloReelSteps('iniciado', 'lenda', 'isolated', true).K, 14);
+  assert.equal(eloReelSteps('iniciado', 'lenda', 'post-match', true).K, 9);
+  assert.equal(eloReelSteps('coroado', 'lenda', 'post-match', true).K, 11);
+  assert.equal(eloReelSteps(null, 'lenda', 'isolated', true).K, 14);
+  assert.equal(eloReelSteps(null, 'lenda', 'post-match', true).K, 9);
+});
+
+test('cena 2: fases da roleta, tranca, Lenda e pós-partida nos tempos do storyboard', () => {
   const isolatedBlock = {
     kind: 'elo',
     fromKey: 'competidor',
@@ -356,24 +396,77 @@ test('cena 2: câmera sobe na subida, desce na queda e Lenda tem rampa e hold pr
     inLegend: false,
     label: 'CAMPEÃO IV',
   };
-  const isolated = eloCeremonyPlan(isolatedBlock);
-  assert.equal(isolated.kind, 'elo');
-  assert.equal(isolated.totalMs, 2600 + 800 + 2600 + 220);
+  assert.equal(ELO_REEL_ROW_STEP_COMPACT, 336);
+  assert.equal(ELO_REEL_ROW_STEP, 360);
+  assert.equal(ELO_REEL_ANT_MS, 180);
+  assert.equal(ELO_REEL_LAUNCH_MS, 220);
+  assert.equal(ELO_REEL_CRUISE_MS, 930);
+  assert.equal(ELO_REEL_DECEL_MS, 1450);
+  assert.equal(ELO_REEL_LOCK_MS, 360);
+  assert.equal(ELO_REEL_HITSTOP_MS, 100);
   const timing = eloBlockTiming(isolatedBlock, 'isolated');
-  assert.equal(timing.steps, 1);
-  assert.equal(timing.cameraMs, 2600);
-  assert.equal(timing.moveMs, 3400);
+  assert.equal(timing.lenda, false);
+  assert.equal(timing.fromPlacement, false);
+  assert.equal(timing.steps, 11);
+  assert.equal(timing.antMs, 180);
+  assert.equal(timing.launchMs, 220);
+  assert.equal(timing.cruiseMs, 930);
+  assert.equal(timing.spinMs, 1150);
+  assert.equal(timing.spinEndMs, 1330);
+  assert.equal(timing.decelMs, 1450);
+  assert.equal(timing.lockStartMs, 2780);
+  assert.equal(timing.hitStopMs, 100);
+  assert.equal(timing.hitStopEndMs, 2880);
+  assert.equal(timing.lockEndMs, 3140);
+  assert.equal(timing.lockMs, 360);
+  assert.equal(timing.reelMs, 3140);
+  assert.equal(timing.revealStartMs, 2960);
+  assert.equal(timing.moveMs, 3340);
   assert.equal(timing.holdMs, 2600);
-  const twoSteps = eloBlockTiming(
-    { ...isolatedBlock, fromKey: 'iniciado', toKey: 'campeao' },
-    'isolated',
-  );
-  assert.equal(twoSteps.steps, 2);
-  assert.equal(twoSteps.cameraMs, 3250);
-  // Lenda: rampa 1.000 + 180 por degrau extra, teto 1.540; coreografia 2,4 s.
-  assert.equal(lendaRampMs(1), 1000);
-  assert.equal(lendaRampMs(2), 1180);
-  assert.equal(lendaRampMs(10), ELO_LENDA_RAMP_MAX_MS);
+  assert.equal(timing.blurEndMs, 1961);
+  assert.equal(timing.blurUnmountMs, 2041);
+  assert.equal(timing.bounceBack, -4);
+  assert.equal(timing.cutMs, null);
+  const isolated = eloCeremonyPlan(isolatedBlock);
+  assert.equal(isolated.totalMs, 3340 + 2600 + 220);
+
+  // Pós-partida (modo bloco, mais curto): 2.360 ms + hold 2.000 ms.
+  const post = eloBlockTiming(isolatedBlock, 'post-match');
+  assert.equal(post.antMs, 150);
+  assert.equal(post.launchMs, 180);
+  assert.equal(post.cruiseMs, 560);
+  assert.equal(post.spinEndMs, 890);
+  assert.equal(post.decelMs, 1000);
+  assert.equal(post.lockStartMs, 1890);
+  assert.equal(post.hitStopMs, 90);
+  assert.equal(post.lockEndMs, 2190);
+  assert.equal(post.revealStartMs, 2060);
+  assert.equal(post.moveMs, 2360);
+  assert.equal(post.holdMs, 2000);
+  assert.equal(post.blurEndMs, 1325);
+
+  // Queda: hit-stop 110, bounce amortecido até 3.190, sem bounce negativo.
+  const downBlock = { ...isolatedBlock, direction: 'down' };
+  const down = eloBlockTiming(downBlock, 'isolated');
+  assert.equal(down.hitStopMs, 110);
+  assert.equal(down.lockStartMs, 2780);
+  assert.equal(down.bounceBack, 0);
+  assert.equal(down.lockEndMs, 3190);
+  assert.equal(down.moveMs, 3340);
+  assert.equal(down.holdMs, 2600);
+  assert.equal(eloReelOvershoot(true, 'down', false, 'isolated'), 6);
+  assert.equal(eloReelOvershoot(false, 'down', false, 'isolated'), 8);
+  assert.equal(eloReelOvershoot(true, 'up', false, 'isolated'), 14);
+  assert.equal(eloReelOvershoot(false, 'up', false, 'isolated'), 16);
+  assert.equal(eloReelOvershoot(true, 'up', false, 'post-match'), 10);
+  assert.equal(eloReelOvershoot(false, 'up', false, 'post-match'), 12);
+  assert.equal(eloReelTranco(true, 'up', false, 'isolated'), 5);
+  assert.equal(eloReelTranco(true, 'down', false, 'isolated'), 8);
+  assert.equal(eloReelTranco(false, 'down', false, 'isolated'), 9);
+  assert.equal(eloReelTranco(true, 'lenda', true, 'isolated'), 7);
+  assert.equal(eloReelTranco(true, 'lenda', true, 'post-match'), 6);
+
+  // LENDA: roleta até R=3.150 (isolado) / 2.200 (pós) + cartaz 1.600 ms.
   const lendaBlock = {
     ...isolatedBlock,
     fromKey: 'coroado',
@@ -382,36 +475,139 @@ test('cena 2: câmera sobe na subida, desce na queda e Lenda tem rampa e hold pr
     inLegend: true,
     label: 'LENDA',
   };
-  assert.equal(ELO_LENDA_AFTER_RAMP_MS, 1600);
+  assert.equal(ELO_LENDA_POSTER_MS, 1600);
   const lendaTiming = eloBlockTiming(lendaBlock, 'isolated');
   assert.equal(lendaTiming.lenda, true);
-  assert.equal(lendaTiming.cameraMs, 1000);
-  assert.equal(lendaTiming.moveMs, 1000 + ELO_LENDA_AFTER_RAMP_MS);
-  assert.equal(lendaTiming.moveMs, 2600);
+  assert.equal(lendaTiming.steps, 11);
+  assert.equal(lendaTiming.antMs, 180);
+  assert.equal(lendaTiming.spinEndMs, 1330);
+  assert.equal(lendaTiming.decelMs, 1400);
+  assert.equal(lendaTiming.lockStartMs, 2730);
+  assert.equal(lendaTiming.hitStopMs, ELO_LENDA_HITSTOP_MS);
+  assert.equal(lendaTiming.hitStopEndMs, 2870);
+  assert.equal(lendaTiming.lockMs, ELO_LENDA_LOCK_MS);
+  assert.equal(lendaTiming.cutMs, ELO_LENDA_CUT_MS);
+  assert.equal(lendaTiming.cutMs, 3150);
+  assert.equal(lendaTiming.posterMs, 1600);
+  assert.equal(lendaTiming.posterMetaStartMs, 3150 + 860);
+  assert.equal(lendaTiming.moveMs, 3150 + 1600);
+  assert.equal(lendaTiming.moveMs, 4750);
   assert.equal(lendaTiming.holdMs, ELO_LENDA_HOLD_MS);
-  const postLenda = eloBlockTiming(lendaBlock, 'post-match');
-  assert.equal(postLenda.moveMs, 1000 + 1600);
-  assert.equal(postLenda.holdMs, POST_MATCH_ELO_LENDA_HOLD_MS);
+  assert.equal(lendaTiming.blurEndMs, 1940);
+  assert.equal(lendaTiming.bounceBack, -5);
   const lendaPlan = eloCeremonyPlan(lendaBlock);
-  assert.equal(lendaPlan.totalMs, 1000 + 1600 + 3200 + 220);
-  // 4 degraus até a Lenda: rampa 1.540 + cartaz 1.600 = 3.140 ms.
-  const lendaMax = eloBlockTiming({ ...lendaBlock, fromKey: 'iniciado' }, 'isolated');
-  assert.equal(lendaMax.cameraMs, 1540);
-  assert.equal(lendaMax.moveMs, 1540 + 1600);
-  // Veio da colocação: conta 1 degrau (rampa 1.000 + 1.600).
-  const lendaFromPlacement = eloBlockTiming({ ...lendaBlock, fromKey: null }, 'isolated');
-  assert.equal(lendaFromPlacement.moveMs, 1000 + 1600);
-  // Veio da colocação: sem câmera; entrada 900 (isolado) / 700 (bloco) + foco 800.
+  assert.equal(lendaPlan.totalMs, 4750 + 3200 + 220);
+  const postLenda = eloBlockTiming(lendaBlock, 'post-match');
+  assert.equal(postLenda.antMs, 150);
+  assert.equal(postLenda.spinEndMs, 890);
+  assert.equal(postLenda.decelMs, 950);
+  assert.equal(postLenda.lockStartMs, 1840);
+  assert.equal(postLenda.hitStopMs, 120);
+  assert.equal(postLenda.cutMs, ELO_LENDA_POST_CUT_MS);
+  assert.equal(postLenda.cutMs, 2200);
+  assert.equal(postLenda.moveMs, 2200 + 1600);
+  assert.equal(postLenda.moveMs, 3800);
+  assert.equal(postLenda.holdMs, POST_MATCH_ELO_LENDA_HOLD_MS);
+  assert.equal(postLenda.holdMs, 2800);
+  assert.equal(postLenda.revealStartMs, 2200);
+  assert.equal(postLenda.blurEndMs, 1304);
+
+  // Veio da colocação: mesma roleta começando em INICIADO (sem entrada sem roleta).
   const fromPlacementBlock = { ...isolatedBlock, fromKey: null };
   const entryIsolated = eloBlockTiming(fromPlacementBlock, 'isolated');
   assert.equal(entryIsolated.fromPlacement, true);
-  assert.equal(entryIsolated.cameraMs, 0);
-  assert.equal(entryIsolated.entryMs, ELO_ENTRY_MS);
-  assert.equal(entryIsolated.moveMs, 900 + 800);
+  assert.equal(entryIsolated.startIndex, 4);
+  assert.equal(entryIsolated.moveMs, 3340);
+  assert.equal(entryIsolated.holdMs, 2600);
+  assert.equal(entryIsolated.steps, eloReelSteps(null, 'campeao', 'isolated', false).K);
   const entryPost = eloBlockTiming(fromPlacementBlock, 'post-match');
-  assert.equal(entryPost.entryMs, 700);
-  assert.equal(entryPost.moveMs, 700 + 800);
+  assert.equal(entryPost.startIndex, 4);
+  assert.equal(entryPost.moveMs, 2360);
   assert.equal(entryPost.holdMs, POST_MATCH_ELO_HOLD_MS);
+  const lendaFromPlacement = eloBlockTiming({ ...lendaBlock, fromKey: null }, 'isolated');
+  assert.equal(lendaFromPlacement.startIndex, 4);
+  assert.equal(lendaFromPlacement.moveMs, 4750);
+});
+
+test('Q-121.1: blur por ghosts (envelope de velocidade, opacidades e amostras da tira)', () => {
+  assert.deepEqual(ELO_REEL_BLUR_LAGS, [12, 28, 48, 72]);
+  assert.deepEqual(ELO_REEL_BLUR_LAGS_NORMAL, [14, 32, 54, 80]);
+  assert.deepEqual(ELO_REEL_BLUR_OPACITY, [0.55, 0.4, 0.28, 0.18]);
+  assert.equal(eloReelBlur(0, 10), 0);
+  assert.ok(Math.abs(eloReelBlur(0.18 * 10, 10) - 0) < 1e-9);
+  assert.ok(Math.abs(eloReelBlur(0.63 * 10, 10) - 1) < 1e-9);
+  assert.equal(eloReelBlur(10, 10), 1);
+  assert.equal(eloReelBlur(20, 10), 1);
+  assert.equal(eloReelBlur(10, 0), 0);
+  assert.equal(eloReelBlurOpacity(1, 1), 0.55);
+  assert.equal(eloReelBlurOpacity(0.5, 2), 0.2);
+  assert.equal(eloReelBlurOpacity(0.5, 4), 0.09);
+  assert.equal(eloReelBlurOpacity(1, 9), 0);
+  assert.equal(eloReelBlurOpacity(0, 1), 0);
+
+  const block = {
+    kind: 'elo',
+    fromKey: 'competidor',
+    toKey: 'campeao',
+    fromLabel: 'COMPETIDOR I',
+    toLabel: 'CAMPEÃO IV',
+    op: 100,
+    direction: 'up',
+    inLegend: false,
+    label: 'CAMPEÃO IV',
+  };
+  const timing = eloBlockTiming(block, 'isolated');
+  const rowStep = eloReelRowStep(true);
+  assert.equal(rowStep, 336);
+  assert.equal(eloReelRowStep(false), 360);
+  assert.equal(eloReelAntDip(true), 14);
+  assert.equal(eloReelAntDip(false), 16);
+  assert.deepEqual(eloReelBlurLags(true), [12, 28, 48, 72]);
+  assert.deepEqual(eloReelBlurLags(false), [14, 32, 54, 80]);
+  const overshoot = eloReelOvershoot(true, 'up', false, 'isolated');
+  const K = timing.steps;
+  const vmax = eloReelVmax(timing, rowStep, K, overshoot);
+  assert.ok(vmax > 0);
+  const blurSamples = eloReelBlurSamples(timing, rowStep, K, overshoot);
+  const blurAt = (ms) => {
+    const sample = blurSamples.find((item) => item.ms === ms);
+    assert.ok(sample, `amostra de blur em ${ms} ms`);
+    return sample.value;
+  };
+  // Antecipação sem blur; cruzeiro saturado; desaceleração zera antes da tranca.
+  assert.equal(blurAt(0), 0);
+  assert.equal(blurAt(timing.antMs), 0);
+  assert.equal(blurAt(timing.antMs + timing.launchMs), 1);
+  assert.equal(blurAt(timing.spinEndMs), 1);
+  assert.equal(blurAt(timing.lockStartMs), 0);
+  assert.equal(blurAt(timing.moveMs), 0);
+  assert.ok(blurSamples.every((sample) => sample.ms >= 0 && sample.ms <= timing.moveMs));
+  assert.ok(blurSamples.every((sample) => sample.value >= 0 && sample.value <= 1));
+  // A ~43% da desaceleração o blur já chegou a zero (comportamento suave).
+  assert.ok(timing.blurEndMs < timing.lockStartMs);
+  assert.ok(timing.blurEndMs > timing.spinEndMs);
+
+  const position = eloReelPositionSamples(timing, rowStep, K, overshoot);
+  const at = (ms) => {
+    const sample = position.find((item) => item.ms === ms);
+    assert.ok(sample, `amostra de posição em ${ms} ms`);
+    return sample.value;
+  };
+  const base = K * rowStep;
+  // Antecipação recua contra o giro (−14 dp compacto).
+  assert.equal(at(0), 0);
+  assert.equal(at(timing.antMs), -14);
+  // No fim da desaceleração e no hit-stop a tira está em K·rowStep + overshoot.
+  assert.ok(Math.abs(at(timing.lockStartMs) - (base + overshoot)) < 1e-6);
+  assert.ok(Math.abs(at(timing.hitStopEndMs) - (base + overshoot)) < 1e-6);
+  // Bounce: passa por −4 dp e assenta no centro (K·rowStep) antes do hold.
+  assert.ok(Math.abs(at(timing.hitStopEndMs + timing.bounce1Ms) - (base - 4)) < 1e-6);
+  assert.equal(at(timing.lockEndMs), base);
+  assert.equal(at(timing.moveMs), base);
+  assert.ok(position.every((sample) => sample.ms >= 0 && sample.ms <= timing.moveMs));
+  // A tira desce sempre: o mínimo acontece na antecipação e o máximo na tranca.
+  const maxValue = Math.max(...position.map((sample) => sample.value));
+  assert.ok(Math.abs(maxValue - (base + overshoot)) < 1e-6);
 });
 
 test('toque: acelera movimento, respeita guarda de 150 ms no hold e fecha o final', () => {
@@ -453,7 +649,7 @@ test('timeline: quadro por tempo, pulo e reduced motion', () => {
   assert.equal(holding.holding, true);
   const eloStep = ceremonyFrame(plan, 3000 + 1200);
   assert.equal(eloStep.step, 'elo');
-  assert.ok(eloStep.progress > 0.37 && eloStep.progress < 0.38);
+  assert.ok(eloStep.progress > 0.5 && eloStep.progress < 0.52);
   const finalStep = ceremonyFrame(plan, plan.totalMs - 100);
   assert.equal(finalStep.step, 'final');
   assert.equal(finalStep.final, true);
@@ -957,25 +1153,6 @@ test('saldo de chaves do servidor: balance/available/keys com fallback', () => {
   assert.equal(lobbyKeysBalanceOf({ balance: Number.NaN }), null);
 });
 
-test('Q-119: opacidade/escala da escada somem a um degrau inteiro (sem resquício)', () => {
-  assert.equal(eloStageOpacity(0, 340), 1);
-  assert.equal(eloStageOpacity(340, 340), 0);
-  assert.equal(eloStageOpacity(680, 340), 0);
-  assert.equal(eloStageOpacity(-340, 340), 0);
-  // Meio caminho entre duas divisões: crossfade ~0.55.
-  const half = eloStageOpacity(170, 340);
-  assert.ok(half > 0.5 && half < 0.6);
-  // Queda: 0,85× a opacidade da subida.
-  assert.ok(Math.abs(eloStageOpacity(170, 340, true) - half * 0.85) < 1e-9);
-  assert.equal(eloStageOpacity(340, 340, true), 0);
-  // Escala: 1 no centro, 0.88 a partir de 55% do passo.
-  assert.equal(eloStageScale(0, 340), 1);
-  assert.ok(Math.abs(eloStageScale(187, 340) - 0.88) < 1e-9);
-  assert.equal(eloStageScale(340, 340), 0.88);
-  assert.equal(eloStageOpacity(0, 0), 0);
-  assert.equal(eloStageScale(0, 0), 0.88);
-});
-
 test('Q-119: direção do OP e do elo tem palavra redundante', () => {
   assert.equal(opDirectionWord('up'), 'SUBIU');
   assert.equal(opDirectionWord('down'), 'DESCEU');
@@ -1017,13 +1194,13 @@ test('pós-partida: bloco de elo (COROADO III → II) faz hold 2000 ms e avança
   assert.equal(eloBlock.toKey, 'coroado');
   assert.equal(eloBlock.direction, 'up');
   assert.equal(eloBlock.label, 'COROADO II');
-  // Bloco de elo no modo pós-partida: câmera 2400 + foco 800 + hold 2000.
-  assert.equal(plan.steps[1].moveMs, 3200);
+  // Bloco de elo no modo pós-partida (roleta): movimento 2.360 + hold 2.000.
+  assert.equal(plan.steps[1].moveMs, 2360);
   assert.equal(plan.steps[1].holdMs, 2000);
-  assert.equal(plan.steps[1].durationMs, 5200);
+  assert.equal(plan.steps[1].durationMs, 4360);
   // A posição só começa depois do movimento + hold do elo.
-  assert.equal(plan.steps[2].startMs, 3000 + 3200 + 2000);
-  assert.equal(plan.steps[2].startMs, 8200);
+  assert.equal(plan.steps[2].startMs, 3000 + 2360 + 2000);
+  assert.equal(plan.steps[2].startMs, 7360);
   // Só OP e Posição usam o `kickerLine` animável; Elo/Colocação/Resumo não.
   assert.equal(ceremonyBlockUsesKickerLine('op'), true);
   assert.equal(ceremonyBlockUsesKickerLine('position'), true);

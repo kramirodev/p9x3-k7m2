@@ -7,11 +7,16 @@ import {
   ELO_LADDER_TOP_DOWN,
   eloBlockTiming,
   eloDirectionWord,
-  eloLadderMove,
-  eloStageOpacity,
-  eloStageScale,
+  eloReelBlurLags,
+  eloReelBlurOpacity,
+  eloReelBlurSamples,
+  eloReelOvershoot,
+  eloReelPositionSamples,
+  eloReelRowStep,
+  eloReelTranco,
   lendaPosterLayout,
   type EloBlock,
+  type EloReelSample,
   type EloTimingMode,
 } from '../state/ceremonies';
 import {
@@ -27,24 +32,21 @@ import { Text } from './text';
 import { ELO_ART } from './tierArt';
 
 /**
- * Cena 2 (elo isolado) e bloco de elo da cena 1.
+ * Cena 2 (elo isolado) e bloco de elo da cena 1 — Q-121.1.
  *
- * Subida/queda: o emblema é a figura central (~74% da largura), a câmera
- * percorre a escada num palco recortado com máscaras pretas de 56 dp, e a
- * opacidade cai a 0 a um degrau de distância (sem resquício de vizinho).
+ * Roleta vertical de divisões: tira cíclica descendo K passos (sorteio real
+ * por todas as 5 divisões), blur por 4 ghost layers atrasadas (só durante o
+ * giro), desaceleração longa, tranco com hit-stop/overshoot/bounce, anel e
+ * revelação. No hold/`Pular`/calma só o emblema destino + anel + ticks + info.
  *
- * Lenda (seção 2.5): cartaz "MANCHETE" — manchete Anton em 3 fatias que
- * travam, faixa vermelha que inverte o terço médio para negativo, emblema
- * carimbado e metadados. Sem halo, raios, estrelas, brilho ou loops.
+ * LENDA: a mesma roleta gira e trava em LENDA; no corte R a roleta é
+ * desmontada e entra o cartaz "MANCHETE" aprovado na Q-119.
  */
-
-type Sample = { ms: number; value: number };
 
 function interpolateSamples(
   clock: Animated.Value,
   totalMs: number,
-  samples: readonly Sample[],
-  extrapolate: 'clamp' | 'extend' = 'clamp',
+  samples: readonly EloReelSample[],
 ): Animated.AnimatedInterpolation<number> {
   const sorted = [...samples].sort((a, b) => a.ms - b.ms);
   const inputRange: number[] = [];
@@ -70,73 +72,24 @@ function interpolateSamples(
       outputRange.unshift(outputRange[0]);
     }
   }
-  return clock.interpolate({ inputRange, outputRange, extrapolate });
+  return clock.interpolate({ inputRange, outputRange, extrapolate: 'clamp' });
 }
 
-function sampleAt(samples: readonly Sample[], ms: number): number {
-  if (samples.length === 0) {
-    return 0;
-  }
-  if (ms <= samples[0].ms) {
-    return samples[0].value;
-  }
-  const last = samples[samples.length - 1];
-  if (ms >= last.ms) {
-    return last.value;
-  }
-  for (let index = 1; index < samples.length; index += 1) {
-    const a = samples[index - 1];
-    const b = samples[index];
-    if (ms <= b.ms) {
-      const span = b.ms - a.ms;
-      const ratio = span > 0 ? (ms - a.ms) / span : 1;
-      return a.value + (b.value - a.value) * ratio;
-    }
-  }
-  return last.value;
-}
-
-const SWEEP_FRACTIONS = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1] as const;
-const SWEEP_VALUES = [0, 0.025, 0.09, 0.21, 0.38, 0.58, 0.76, 0.89, 0.96, 0.99, 1] as const;
-const RAMP_VALUES = [0, 0.006, 0.029, 0.071, 0.133, 0.218, 0.325, 0.456, 0.612, 0.793, 1] as const;
 const OUT_CUBIC_FRACTIONS = [0, 0.25, 0.5, 0.75, 1] as const;
 const OUT_CUBIC_VALUES = [0, 0.578, 0.875, 0.984, 1] as const;
+const SMOOTH_FRACTIONS = [0, 0.25, 0.5, 0.75, 1] as const;
+const SMOOTH_VALUES = [0, 0.15625, 0.5, 0.84375, 1] as const;
 
-function easeOutSamples(start: number, duration: number, from: number, to: number): Sample[] {
+function easeOutSamples(
+  start: number,
+  duration: number,
+  from: number,
+  to: number,
+): EloReelSample[] {
   return OUT_CUBIC_FRACTIONS.map((fraction, index) => ({
     ms: Math.round(start + duration * fraction),
     value: from + (to - from) * OUT_CUBIC_VALUES[index],
   }));
-}
-
-function cameraSamples(
-  cameraMs: number,
-  offsetStart: number,
-  endOffset: number,
-  direction: EloBlock['direction'],
-  lenda: boolean,
-): Sample[] {
-  if (cameraMs <= 0 || (offsetStart === endOffset && !lenda)) {
-    return [
-      { ms: 0, value: endOffset },
-      { ms: Math.max(0, cameraMs), value: endOffset },
-    ];
-  }
-  const curve = lenda ? RAMP_VALUES : SWEEP_VALUES;
-  const samples: Sample[] = SWEEP_FRACTIONS.map((fraction, index) => ({
-    ms: Math.round(cameraMs * fraction),
-    value: offsetStart + (endOffset - offsetStart) * curve[index],
-  }));
-  if (!lenda && direction === 'down') {
-    // Queda: o palco passa 10 dp do centro e volta em 200 ms.
-    const overshoot = offsetStart > 0 ? -10 : 10;
-    samples.push(
-      { ms: cameraMs, value: 0 },
-      { ms: cameraMs + 100, value: overshoot },
-      { ms: cameraMs + 200, value: 0 },
-    );
-  }
-  return samples;
 }
 
 export function EloLadderView({
@@ -170,30 +123,27 @@ export function EloLadderView({
     Math.max(236, Math.min(300, Math.round(width * 0.74))),
     Math.floor(height * 0.42),
   );
-  const rowStep = compact ? 340 : 380;
+  const rowStep = eloReelRowStep(compact);
   const anchorY = Math.round(height * (compact ? 0.43 : 0.44));
 
   const timing = useMemo(() => eloBlockTiming(block, mode), [block, mode]);
-  const move = useMemo(
-    () => eloLadderMove(block.fromKey, block.toKey),
-    [block.fromKey, block.toKey],
-  );
-  const endIndex = move.endIndex;
-  const startIndex = move.startIndex;
-  const totalMs = Math.max(1, timing.moveMs);
-  const cameraMs = timing.cameraMs;
+  const poster = useMemo(() => lendaPosterLayout(width, height), [height, width]);
   const isLenda = timing.lenda;
   const isDown = block.direction === 'down' && !isLenda;
-  const fromPlacement = timing.fromPlacement;
   const staticFinal = reduceMotion || startAtFinal;
-  const rampMs = timing.lendaRampMs ?? 1000;
-  const poster = useMemo(() => lendaPosterLayout(width, height), [height, width]);
+  const totalMs = Math.max(1, timing.moveMs);
+  const K = timing.steps;
+  const overshoot = eloReelOvershoot(compact, block.direction, isLenda, mode);
+  const lags = eloReelBlurLags(compact);
 
   const infoTop = anchorY + emblemD / 2 + 18;
-  const stageBottom = isLenda ? height : Math.max(1, infoTop - 14);
+  const stageBottom = Math.max(1, infoTop - 14);
+  const centerX = width / 2;
 
   const [clock] = useState(() => new Animated.Value(staticFinal ? 1 : 0));
-  const [cut, setCut] = useState(staticFinal || fromPlacement);
+  const [ghostsOn, setGhostsOn] = useState(false);
+  const [ghostsDone, setGhostsDone] = useState(staticFinal || settled);
+  const [cut, setCut] = useState(staticFinal || settled);
   const onMoveDoneRef = useRef(onMoveDone);
   useEffect(() => {
     onMoveDoneRef.current = onMoveDone;
@@ -206,6 +156,7 @@ export function EloLadderView({
   const prevAccelRef = useRef(accelerateTick);
   const completedRef = useRef(staticFinal);
 
+  // Relógio mestre do bloco (roleta + tranca + revelação/cartaz).
   useEffect(() => {
     if (staticFinal) {
       motionIdRef.current += 1;
@@ -283,283 +234,467 @@ export function EloLadderView({
     return () => fast.stop();
   }, [accelerateTick, clock, isLenda, run, staticFinal]);
 
-  // Lenda: em R a escada é desmontada (nenhum vizinho sobra no cartaz).
+  // Ghosts montados só quando o blur começa (v ≥ 0,18·vmax no lançamento) e
+  // desmontados em blurEnd + 80 ms (bem antes da tranca).
+  const blurStartMs = Math.round(timing.antMs + timing.launchMs * Math.sqrt(0.18));
   useEffect(() => {
-    if (!isLenda || staticFinal || fromPlacement || !run || cut) {
+    if (!run || staticFinal || settled || ghostsDone) {
       return;
     }
-    const timer = setTimeout(() => setCut(true), Math.max(0, rampMs));
+    const startTimer = setTimeout(() => setGhostsOn(true), Math.max(0, blurStartMs));
+    const endTimer = setTimeout(() => setGhostsDone(true), Math.max(0, timing.blurUnmountMs));
+    return () => {
+      clearTimeout(startTimer);
+      clearTimeout(endTimer);
+    };
+  }, [blurStartMs, ghostsDone, run, settled, staticFinal, timing.blurUnmountMs]);
+
+  // Lenda: em R (cutMs) a roleta inteira é desmontada e fica só o cartaz.
+  useEffect(() => {
+    if (!isLenda || staticFinal || settled || cut || !run) {
+      return;
+    }
+    const timer = setTimeout(() => setCut(true), Math.max(0, timing.cutMs ?? 0));
     return () => clearTimeout(timer);
-  }, [cut, fromPlacement, isLenda, rampMs, run, staticFinal]);
+  }, [cut, isLenda, run, settled, staticFinal, timing.cutMs]);
 
-  const hideStage = staticFinal || fromPlacement || (isLenda && (cut || accelerateTick > 0));
+  const reelVisible = !staticFinal && !settled && (isLenda ? !cut && accelerateTick === 0 : true);
+  const showGhosts =
+    reelVisible &&
+    run &&
+    ghostsOn &&
+    !ghostsDone &&
+    accelerateTick === 0 &&
+    !staticFinal &&
+    !settled;
 
-  // Câmera (translateY do palco inteiro).
-  const offsetStart = (endIndex - startIndex) * rowStep;
-  const lendaEndOffset = isLenda ? poster.posterCenterY - anchorY : 0;
-  const camSamples = useMemo(
-    () => cameraSamples(cameraMs, offsetStart, lendaEndOffset, block.direction, isLenda),
-    [block.direction, cameraMs, isLenda, lendaEndOffset, offsetStart],
+  // Posição S(t) da tira, blur e células cíclicas (K + 2: linhas −K..+1).
+  const positionSamples = useMemo(
+    () => eloReelPositionSamples(timing, rowStep, K, overshoot),
+    [K, overshoot, rowStep, timing],
   );
-  const cameraFullSamples = useMemo<Sample[]>(() => {
-    const last = camSamples[camSamples.length - 1];
-    if (!last || last.ms >= totalMs) {
-      return camSamples;
-    }
-    return [...camSamples, { ms: totalMs, value: last.value }];
-  }, [camSamples, totalMs]);
-  const stageTranslateY = useMemo(
-    () => interpolateSamples(clock, totalMs, cameraFullSamples),
-    [cameraFullSamples, clock, totalMs],
+  const stripTranslateY = useMemo(
+    () => interpolateSamples(clock, totalMs, positionSamples),
+    [clock, positionSamples, totalMs],
+  );
+  const blurSamples = useMemo(
+    () => eloReelBlurSamples(timing, rowStep, K, overshoot),
+    [K, overshoot, rowStep, timing],
+  );
+  const ghostOpacities = useMemo(
+    () =>
+      [1, 2, 3, 4].map((layer) =>
+        interpolateSamples(
+          clock,
+          totalMs,
+          blurSamples.map((sample) => ({
+            ms: sample.ms,
+            value: eloReelBlurOpacity(sample.value, layer),
+          })),
+        ),
+      ),
+    [blurSamples, clock, totalMs],
+  );
+  const reelCells = useMemo(
+    () =>
+      Array.from({ length: K + 2 }, (_, index) => {
+        const r = -K + index;
+        const symbolIndex = (((timing.startIndex + r) % 5) + 5) % 5;
+        return {
+          key: `row-${r}`,
+          r,
+          symbol: ELO_LADDER_TOP_DOWN[symbolIndex],
+          top: anchorY + r * rowStep - emblemD / 2,
+          isDest: r === -K,
+        };
+      }),
+    [K, anchorY, emblemD, rowStep, timing.startIndex],
   );
 
-  const focusStart = fromPlacement ? timing.entryMs : Math.max(0, cameraMs - 100);
-  const focusEnd = totalMs;
-  const showOnlyDest = staticFinal || settled || fromPlacement;
-
-  const lookTimes = useMemo(() => {
-    const times = new Set<number>();
-    times.add(0);
-    for (const sample of camSamples) {
-      times.add(Math.min(totalMs, sample.ms));
-    }
-    if (!isLenda) {
-      times.add(Math.min(totalMs, focusStart));
-      times.add(Math.min(totalMs, focusStart + 200));
-      times.add(Math.min(totalMs, Math.round((focusStart + focusEnd) / 2)));
-    }
-    times.add(totalMs);
-    return [...times].sort((a, b) => a - b);
-  }, [camSamples, focusEnd, focusStart, isLenda, totalMs]);
-
-  type EmblemAnim = {
-    key: (typeof ELO_LADDER_TOP_DOWN)[number];
-    index: number;
-    size: number;
-    isDest: boolean;
-    opacity: Animated.AnimatedInterpolation<number> | number;
-    scale: Animated.AnimatedInterpolation<number> | number;
-  };
-
-  const emblemAnims = useMemo<EmblemAnim[]>(() => {
-    const result: EmblemAnim[] = [];
-    const keys = ELO_LADDER_TOP_DOWN;
-    for (let index = 0; index < keys.length; index += 1) {
-      const key = keys[index];
-      const isDest = index === endIndex;
-      if (isLenda && key === 'lenda') {
-        // Na rampa o emblema Lenda da escada não é desenhado.
-        continue;
-      }
-      if (showOnlyDest && !isDest) {
-        continue;
-      }
-      if (isLenda) {
-        if (hideStage) {
-          continue;
-        }
-      } else if (hideStage && !isDest) {
-        continue;
-      }
-      const size = emblemD;
-      if (isLenda) {
-        const offset = (index - endIndex) * rowStep;
-        const opacitySamples: Sample[] = [];
-        const scaleSamples: Sample[] = [];
-        for (const time of lookTimes) {
-          if (time >= rampMs) {
-            opacitySamples.push({ ms: time, value: 0 });
-            scaleSamples.push({ ms: time, value: 0.88 });
-            continue;
-          }
-          const translate = sampleAt(cameraFullSamples, time);
-          const d = Math.abs(offset + translate);
-          opacitySamples.push({ ms: time, value: eloStageOpacity(d, rowStep, false) });
-          scaleSamples.push({ ms: time, value: eloStageScale(d, rowStep) });
-        }
-        result.push({
-          key,
-          index,
-          size,
-          isDest,
-          opacity: interpolateSamples(clock, totalMs, opacitySamples),
-          scale: interpolateSamples(clock, totalMs, scaleSamples),
-        });
-        continue;
-      }
-      // Subida/queda normal.
-      const offset = (index - endIndex) * rowStep;
-      if (isDest && fromPlacement) {
-        const opacitySamples: Sample[] = [
-          { ms: 0, value: 0 },
-          { ms: Math.max(1, timing.entryMs), value: 1 },
-          { ms: totalMs, value: 1 },
-        ];
-        const scaleSamples: Sample[] = [
-          { ms: 0, value: 0.86 },
-          { ms: Math.max(1, timing.entryMs), value: 1 },
-          { ms: totalMs, value: 1 },
-        ];
-        result.push({
-          key,
-          index,
-          size,
-          isDest,
-          opacity: interpolateSamples(clock, totalMs, opacitySamples),
-          scale: interpolateSamples(clock, totalMs, scaleSamples),
-        });
-        continue;
-      }
-      const opacitySamples: Sample[] = [];
-      const scaleSamples: Sample[] = [];
-      for (const time of lookTimes) {
-        const translate = sampleAt(cameraFullSamples, time);
-        const d = Math.abs(offset + translate);
-        let opacity = eloStageOpacity(d, rowStep, isDown);
-        let scale = eloStageScale(d, rowStep);
-        if (isDest && time >= focusStart) {
-          const focusRatio = Math.max(
-            0,
-            Math.min(1, (time - focusStart) / Math.max(1, focusEnd - focusStart)),
-          );
-          opacity = isDown ? 1 - 0.45 * focusRatio : 1;
-          if (focusRatio <= 0) {
-            scale = 0.92;
-          } else if (focusRatio < 0.6) {
-            scale = 0.92 + (1.015 - 0.92) * (focusRatio / 0.6);
-          } else {
-            scale = 1.015 - 0.015 * ((focusRatio - 0.6) / 0.4);
-          }
-        } else if (!isDest && time >= focusStart) {
-          // Chegada/foco: resíduo dos outros vai a 0 em 200 ms.
-          const vanish = Math.max(0, Math.min(1, (time - focusStart) / 200));
-          const before = eloStageOpacity(
-            Math.abs(offset + sampleAt(cameraFullSamples, focusStart)),
-            rowStep,
-            isDown,
-          );
-          opacity = before * (1 - vanish);
-          scale = 0.88;
-        }
-        opacitySamples.push({ ms: time, value: opacity });
-        scaleSamples.push({ ms: time, value: scale });
-      }
-      result.push({
-        key,
-        index,
-        size,
-        isDest,
-        opacity: interpolateSamples(clock, totalMs, opacitySamples),
-        scale: interpolateSamples(clock, totalMs, scaleSamples),
-      });
-    }
-    return result;
-  }, [
-    cameraFullSamples,
-    clock,
-    emblemD,
-    endIndex,
-    focusEnd,
-    focusStart,
-    fromPlacement,
-    hideStage,
-    isDown,
-    isLenda,
-    lookTimes,
-    rampMs,
-    rowStep,
-    showOnlyDest,
-    timing.entryMs,
-    totalMs,
-  ]);
-
-  const veilOpacity = interpolateSamples(clock, totalMs, [
+  // Tranca: anel, pulso, véu da queda, tranco do palco.
+  const ringMs = isLenda ? (mode === 'isolated' ? 180 : 150) : mode === 'isolated' ? 160 : 140;
+  const ringOpacity = interpolateSamples(clock, totalMs, [
     { ms: 0, value: 0 },
-    { ms: focusStart, value: 0 },
-    { ms: focusEnd, value: 1 },
+    { ms: timing.lockStartMs, value: 0 },
+    { ms: timing.lockStartMs + ringMs, value: 1 },
+    { ms: totalMs, value: 1 },
+  ]);
+  const ringScale = interpolateSamples(clock, totalMs, [
+    { ms: 0, value: 1.06 },
+    { ms: timing.lockStartMs, value: 1.06 },
+    ...easeOutSamples(timing.lockStartMs, ringMs, 1.06, 1),
+    { ms: totalMs, value: 1 },
+  ]);
+  const pulsePeak = isLenda ? 1.1 : isDown ? 1.04 : 1.08;
+  const pulseMs = isLenda
+    ? mode === 'isolated'
+      ? 320
+      : 240
+    : isDown
+      ? mode === 'isolated'
+        ? 260
+        : 220
+      : mode === 'isolated'
+        ? 280
+        : 240;
+  const pulseEnd = Math.min(totalMs, timing.lockStartMs + pulseMs);
+  const pulseScale = interpolateSamples(clock, totalMs, [
+    { ms: 0, value: 1 },
+    { ms: timing.lockStartMs, value: 1 },
+    { ms: timing.hitStopEndMs, value: pulsePeak },
+    { ms: pulseEnd, value: 1 },
+    { ms: totalMs, value: 1 },
+  ]);
+  const destOpacity = isDown
+    ? interpolateSamples(clock, totalMs, [
+        { ms: 0, value: 1 },
+        { ms: timing.lockStartMs, value: 1 },
+        { ms: timing.lockStartMs + 220, value: 0.55 },
+        { ms: totalMs, value: 0.55 },
+      ])
+    : 1;
+  const veilOpacity = isDown
+    ? interpolateSamples(clock, totalMs, [
+        { ms: 0, value: 0 },
+        { ms: timing.lockStartMs, value: 0 },
+        { ms: timing.lockStartMs + 220, value: 1 },
+        { ms: totalMs, value: 1 },
+      ])
+    : 0;
+  const trancoAmp = eloReelTranco(compact, block.direction, isLenda, mode);
+  const trancoInEnd = timing.lockStartMs + timing.trancoInMs;
+  const trancoSamples: EloReelSample[] = [
+    { ms: 0, value: 0 },
+    { ms: timing.lockStartMs, value: 0 },
+    ...easeOutSamples(timing.lockStartMs, timing.trancoInMs, 0, trancoAmp),
+    ...SMOOTH_FRACTIONS.map((fraction, index) => ({
+      ms: Math.round(trancoInEnd + timing.trancoOutMs * fraction),
+      value: trancoAmp * (1 - SMOOTH_VALUES[index]),
+    })),
+    { ms: totalMs, value: 0 },
+  ];
+  const trancoY = interpolateSamples(clock, totalMs, trancoSamples);
+
+  const centralTickRedOpacity = isDown
+    ? interpolateSamples(clock, totalMs, [
+        { ms: 0, value: 1 },
+        { ms: timing.lockStartMs, value: 1 },
+        { ms: timing.lockStartMs + 160, value: 0 },
+        { ms: totalMs, value: 0 },
+      ])
+    : 1;
+  const centralTickMutedOpacity = isDown
+    ? interpolateSamples(clock, totalMs, [
+        { ms: 0, value: 0 },
+        { ms: timing.lockStartMs, value: 0 },
+        { ms: timing.lockStartMs + 160, value: 1 },
+        { ms: totalMs, value: 1 },
+      ])
+    : 0;
+
+  // Revelação (subida/queda): nome, filete, OP e direção.
+  const isPost = mode === 'post-match';
+  const nameStart = timing.revealStartMs;
+  const nameDuration = isPost ? 240 : 300;
+  const lineStart = nameStart + (isPost ? 30 : 100);
+  const lineDuration = isPost ? 200 : 260;
+  const metaStart = nameStart + (isPost ? 100 : 140);
+  const metaDuration = isPost ? 200 : 240;
+  const nameOpacity = interpolateSamples(clock, totalMs, [
+    { ms: 0, value: 0 },
+    { ms: nameStart, value: 0 },
+    { ms: Math.min(totalMs, nameStart + nameDuration), value: 1 },
+    { ms: totalMs, value: 1 },
+  ]);
+  const nameTranslateY = interpolateSamples(clock, totalMs, [
+    { ms: 0, value: 10 },
+    { ms: nameStart, value: 10 },
+    { ms: Math.min(totalMs, nameStart + nameDuration), value: 0 },
+    { ms: totalMs, value: 0 },
+  ]);
+  const lineScale = interpolateSamples(clock, totalMs, [
+    { ms: 0, value: 0 },
+    { ms: lineStart, value: 0 },
+    { ms: Math.min(totalMs, lineStart + lineDuration), value: 1 },
+    { ms: totalMs, value: 1 },
+  ]);
+  const metaOpacity = interpolateSamples(clock, totalMs, [
+    { ms: 0, value: 0 },
+    { ms: metaStart, value: 0 },
+    { ms: Math.min(totalMs, metaStart + metaDuration), value: 1 },
+    { ms: totalMs, value: 1 },
+  ]);
+  const metaLineScale = interpolateSamples(clock, totalMs, [
+    { ms: 0, value: 0 },
+    { ms: metaStart, value: 0 },
+    { ms: Math.min(totalMs, metaStart + metaDuration), value: 1 },
     { ms: totalMs, value: 1 },
   ]);
 
-  const centerX = width / 2;
+  const directionLabel = eloDirectionWord(block.direction);
+  const showRed = !isDown;
+  const ringSize = emblemD + 14;
+
+  const renderTicks = () => {
+    const offsets = compact ? [-96, 0, 96] : [-104, 0, 104];
+    const tickStyle = (left: number, offset: number) => ({
+      position: 'absolute' as const,
+      left,
+      top: anchorY + offset - 1,
+      width: 18,
+      height: 2,
+    });
+    return (
+      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+        {offsets.map((offset, index) => {
+          const central = index === 1;
+          if (!central) {
+            return (
+              <View key={`tick-${offset}`}>
+                <View
+                  style={[tickStyle(12, offset), { backgroundColor: 'rgba(245,245,247,0.45)' }]}
+                />
+                <View
+                  style={[
+                    tickStyle(width - 30, offset),
+                    { backgroundColor: 'rgba(245,245,247,0.45)' },
+                  ]}
+                />
+              </View>
+            );
+          }
+          if (isLenda) {
+            return (
+              <View key={`tick-${offset}`}>
+                <View style={[tickStyle(12, offset), { backgroundColor: CEREMONY_RED_STRONG }]} />
+                <View
+                  style={[tickStyle(width - 30, offset), { backgroundColor: CEREMONY_RED_STRONG }]}
+                />
+              </View>
+            );
+          }
+          return (
+            <View key={`tick-${offset}`}>
+              <Animated.View
+                style={[
+                  tickStyle(12, offset),
+                  { backgroundColor: CEREMONY_RED_STRONG, opacity: centralTickRedOpacity },
+                ]}
+              />
+              <Animated.View
+                style={[
+                  tickStyle(width - 30, offset),
+                  { backgroundColor: CEREMONY_RED_STRONG, opacity: centralTickRedOpacity },
+                ]}
+              />
+              <Animated.View
+                style={[
+                  tickStyle(12, offset),
+                  { backgroundColor: CEREMONY_MUTED, opacity: centralTickMutedOpacity },
+                ]}
+              />
+              <Animated.View
+                style={[
+                  tickStyle(width - 30, offset),
+                  { backgroundColor: CEREMONY_MUTED, opacity: centralTickMutedOpacity },
+                ]}
+              />
+            </View>
+          );
+        })}
+      </View>
+    );
+  };
+
+  const renderRing = () => (
+    <Animated.View
+      pointerEvents="none"
+      style={{
+        position: 'absolute',
+        left: centerX - ringSize / 2,
+        top: anchorY - ringSize / 2,
+        width: ringSize,
+        height: ringSize,
+        borderRadius: ringSize / 2,
+        borderWidth: isDown ? 1 : 2,
+        borderColor: isDown ? 'rgba(161,161,170,0.35)' : CEREMONY_RED_STRONG,
+        opacity: ringOpacity,
+        transform: [{ scale: ringScale }],
+      }}
+    />
+  );
+
+  const renderStripCells = (ghost: boolean) =>
+    reelCells.map((cell) => {
+      const isBaseDest = cell.isDest && !ghost;
+      if (!isBaseDest) {
+        return (
+          <Image
+            key={`${ghost ? 'g' : 'b'}-${cell.key}`}
+            source={ELO_ART[cell.symbol]}
+            style={{
+              position: 'absolute',
+              left: centerX - emblemD / 2,
+              top: cell.top,
+              width: emblemD,
+              height: emblemD,
+            }}
+            resizeMode="contain"
+            accessibilityIgnoresInvertColors
+          />
+        );
+      }
+      return (
+        <View
+          key={`base-${cell.key}`}
+          style={{
+            position: 'absolute',
+            left: centerX - emblemD / 2,
+            top: cell.top,
+            width: emblemD,
+            height: emblemD,
+          }}
+        >
+          <Animated.View
+            style={{
+              width: emblemD,
+              height: emblemD,
+              opacity: destOpacity,
+              transform: [{ scale: pulseScale }],
+            }}
+          >
+            <Image
+              source={ELO_ART[cell.symbol]}
+              style={{ width: emblemD, height: emblemD }}
+              resizeMode="contain"
+              accessibilityIgnoresInvertColors
+            />
+            {isDown ? (
+              <Animated.View
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  borderRadius: emblemD / 2,
+                  backgroundColor: 'rgba(161,161,170,0.28)',
+                  opacity: veilOpacity,
+                }}
+              />
+            ) : null}
+          </Animated.View>
+        </View>
+      );
+    });
+
+  const renderReelStage = () => (
+    <Animated.View
+      pointerEvents="none"
+      style={[StyleSheet.absoluteFill, { transform: [{ translateY: trancoY }] }]}
+    >
+      <View style={[styles.stageClip, { height: stageBottom }]}>
+        <Animated.View
+          style={[StyleSheet.absoluteFill, { transform: [{ translateY: stripTranslateY }] }]}
+        >
+          {renderStripCells(false)}
+          {showGhosts
+            ? lags.map((lag, layerIndex) => (
+                <Animated.View
+                  key={`ghost-${layerIndex}`}
+                  style={[
+                    StyleSheet.absoluteFill,
+                    {
+                      opacity: ghostOpacities[layerIndex],
+                      transform: [{ translateY: -lag }],
+                    },
+                  ]}
+                >
+                  {renderStripCells(true)}
+                </Animated.View>
+              ))
+            : null}
+        </Animated.View>
+        <StageMasks idBase={maskIdBase} height={stageBottom} />
+      </View>
+      {renderRing()}
+    </Animated.View>
+  );
 
   // ---------------------------------------------------------------------------
-  // Lenda — cartaz "MANCHETE"
+  // LENDA — roleta trava em LENDA e entra o cartaz "MANCHETE"
   // ---------------------------------------------------------------------------
   if (isLenda) {
     const W = poster.width;
-    const H = poster.height;
+    const R = timing.cutMs ?? 0;
     const sliceCount = 3;
-    const stageOpacity = interpolateSamples(clock, totalMs, [
-      { ms: 0, value: 1 },
-      { ms: Math.max(0, rampMs - 1), value: 1 },
-      { ms: rampMs, value: 0 },
-      { ms: totalMs, value: 0 },
-    ]);
-    const posterShiftSamples: Sample[] = [
+    const posterShiftSamples: EloReelSample[] = [
       { ms: 0, value: 0 },
-      { ms: Math.max(0, rampMs - 1), value: 0 },
-      { ms: rampMs, value: 12 },
-      ...easeOutSamples(rampMs, 140, 12, 0),
+      { ms: Math.max(0, R - 1), value: 0 },
+      { ms: R, value: 12 },
+      ...easeOutSamples(R, 140, 12, 0),
       { ms: totalMs, value: 0 },
     ];
     const posterShift = interpolateSamples(clock, totalMs, posterShiftSamples);
 
     const preScaleY = poster.stripHeight > 0 ? 8 / poster.stripHeight : 0.2;
+    // Filete de 8 dp cresce da esquerda para a direita DURANTE A TRANCA da roleta.
     const stripScaleX = interpolateSamples(clock, totalMs, [
       { ms: 0, value: 0 },
-      { ms: rampMs, value: 1 },
+      { ms: timing.lockStartMs, value: 0 },
+      { ms: R, value: 1 },
       { ms: totalMs, value: 1 },
     ]);
     const stripScaleY = interpolateSamples(clock, totalMs, [
       { ms: 0, value: preScaleY },
-      { ms: rampMs, value: preScaleY },
-      ...easeOutSamples(rampMs, 260, preScaleY, 1),
+      { ms: R, value: preScaleY },
+      ...easeOutSamples(R, 260, preScaleY, 1),
       { ms: totalMs, value: 1 },
     ]);
 
     const stampOpacity = interpolateSamples(clock, totalMs, [
       { ms: 0, value: 0 },
-      { ms: rampMs, value: 0 },
-      { ms: Math.min(totalMs, rampMs + 80), value: 1 },
+      { ms: R, value: 0 },
+      { ms: Math.min(totalMs, R + 80), value: 1 },
       { ms: totalMs, value: 1 },
     ]);
     const stampScale = interpolateSamples(clock, totalMs, [
       { ms: 0, value: 1.24 },
-      { ms: rampMs, value: 1.24 },
-      ...easeOutSamples(rampMs, 180, 1.24, 1),
+      { ms: R, value: 1.24 },
+      ...easeOutSamples(R, 180, 1.24, 1),
       { ms: totalMs, value: 1 },
     ]);
 
     const negativeOpacity = interpolateSamples(clock, totalMs, [
       { ms: 0, value: 0 },
-      { ms: Math.min(totalMs, rampMs + 740), value: 0 },
-      { ms: Math.min(totalMs, rampMs + 830), value: 1 },
+      { ms: Math.min(totalMs, R + 740), value: 0 },
+      { ms: Math.min(totalMs, R + 830), value: 1 },
       { ms: totalMs, value: 1 },
     ]);
 
-    const metaStart = rampMs + 860;
-    const metaEnd = Math.min(totalMs, rampMs + 1160);
-    const metaOpacity = interpolateSamples(clock, totalMs, [
+    const metaStartMs = R + 860;
+    const metaEndMs = Math.min(totalMs, R + 1160);
+    const metaOpacityPoster = interpolateSamples(clock, totalMs, [
       { ms: 0, value: 0 },
-      { ms: Math.min(totalMs, metaStart), value: 0 },
-      { ms: metaEnd, value: 1 },
+      { ms: Math.min(totalMs, metaStartMs), value: 0 },
+      { ms: metaEndMs, value: 1 },
       { ms: totalMs, value: 1 },
     ]);
     const metaY = interpolateSamples(clock, totalMs, [
       { ms: 0, value: 10 },
-      { ms: Math.min(totalMs, metaStart), value: 10 },
-      { ms: metaEnd, value: 0 },
+      { ms: Math.min(totalMs, metaStartMs), value: 10 },
+      { ms: metaEndMs, value: 0 },
       { ms: totalMs, value: 0 },
     ]);
     const metaLineScaleX = interpolateSamples(clock, totalMs, [
       { ms: 0, value: 0 },
-      { ms: Math.min(totalMs, rampMs + 940), value: 0 },
-      { ms: Math.min(totalMs, rampMs + 1160), value: 1 },
+      { ms: Math.min(totalMs, R + 940), value: 0 },
+      { ms: Math.min(totalMs, R + 1160), value: 1 },
       { ms: totalMs, value: 1 },
     ]);
 
     const sliceStyles = Array.from({ length: sliceCount }, (_, index) => {
-      const start = rampMs + 300 + index * 60;
+      const start = R + 300 + index * 60;
       const fromX = index === 1 ? 64 : -64;
       return {
         top: poster.mastheadTop + index * poster.sliceHeight,
@@ -598,40 +733,8 @@ export function EloLadderView({
         accessibilityLabel={`Nova divisão: LENDA. ${block.op} OP. ${eloDirectionWord(block.direction)}.`}
         style={[styles.root, { backgroundColor: CEREMONY_BG }]}
       >
-        {/* Palco da escada na rampa: recortado, com máscaras de 56 dp; some em R. */}
-        {!hideStage && !staticFinal ? (
-          <View pointerEvents="none" style={[styles.stageClip, { height: H }]}>
-            <Animated.View
-              style={[
-                StyleSheet.absoluteFill,
-                { opacity: stageOpacity, transform: [{ translateY: stageTranslateY }] },
-              ]}
-            >
-              {emblemAnims.map((emblem) => (
-                <Animated.View
-                  key={emblem.key}
-                  style={{
-                    position: 'absolute',
-                    left: centerX - emblem.size / 2,
-                    top: anchorY + (emblem.index - endIndex) * rowStep - emblem.size / 2,
-                    width: emblem.size,
-                    height: emblem.size,
-                    opacity: emblem.opacity,
-                    transform: [{ scale: emblem.scale }],
-                  }}
-                >
-                  <Image
-                    source={ELO_ART[emblem.key]}
-                    style={{ width: emblem.size, height: emblem.size }}
-                    resizeMode="contain"
-                    accessibilityIgnoresInvertColors
-                  />
-                </Animated.View>
-              ))}
-            </Animated.View>
-            <StageMasks idBase={maskIdBase} height={H} />
-          </View>
-        ) : null}
+        {reelVisible ? renderReelStage() : null}
+        {reelVisible ? renderTicks() : null}
 
         <View style={{ position: 'absolute', left: 20, top: compact ? 54 : 62 }}>
           <CeremonyKicker>Divisão</CeremonyKicker>
@@ -642,7 +745,7 @@ export function EloLadderView({
           pointerEvents="none"
           style={[StyleSheet.absoluteFill, { transform: [{ translateX: posterShift }] }]}
         >
-          {/* Faixa vermelha: filete de 8 dp na rampa que abre na vertical em R. */}
+          {/* Faixa vermelha: filete de 8 dp na tranca que abre na vertical em R. */}
           <Animated.View
             style={{
               position: 'absolute',
@@ -754,7 +857,7 @@ export function EloLadderView({
               right: 20,
               top: poster.metaTop,
               alignItems: 'center',
-              opacity: metaOpacity,
+              opacity: metaOpacityPoster,
               transform: [{ translateY: metaY }],
             }}
           >
@@ -801,96 +904,57 @@ export function EloLadderView({
   }
 
   // ---------------------------------------------------------------------------
-  // Subida / queda / entrada da colocação
+  // Subida / queda / colocação — roleta + resultado limpo
   // ---------------------------------------------------------------------------
-  const nameStart = focusStart;
-  const lineStart = focusStart + 100;
-  const metaStart = focusStart + 120;
-  const nameOpacity = interpolateSamples(clock, totalMs, [
-    { ms: 0, value: 0 },
-    { ms: nameStart, value: 0 },
-    { ms: Math.min(totalMs, nameStart + 300), value: 1 },
-    { ms: totalMs, value: 1 },
-  ]);
-  const nameTranslateY = interpolateSamples(clock, totalMs, [
-    { ms: 0, value: 10 },
-    { ms: nameStart, value: 10 },
-    { ms: Math.min(totalMs, nameStart + 300), value: 0 },
-    { ms: totalMs, value: 0 },
-  ]);
-  const lineScale = interpolateSamples(clock, totalMs, [
-    { ms: 0, value: 0 },
-    { ms: lineStart, value: 0 },
-    { ms: Math.min(totalMs, lineStart + 320), value: 1 },
-    { ms: totalMs, value: 1 },
-  ]);
-  const metaOpacity = interpolateSamples(clock, totalMs, [
-    { ms: 0, value: 0 },
-    { ms: metaStart, value: 0 },
-    { ms: Math.min(totalMs, metaStart + 240), value: 1 },
-    { ms: totalMs, value: 1 },
-  ]);
-  const directionLabel = eloDirectionWord(block.direction);
-  const showRed = !isDown;
-
-  const accessibilityLabel = `Escada de divisões. Nova divisão: ${block.label}. ${block.op} OP. ${directionLabel}.`;
+  const finalEmblem = (
+    <View
+      pointerEvents="none"
+      style={{
+        position: 'absolute',
+        left: centerX - emblemD / 2,
+        top: anchorY - emblemD / 2,
+        width: emblemD,
+        height: emblemD,
+        opacity: isDown ? 0.55 : 1,
+      }}
+    >
+      <Image
+        source={ELO_ART[block.toKey]}
+        style={{ width: emblemD, height: emblemD }}
+        resizeMode="contain"
+        accessibilityIgnoresInvertColors
+      />
+      {isDown ? (
+        <View
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            borderRadius: emblemD / 2,
+            backgroundColor: 'rgba(161,161,170,0.28)',
+          }}
+        />
+      ) : null}
+    </View>
+  );
 
   return (
     <View
       accessible
-      accessibilityLabel={accessibilityLabel}
+      accessibilityLabel={`Roleta de divisões. Nova divisão: ${block.label}. ${block.op} OP. ${directionLabel}.`}
       style={[styles.root, { backgroundColor: CEREMONY_BG }]}
     >
-      {/* Palco recortado em stageBottom = infoTop − 14 dp, com máscaras de 56 dp. */}
-      <View pointerEvents="none" style={[styles.stageClip, { height: stageBottom }]}>
-        <Animated.View
-          style={[StyleSheet.absoluteFill, { transform: [{ translateY: stageTranslateY }] }]}
-        >
-          {emblemAnims.map((emblem) => (
-            <Animated.View
-              key={emblem.key}
-              style={{
-                position: 'absolute',
-                left: centerX - emblem.size / 2,
-                top: anchorY + (emblem.index - endIndex) * rowStep - emblem.size / 2,
-                width: emblem.size,
-                height: emblem.size,
-                opacity: emblem.opacity,
-                transform: [{ scale: emblem.scale }],
-              }}
-            >
-              <Image
-                source={ELO_ART[emblem.key]}
-                style={{ width: emblem.size, height: emblem.size }}
-                resizeMode="contain"
-                accessibilityIgnoresInvertColors
-              />
-              {emblem.isDest && isDown ? (
-                <View
-                  style={[
-                    StyleSheet.absoluteFill,
-                    { borderRadius: emblem.size / 2, overflow: 'hidden' },
-                  ]}
-                >
-                  <Animated.View
-                    style={{
-                      position: 'absolute',
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      borderRadius: emblem.size / 2,
-                      backgroundColor: 'rgba(161,161,170,0.28)',
-                      opacity: veilOpacity,
-                    }}
-                  />
-                </View>
-              ) : null}
-            </Animated.View>
-          ))}
-        </Animated.View>
-        <StageMasks idBase={maskIdBase} height={stageBottom} />
-      </View>
+      {reelVisible ? (
+        renderReelStage()
+      ) : (
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          {finalEmblem}
+          {renderRing()}
+        </View>
+      )}
+      {renderTicks()}
 
       <View style={{ position: 'absolute', left: 20, top: compact ? 54 : 62 }}>
         <CeremonyKicker lineColor={showRed ? CEREMONY_RED_STRONG : CEREMONY_MUTED}>
@@ -937,7 +1001,7 @@ export function EloLadderView({
         {showRed ? (
           <Animated.View
             style={{
-              width: 118,
+              width: 115,
               height: 3,
               marginTop: 6,
               backgroundColor: CEREMONY_RED_STRONG,
@@ -969,18 +1033,31 @@ export function EloLadderView({
           >
             {`${block.op} OP`}
           </Text>
-          <Text
-            maxFontSizeMultiplier={1.2}
-            style={{
-              fontSize: compact ? 11 : 12,
-              lineHeight: 15,
-              fontWeight: '800',
-              letterSpacing: 1.3,
-              color: isDown ? CEREMONY_MUTED : CEREMONY_PAPER,
-            }}
-          >
-            {directionLabel}
-          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            {showRed ? (
+              <Animated.View
+                style={{
+                  width: 18,
+                  height: 2,
+                  backgroundColor: CEREMONY_RED_STRONG,
+                  transformOrigin: 'left center',
+                  transform: [{ scaleX: metaLineScale }],
+                }}
+              />
+            ) : null}
+            <Text
+              maxFontSizeMultiplier={1.2}
+              style={{
+                fontSize: compact ? 11 : 12,
+                lineHeight: 15,
+                fontWeight: '800',
+                letterSpacing: 1.3,
+                color: isDown ? CEREMONY_MUTED : CEREMONY_PAPER,
+              }}
+            >
+              {directionLabel}
+            </Text>
+          </View>
         </Animated.View>
       </View>
     </View>
