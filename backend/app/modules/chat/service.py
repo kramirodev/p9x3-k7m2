@@ -12,6 +12,7 @@ from app.modules.chat.models import LobbyMessage
 from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.matchmaking.models import Lobby, LobbyParticipant
 from app.modules.outbox.service import OutboxService
+from app.modules.profile.player_labels import player_labels
 
 MAX_MESSAGE_LENGTH = 2000
 
@@ -91,6 +92,7 @@ class ChatService:
         )
         self._session.add(message)
         self._session.flush()
+        label = player_labels(self._session, [user_id]).get(user_id)
         OutboxService(self._session).enqueue(
             event_type="lobby.message.created",
             aggregate_type="lobby",
@@ -99,6 +101,8 @@ class ChatService:
                 "message_id": str(message.id),
                 "lobby_id": str(lobby_id),
                 "sender_id": str(user_id),
+                "display_name": label.display_name if label else None,
+                "sender_avatar_url": label.avatar_url if label else None,
                 "body": body,
                 "created_at": moment.isoformat(),
             },

@@ -20,6 +20,8 @@ export type LobbyChatRow = {
   body: string;
   createdAt: string;
   status: LobbyChatRowStatus;
+  /** Nome público do remetente vindo do servidor; nulo cai no fallback. */
+  senderDisplayName?: string | null;
   senderAvatarUrl?: string | null;
   /** Mantida entre tentativas para o servidor devolver o mesmo resultado. */
   idempotencyKey?: string;
@@ -82,6 +84,7 @@ export function lobbyChatMessageFromEvent(value: unknown): ChatMessage | null {
     id: value.id,
     lobby_id: value.lobby_id,
     sender_id: value.sender_id,
+    display_name: typeof value.display_name === 'string' ? value.display_name : null,
     body: value.body,
     created_at: value.created_at,
     sender_avatar_url: typeof value.sender_avatar_url === 'string' ? value.sender_avatar_url : null,
@@ -96,8 +99,21 @@ export function lobbyChatRowFromMessage(message: ChatMessage): LobbyChatRow {
     body: message.body,
     createdAt: message.created_at,
     status: 'sent',
+    senderDisplayName: message.display_name ?? null,
     senderAvatarUrl: message.sender_avatar_url ?? null,
   };
+}
+
+/** Nome exibido na bolha: "Você" para si, nome público se houver, senão fallback. */
+export function lobbyChatSenderName(
+  row: Pick<LobbyChatRow, 'senderDisplayName'>,
+  mine: boolean,
+): string {
+  if (mine) {
+    return 'Você';
+  }
+  const name = row.senderDisplayName?.trim();
+  return name ? name : 'Jogador';
 }
 
 /**
@@ -142,7 +158,12 @@ export function mergeLobbyChatRows(
     if (current.serverId !== null && row.serverId === null) {
       return;
     }
-    merged.set(id, row);
+    // Um evento/GET sem os campos públicos não apaga nome/avatar já resolvidos.
+    merged.set(id, {
+      ...row,
+      senderDisplayName: row.senderDisplayName ?? current.senderDisplayName ?? null,
+      senderAvatarUrl: row.senderAvatarUrl ?? current.senderAvatarUrl ?? null,
+    });
   };
   for (const row of existing) {
     add(row);

@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.modules.avatar.models import UserAvatar
 from app.modules.chat.models import LobbyMessage
 from app.modules.chat.service import (
     ChatAccessDenied,
@@ -19,6 +20,7 @@ from app.modules.identity.clock import ensure_utc
 from app.modules.matchmaking.models import Lobby
 from app.modules.outbox.models import OutboxEvent
 from app.modules.outbox.service import OutboxService
+from app.modules.profile.models import UserProfile
 from tests.helpers_results import END, build_match, make_user
 
 AT = END + timedelta(minutes=2)
@@ -105,3 +107,29 @@ def test_history_is_paginated_and_ordered(db_session: Session) -> None:
         limit=10,
     )
     assert [message.id for message in older] == [first.id]
+
+
+def test_outbox_message_event_carries_public_sender_fields(db_session: Session) -> None:
+    match, users, _, _ = build_match(db_session, checked_in=10)
+    db_session.add(UserProfile(user_id=users[0], display_name="JOGADOR CHAT"))
+    db_session.add(
+        UserAvatar(
+            user_id=users[0],
+            source="upload",
+            storage_key="avatars/chat.jpg",
+            content_type="image/jpeg",
+            size_bytes=10,
+            width=10,
+            height=10,
+        )
+    )
+    db_session.flush()
+
+    ChatService(db_session).send_message(match.lobby_id, users[0], "olá lobby", now=AT)
+    event = db_session.scalars(
+        select(OutboxEvent).where(OutboxEvent.event_type == "lobby.message.created")
+    ).one()
+    assert event.payload["display_name"] == "JOGADOR CHAT"
+    assert event.payload["sender_avatar_url"] == f"/api/v1/users/{users[0]}/avatar/content"
+    assert event.payload["body"] == "olá lobby"
+    assert event.payload["sender_id"] == str(users[0])

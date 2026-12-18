@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
@@ -22,7 +21,6 @@ from app.core.text import (
     escape_like,
 )
 from app.infrastructure.database.dependency import get_session
-from app.modules.avatar.public import avatar_urls_for
 from app.modules.clans.models import Clan, ClanInvite, ClanJoinRequest, ClanMember, ClanReport
 from app.modules.clans.service import (
     MAX_MEMBERS,
@@ -67,6 +65,9 @@ from app.modules.clans.service import (
 )
 from app.modules.identity.clock import utcnow
 from app.modules.identity.sessions import AuthenticatedSession
+from app.modules.profile.player_labels import PlayerLabel as _PlayerLabel
+from app.modules.profile.player_labels import player_label as _player_label
+from app.modules.profile.player_labels import player_labels as _player_labels
 from app.modules.season.service import SeasonNotFound, active_season
 
 router = APIRouter(tags=["clans"])
@@ -226,42 +227,6 @@ def _season(session: Session) -> tuple[UUID | None, str | None]:
     except SeasonNotFound:
         return None, None
     return season.id, season.code
-
-
-@dataclass(frozen=True)
-class _PlayerLabel:
-    display_name: str | None
-    tag: str
-    avatar_url: str | None
-
-
-def _player_labels(session: Session, user_ids: list[UUID]) -> dict[UUID, _PlayerLabel]:
-    """Nome, tag e avatar públicos de vários jogadores, em poucas consultas."""
-
-    from app.modules.identity.models import User
-    from app.modules.profile.models import UserProfile
-
-    unique_ids = list(dict.fromkeys(user_ids))
-    if not unique_ids:
-        return {}
-    rows = session.execute(
-        select(User.id, User.tag, UserProfile.display_name)
-        .outerjoin(UserProfile, UserProfile.user_id == User.id)
-        .where(User.id.in_(unique_ids))
-    ).all()
-    avatars = avatar_urls_for(session, unique_ids)
-    return {
-        row.id: _PlayerLabel(
-            display_name=row.display_name,
-            tag=row.tag,
-            avatar_url=avatars.get(row.id),
-        )
-        for row in rows
-    }
-
-
-def _player_label(session: Session, user_id: UUID) -> _PlayerLabel:
-    return _player_labels(session, [user_id]).get(user_id, _PlayerLabel(None, "", None))
 
 
 def _my_request_summary(request: ClanJoinRequest | None) -> MyRequestSummaryView | None:

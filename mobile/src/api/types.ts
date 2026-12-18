@@ -1071,6 +1071,7 @@ export type ChatMessage = {
   id: string;
   lobby_id: string;
   sender_id: string;
+  display_name?: string | null;
   body: string;
   created_at: string;
   sender_avatar_url?: string | null;

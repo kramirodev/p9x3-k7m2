@@ -23,6 +23,7 @@ from app.modules.chat.service import (
 )
 from app.modules.idempotency import service as idempotency
 from app.modules.identity.sessions import AuthenticatedSession
+from app.modules.profile.player_labels import PlayerLabel, player_labels
 from app.modules.ratelimit.service import RateLimitExceeded
 from app.modules.ratelimit.service import enforce as enforce_rate_limit
 from app.modules.realtime.manager import manager
@@ -36,6 +37,8 @@ class MessageView(BaseModel):
     id: UUID
     lobby_id: UUID
     sender_id: UUID
+    display_name: str | None = None
+    sender_avatar_url: str | None = None
     body: str
     created_at: datetime
 
@@ -72,11 +75,13 @@ def _handle(exc: Exception) -> HTTPException:
     raise exc
 
 
-def _view(message: LobbyMessage) -> MessageView:
+def _view(message: LobbyMessage, label: PlayerLabel | None = None) -> MessageView:
     return MessageView(
         id=message.id,
         lobby_id=message.lobby_id,
         sender_id=message.sender_id,
+        display_name=label.display_name if label else None,
+        sender_avatar_url=label.avatar_url if label else None,
         body=message.body,
         created_at=message.created_at,
     )
@@ -99,7 +104,10 @@ def list_messages(
         )
     except ChatAccessDenied as exc:
         raise _handle(exc) from None
-    return MessagesResponse(messages=[_view(message) for message in messages])
+    labels = player_labels(session, [message.sender_id for message in messages])
+    return MessagesResponse(
+        messages=[_view(message, labels.get(message.sender_id)) for message in messages]
+    )
 
 
 @router.post(
@@ -146,7 +154,8 @@ async def send_message(
             current.user_id,
             payload.body,
         )
-        response = _view(message)
+        labels = player_labels(session, [message.sender_id])
+        response = _view(message, labels.get(message.sender_id))
         idempotency.finish(
             session,
             scope=scope,

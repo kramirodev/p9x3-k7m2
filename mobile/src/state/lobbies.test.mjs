@@ -32,6 +32,7 @@ import {
   lobbyChatReportResultOpen,
   lobbyChatResultAction,
   lobbyChatRowsFromMessages,
+  lobbyChatSenderName,
   lobbyChatTrimmedBody,
   markLobbyChatSendFailed,
   markLobbyChatSendRetrying,
@@ -464,4 +465,113 @@ test('erro do chat vira copy curta sem vazar código', () => {
   assert.equal(lobbyChatErrorCopy('chat_closed'), 'O chat deste lobby foi encerrado.');
   assert.match(lobbyChatErrorCopy('codigo_desconhecido'), /Tente de novo/);
   assert.doesNotMatch(lobbyChatErrorCopy('codigo_desconhecido'), /codigo_desconhecido/);
+});
+
+test('REST do lobby preenche nome e avatar públicos do remetente', () => {
+  const rows = lobbyChatRowsFromMessages([
+    chatMessage({
+      id: 'msg-1',
+      display_name: 'ANA SOUZA',
+      sender_avatar_url: '/api/v1/users/user-a/avatar/content',
+    }),
+    chatMessage({ id: 'msg-2', sender_id: 'user-b' }),
+  ]);
+  const withProfile = rows.find((row) => row.key === 'msg-1');
+  assert.equal(withProfile?.senderDisplayName, 'ANA SOUZA');
+  assert.equal(withProfile?.senderAvatarUrl, '/api/v1/users/user-a/avatar/content');
+  const withoutProfile = rows.find((row) => row.key === 'msg-2');
+  assert.equal(withoutProfile?.senderDisplayName, null);
+  assert.equal(withoutProfile?.senderAvatarUrl, null);
+});
+
+test('evento WS do lobby aceita nome/avatar e mantém compatível o formato antigo', () => {
+  const rich = lobbyChatMessageFromEvent({
+    id: 'msg-2',
+    lobby_id: 'lobby-1',
+    sender_id: 'user-b',
+    display_name: 'BRUNO LIMA',
+    sender_avatar_url: '/api/v1/users/user-b/avatar/content',
+    body: 'Boa',
+    created_at: '2026-12-17T18:00:00.000Z',
+  });
+  assert.equal(rich?.display_name, 'BRUNO LIMA');
+  assert.equal(rich?.sender_avatar_url, '/api/v1/users/user-b/avatar/content');
+
+  const legacy = lobbyChatMessageFromEvent({
+    id: 'msg-3',
+    lobby_id: 'lobby-1',
+    sender_id: 'user-c',
+    body: 'Oi',
+    created_at: '2026-12-17T18:00:01.000Z',
+  });
+  assert.equal(legacy?.id, 'msg-3');
+  assert.equal(legacy?.display_name, null);
+  assert.equal(legacy?.sender_avatar_url, null);
+});
+
+test('merge preserva nome/avatar já resolvidos quando o evento vem sem eles', () => {
+  const resolved = lobbyChatRowsFromMessages([
+    chatMessage({
+      id: 'msg-1',
+      display_name: 'ANA SOUZA',
+      sender_avatar_url: '/api/v1/users/user-a/avatar/content',
+    }),
+  ]);
+  const fromLegacyEvent = lobbyChatRowsFromMessages([chatMessage({ id: 'msg-1', body: 'Boa' })]);
+  const merged = mergeLobbyChatRows(resolved, fromLegacyEvent);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].senderDisplayName, 'ANA SOUZA');
+  assert.equal(merged[0].senderAvatarUrl, '/api/v1/users/user-a/avatar/content');
+
+  // Um payload mais novo com nome/avatar atualizados sobrescreve o anterior.
+  const updated = lobbyChatRowsFromMessages([
+    chatMessage({
+      id: 'msg-1',
+      display_name: 'ANA PEREIRA',
+      sender_avatar_url: '/api/v1/users/user-a/avatar/content?v=2',
+    }),
+  ]);
+  const mergedUpdate = mergeLobbyChatRows(merged, updated);
+  assert.equal(mergedUpdate[0].senderDisplayName, 'ANA PEREIRA');
+  assert.equal(mergedUpdate[0].senderAvatarUrl, '/api/v1/users/user-a/avatar/content?v=2');
+});
+
+test('reconciliação do envio preserva nome/avatar devolvidos pelo servidor', () => {
+  const local = {
+    key: 'local-1',
+    serverId: null,
+    senderId: 'user-a',
+    body: 'oi',
+    createdAt: '2026-12-17T18:00:00.000Z',
+    status: 'sending',
+    idempotencyKey: 'idem-1',
+  };
+  const saved = chatMessage({
+    id: 'server-1',
+    sender_id: 'user-a',
+    display_name: 'ANA SOUZA',
+    sender_avatar_url: '/api/v1/users/user-a/avatar/content',
+  });
+  const reconciled = reconcileLobbyChatSend([local], local.key, saved);
+  assert.equal(reconciled.length, 1);
+  assert.equal(reconciled[0].senderDisplayName, 'ANA SOUZA');
+  assert.equal(reconciled[0].senderAvatarUrl, '/api/v1/users/user-a/avatar/content');
+
+  // Sem os campos públicos no POST, o row fica nulo e cai no fallback.
+  const anonymous = reconcileLobbyChatSend(
+    [local],
+    local.key,
+    chatMessage({ id: 'server-2', sender_id: 'user-b' }),
+  );
+  assert.equal(anonymous[0].senderDisplayName, null);
+  assert.equal(anonymous[0].senderAvatarUrl, null);
+});
+
+test('nome na bolha: Você para si, nome público quando houver e Jogador como fallback', () => {
+  assert.equal(lobbyChatSenderName({ senderDisplayName: 'ANA SOUZA' }, true), 'Você');
+  assert.equal(lobbyChatSenderName({ senderDisplayName: 'ANA SOUZA' }, false), 'ANA SOUZA');
+  assert.equal(lobbyChatSenderName({ senderDisplayName: '  ' }, false), 'Jogador');
+  assert.equal(lobbyChatSenderName({ senderDisplayName: '' }, false), 'Jogador');
+  assert.equal(lobbyChatSenderName({ senderDisplayName: null }, false), 'Jogador');
+  assert.equal(lobbyChatSenderName({}, false), 'Jogador');
 });
