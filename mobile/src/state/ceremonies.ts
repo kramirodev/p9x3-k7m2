@@ -377,6 +377,47 @@ export type CeremonyPlan = {
   fadeMs: number;
 };
 
+export type CeremonyBlockKind = RatingBlock['kind'] | 'final';
+
+/**
+ * Só os blocos OP e Posição desenham o filete animável do kicker
+ * (`CeremonyKicker lineProgress`). Em Elo/Colocação/Resumo o `kickerLine` não
+ * tem view nativa conectada — a transição de entrada não pode depender dele.
+ */
+export function ceremonyBlockUsesKickerLine(kind: CeremonyBlockKind): boolean {
+  return kind === 'op' || kind === 'position';
+}
+
+export type CeremonyNextTarget = {
+  index: number;
+  kind: CeremonyBlockKind;
+  isSummary: boolean;
+  usesKickerLine: boolean;
+};
+
+/** Próximo alvo da máquina de fases: bloco seguinte ou resumo final. */
+export function ceremonyNextBlockTarget(
+  plan: CeremonyPlan,
+  currentIndex: number,
+): CeremonyNextTarget {
+  const nextIndex = Math.max(0, Math.min(plan.blocks.length, currentIndex + 1));
+  if (nextIndex >= plan.blocks.length) {
+    return {
+      index: plan.blocks.length,
+      kind: 'final',
+      isSummary: true,
+      usesKickerLine: false,
+    };
+  }
+  const kind = plan.blocks[nextIndex].kind;
+  return {
+    index: nextIndex,
+    kind,
+    isSummary: false,
+    usesKickerLine: ceremonyBlockUsesKickerLine(kind),
+  };
+}
+
 export type EloTimingMode = 'isolated' | 'post-match';
 
 export type EloBlockTiming = {
