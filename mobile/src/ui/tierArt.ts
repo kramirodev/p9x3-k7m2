@@ -82,6 +82,15 @@ export function eloKeyForTier(tier: string | null | undefined): string | null {
   if (alias) {
     return alias;
   }
+  // Rótulos de colocação com contagem ("EM COLOCAÇÃO (2/5)") e variantes
+  // "provisório/provisional" também apontam para a arte de colocação.
+  if (
+    stripped.startsWith('emcolocacao') ||
+    stripped.startsWith('provisorio') ||
+    stripped.startsWith('provisional')
+  ) {
+    return 'em-colocacao';
+  }
   return TIER_TO_ELO[stripped] ?? null;
 }
 
