@@ -10,14 +10,38 @@ import {
 } from 'react-native';
 
 import {
+  CEREMONY_SKIP_FADE_MS,
+  CEREMONY_SKIP_HOLD_MS,
+  RANKING_AVATAR_OVERSHOOT,
+  RANKING_CAMERA_DECEL_MS,
+  RANKING_CAMERA_LAUNCH_MS,
+  RANKING_COUNT_DELAY_MS,
+  RANKING_COUNT_MS,
   RANKING_ENTER_MS,
   RANKING_FADE_MS,
   RANKING_FOCUS_MS,
-  RANKING_FOCUS_OVERLAP_MS,
+  RANKING_GHOST_OPACITY,
+  RANKING_LOCK_HITSTOP_MS,
+  RANKING_NUMBER_OVERSHOOT,
+  RANKING_OVERSHOOT,
+  RANKING_OVERSHOOT_COMPACT,
+  RANKING_PULSE_DOWN_MS,
+  RANKING_PULSE_SCALE,
+  RANKING_PULSE_START_MS,
+  RANKING_PULSE_UP_MS,
   RANKING_REDUCED_HOLD_MS,
-  CEREMONY_SKIP_FADE_MS,
-  CEREMONY_SKIP_HOLD_MS,
+  RANKING_RING_PULSE_MS,
+  RANKING_STATUS_DELAY_MS,
+  RANKING_TICK_AUX_OFFSET,
+  RANKING_TICK_FADE_MS,
+  RANKING_TRANCO,
+  RANKING_TRANCO_COMPACT,
+  RANKING_TRANCO_IN_MS,
+  RANKING_TRANCO_OUT_MS,
+  rankingBlur,
   rankingCameraPath,
+  rankingCameraSamples,
+  rankingGhostLags,
   rankingSceneStages,
   type RankingPositionChange,
   type RankingSceneRow,
@@ -27,6 +51,7 @@ import {
   CEREMONY_MUTED,
   CEREMONY_PAPER,
   CEREMONY_RED_STRONG,
+  AnimatedCountText,
   CeremonyBackdrop,
   CeremonyKicker,
   CeremonySkip,
@@ -71,9 +96,23 @@ function interpolateSamples(
   return clock.interpolate({ inputRange, outputRange, extrapolate: 'clamp' });
 }
 
-/** bezier(0.4, 0, 0.15, 1) amostrada para um relógio mestre linear. */
-const CAMERA_FRACTIONS = [0, 0.08, 0.16, 0.26, 0.38, 0.5, 0.62, 0.74, 0.84, 0.92, 1] as const;
-const CAMERA_VALUES = [0, 0.01, 0.04, 0.12, 0.27, 0.47, 0.67, 0.84, 0.94, 0.985, 1] as const;
+const OUT_CUBIC_VALUES = [0, 0.578, 0.875, 0.984, 1] as const;
+const SMOOTH_VALUES = [0, 0.15625, 0.5, 0.84375, 1] as const;
+const OUT_FRACTIONS = [0, 0.25, 0.5, 0.75, 1] as const;
+
+function outCubicSamples(startMs: number, durationMs: number, from: number, to: number): Sample[] {
+  return OUT_FRACTIONS.map((fraction, index) => ({
+    ms: Math.round(startMs + durationMs * fraction),
+    value: from + (to - from) * OUT_CUBIC_VALUES[index],
+  }));
+}
+
+function smoothSamples(startMs: number, durationMs: number, from: number, to: number): Sample[] {
+  return OUT_FRACTIONS.map((fraction, index) => ({
+    ms: Math.round(startMs + durationMs * fraction),
+    value: from + (to - from) * SMOOTH_VALUES[index],
+  }));
+}
 
 /** Amostras do foco (impact) para transições de zoom/entrada. */
 const FOCUS_FRACTIONS = [0, 0.12, 0.28, 0.48, 0.68, 0.86, 1] as const;
@@ -166,12 +205,14 @@ function HeroStarLayer({
 }
 
 /**
- * Cena 5 — posição no ranking global.
+ * Cena 5 — posição no ranking global (Q-122: placar + ghosts + trava no Você).
  *
  * A lista tem foto (`PlayerAvatar`) e nome reais; a câmera percorre as linhas
- * com um único relógio mestre e para no `Você`, que se transforma no herói
- * (`#N` gigante, avatar grande, nome, status, estrelas e um estouro único de
- * raios/estrelas). Sem loop; tudo em `transform`/`opacity` no driver nativo.
+ * com um único relógio mestre, com 2 ghosts de blur, overshoot e tranca
+ * (hit-stop + bounce + tranco) e para no `Você`, que se transforma no herói
+ * (`#N` gigante, avatar grande, nome, status com contagem curta, estrelas e um
+ * estouro único de raios/estrelas). Sem loop; tudo em `transform`/`opacity` no
+ * driver nativo.
  */
 export function RankingPositionScene({
   change,
@@ -199,9 +240,8 @@ export function RankingPositionScene({
     [distance, reduceMotion],
   );
   const cameraMs = Math.max(0, stages.cameraMs);
-  const focusMinusOverlap = Math.max(0, RANKING_FOCUS_MS - RANKING_FOCUS_OVERLAP_MS);
-  const moveMs = Math.max(1, cameraMs + (reduceMotion ? 0 : focusMinusOverlap));
-  const focusStartMs = reduceMotion ? 0 : Math.max(0, cameraMs - RANKING_FOCUS_OVERLAP_MS);
+  const focusStartMs = reduceMotion ? 0 : cameraMs + RANKING_LOCK_HITSTOP_MS;
+  const moveMs = reduceMotion ? 1 : Math.max(1, focusStartMs + RANKING_FOCUS_MS);
   const positive = change.direction === 'up' || change.direction === 'entered';
   const isLeft = change.direction === 'left';
 
@@ -271,7 +311,7 @@ export function RankingPositionScene({
     );
   }, [change, meName]);
 
-  // Relógio mestre: câmera + foco.
+  // Relógio mestre: câmera + hit-stop + foco.
   useEffect(() => {
     if (reduceMotion) {
       clock.setValue(1);
@@ -392,23 +432,117 @@ export function RankingPositionScene({
     }
   }, [accelerate, closeScene]);
 
-  if (rows.length === 0) {
-    return null;
-  }
-
-  // Câmera da lista: translateY do palco inteiro.
+  // Câmera da lista: translateY do palco inteiro (sentido do movimento).
   const offsetStart = (path.endIndex - path.startIndex) * rowHeight;
-  const cameraSamples: Sample[] = [];
-  if (cameraMs > 0 && offsetStart !== 0) {
-    for (let index = 0; index < CAMERA_FRACTIONS.length; index += 1) {
-      cameraSamples.push({
-        ms: Math.round(cameraMs * CAMERA_FRACTIONS[index]),
-        value: offsetStart * (1 - CAMERA_VALUES[index]),
-      });
+  const hasTravel = offsetStart !== 0;
+  const cameraDirection = offsetStart === 0 ? 0 : offsetStart > 0 ? 1 : -1;
+  const overshoot = compact ? RANKING_OVERSHOOT_COMPACT : RANKING_OVERSHOOT;
+  const lags = rankingGhostLags(compact);
+  const [ghostsOn, setGhostsOn] = useState(false);
+  const [ghostsDone, setGhostsDone] = useState(reduceMotion);
+
+  // Ghosts: montados só durante o blur da câmera, desmontados em cameraMs−160.
+  useEffect(() => {
+    if (reduceMotion || !hasTravel || phase !== 'running' || accelerated || ghostsDone) {
+      return;
+    }
+    const startTimer = setTimeout(() => setGhostsOn(true), Math.min(130, Math.max(0, cameraMs)));
+    const endTimer = setTimeout(() => setGhostsDone(true), Math.max(0, cameraMs - 160));
+    return () => {
+      clearTimeout(startTimer);
+      clearTimeout(endTimer);
+    };
+  }, [accelerated, cameraMs, ghostsDone, hasTravel, phase, reduceMotion]);
+
+  const showGhosts =
+    !reduceMotion && hasTravel && !accelerated && phase === 'running' && ghostsOn && !ghostsDone;
+
+  const stageSamples: Sample[] = [
+    ...rankingCameraSamples(offsetStart, cameraMs, overshoot).map((sample) => ({
+      ms: sample.ms,
+      value: -cameraDirection * sample.value,
+    })),
+    { ms: moveMs, value: 0 },
+  ];
+  const stageTranslateY = interpolateSamples(clock, moveMs, stageSamples);
+
+  const launchMs = Math.min(RANKING_CAMERA_LAUNCH_MS, Math.max(1, cameraMs / 3));
+  const decelMs = Math.min(RANKING_CAMERA_DECEL_MS, Math.max(1, cameraMs - launchMs));
+  const decelStart = cameraMs - decelMs;
+  const speedRatioAt = (ms: number): number => {
+    if (cameraMs <= 0 || ms <= 0 || ms >= cameraMs) {
+      return 0;
+    }
+    if (ms < launchMs) {
+      return ms / launchMs;
+    }
+    if (ms < decelStart) {
+      return 1;
+    }
+    const u = Math.max(0, Math.min(1, (ms - decelStart) / decelMs));
+    return Math.pow(1 - u, 3);
+  };
+  const blurTimes = new Set<number>([0, cameraMs, cameraMs + 1]);
+  if (cameraMs > 0) {
+    for (let step = 1; step <= 20; step += 1) {
+      blurTimes.add(Math.round((launchMs * step) / 20));
+    }
+    blurTimes.add(Math.round(launchMs));
+    blurTimes.add(Math.round(decelStart));
+    for (let step = 1; step <= 20; step += 1) {
+      blurTimes.add(Math.round(decelStart + (decelMs * step) / 20));
     }
   }
-  cameraSamples.push({ ms: moveMs, value: 0 });
-  const stageTranslateY = boostInterpolation(clock, moveMs, cameraSamples);
+  const blurSamples: Sample[] = [...blurTimes]
+    .filter((ms) => Number.isFinite(ms) && ms >= 0)
+    .sort((a, b) => a - b)
+    .map((ms) => ({
+      ms,
+      value: hasTravel ? rankingBlur(speedRatioAt(ms), 1) : 0,
+    }));
+  const ghostOpacities = RANKING_GHOST_OPACITY.map((baseOpacity) =>
+    interpolateSamples(
+      clock,
+      moveMs,
+      blurSamples.map((sample) => ({ ms: sample.ms, value: baseOpacity * sample.value })),
+    ),
+  );
+  const ghostTranslates = lags.map((lag) =>
+    interpolateSamples(
+      clock,
+      moveMs,
+      stageSamples.map((sample) => ({
+        ms: sample.ms,
+        value: sample.value + cameraDirection * lag,
+      })),
+    ),
+  );
+
+  // Tranco do palco (lista + herói) de 4/5 dp: sai em 60 ms, volta em 100 ms.
+  const trancoAmp = compact ? RANKING_TRANCO_COMPACT : RANKING_TRANCO;
+  const trancoSigned = hasTravel ? -cameraDirection * trancoAmp : 0;
+  const trancoY: Animated.AnimatedInterpolation<number> | number = hasTravel
+    ? interpolateSamples(clock, moveMs, [
+        { ms: 0, value: 0 },
+        { ms: Math.max(0, cameraMs), value: 0 },
+        ...outCubicSamples(cameraMs, RANKING_TRANCO_IN_MS, 0, trancoSigned),
+        ...smoothSamples(cameraMs + RANKING_TRANCO_IN_MS, RANKING_TRANCO_OUT_MS, trancoSigned, 0),
+        { ms: moveMs, value: 0 },
+      ])
+    : 0;
+
+  // Ticks de placar: apagam em 180 ms quando o foco começa e não voltam no hold.
+  const tickOpacityAnim = interpolateSamples(clock, moveMs, [
+    { ms: 0, value: 1 },
+    { ms: Math.max(0, focusStartMs), value: 1 },
+    { ms: Math.max(0, focusStartMs + RANKING_TICK_FADE_MS), value: 0 },
+    { ms: moveMs, value: 0 },
+  ]);
+  const finalStatic =
+    reduceMotion || phase === 'skipped' || phase === 'hold' || phase === 'closing';
+  const showTicks = !finalStatic && !accelerated;
+  const tickOpacity = phase === 'running' && !accelerated ? tickOpacityAnim : 0;
+
   const listOpacity = interpolateSamples(clock, moveMs, [
     { ms: 0, value: 0 },
     { ms: RANKING_ENTER_MS, value: 1 },
@@ -430,24 +564,23 @@ export function RankingPositionScene({
   const meListOpacity = interpolateSamples(clock, moveMs, [
     { ms: 0, value: 1 },
     { ms: focusStartMs + 60, value: 1 },
-    { ms: focusStartMs + 60 + 180, value: 0 },
+    { ms: focusStartMs + 240, value: 0 },
     { ms: moveMs, value: 0 },
   ]);
 
   // Foco: transforma a linha Você no herói.
   const focusFractions = FOCUS_FRACTIONS.map((fraction) => ({
-    ms: focusStartMs + Math.round((moveMs - focusStartMs) * fraction),
+    ms: focusStartMs + Math.round(RANKING_FOCUS_MS * fraction),
     value: fraction,
   }));
-  const heroOpacity =
-    phase === 'skipped' || phase === 'hold' || phase === 'closing' || reduceMotion
-      ? 1
-      : interpolateSamples(clock, moveMs, [
-          { ms: 0, value: 0 },
-          { ms: focusStartMs, value: 0 },
-          { ms: focusStartMs + 120, value: 1 },
-          { ms: moveMs, value: 1 },
-        ]);
+  const heroOpacity = finalStatic
+    ? 1
+    : interpolateSamples(clock, moveMs, [
+        { ms: 0, value: 0 },
+        { ms: focusStartMs, value: 0 },
+        { ms: focusStartMs + 120, value: 1 },
+        { ms: moveMs, value: 1 },
+      ]);
   const heroTranslateY = interpolateSamples(clock, moveMs, [
     { ms: 0, value: initialHeroShift },
     { ms: focusStartMs, value: initialHeroShift },
@@ -455,6 +588,7 @@ export function RankingPositionScene({
       ms: item.ms,
       value: initialHeroShift * (1 - FOCUS_VALUES[Math.round(item.value * 6)]),
     })),
+    { ms: moveMs, value: 0 },
   ]);
   const heroScale = interpolateSamples(clock, moveMs, [
     { ms: 0, value: 0.88 },
@@ -463,24 +597,46 @@ export function RankingPositionScene({
       ms: item.ms,
       value: 0.88 + 0.12 * FOCUS_VALUES[Math.round(item.value * 6)],
     })),
+    { ms: moveMs, value: 1 },
   ]);
-  const avatarScale = interpolateSamples(clock, moveMs, [
-    { ms: 0, value: rowAvatarSize / heroAvatarSize },
-    { ms: focusStartMs, value: rowAvatarSize / heroAvatarSize },
-    ...focusFractions.map((item) => ({
-      ms: item.ms,
-      value:
-        rowAvatarSize / heroAvatarSize +
-        (1 - rowAvatarSize / heroAvatarSize) * FOCUS_VALUES[Math.round(item.value * 6)],
-    })),
-  ]);
+  const overshoot75Ms = focusStartMs + Math.round(RANKING_FOCUS_MS * 0.75);
   const numberScale = interpolateSamples(clock, moveMs, [
     { ms: 0, value: 0.5 },
     { ms: focusStartMs, value: 0.5 },
-    ...focusFractions.map((item) => ({
-      ms: item.ms,
-      value: 0.5 + 0.5 * FOCUS_VALUES[Math.round(item.value * 6)],
-    })),
+    ...outCubicSamples(focusStartMs, RANKING_FOCUS_MS * 0.75, 0.5, RANKING_NUMBER_OVERSHOOT),
+    ...smoothSamples(overshoot75Ms, RANKING_FOCUS_MS * 0.25, RANKING_NUMBER_OVERSHOOT, 1),
+    { ms: moveMs, value: 1 },
+  ]);
+  const avatarRowScale = rowAvatarSize / heroAvatarSize;
+  const avatarScale = interpolateSamples(clock, moveMs, [
+    { ms: 0, value: avatarRowScale },
+    { ms: focusStartMs, value: avatarRowScale },
+    ...outCubicSamples(
+      focusStartMs,
+      RANKING_FOCUS_MS * 0.75,
+      avatarRowScale,
+      RANKING_AVATAR_OVERSHOOT,
+    ),
+    ...smoothSamples(overshoot75Ms, RANKING_FOCUS_MS * 0.25, RANKING_AVATAR_OVERSHOOT, 1),
+    { ms: moveMs, value: 1 },
+  ]);
+  const pulseStartMs = focusStartMs + RANKING_PULSE_START_MS;
+  const pulsePeakMs = Math.min(moveMs, pulseStartMs + RANKING_PULSE_UP_MS);
+  const pulseEndMs = Math.min(moveMs, pulseStartMs + RANKING_PULSE_UP_MS + RANKING_PULSE_DOWN_MS);
+  const pulseScale = interpolateSamples(clock, moveMs, [
+    { ms: 0, value: 1 },
+    { ms: pulseStartMs, value: 1 },
+    { ms: pulsePeakMs, value: RANKING_PULSE_SCALE },
+    { ms: pulseEndMs, value: 1 },
+    { ms: moveMs, value: 1 },
+  ]);
+  const ringPulseEndMs = Math.min(moveMs, pulseStartMs + RANKING_RING_PULSE_MS);
+  const ringOpacity = interpolateSamples(clock, moveMs, [
+    { ms: 0, value: 0.6 },
+    { ms: pulseStartMs, value: 0.6 },
+    { ms: Math.min(moveMs, pulseStartMs + Math.round(RANKING_RING_PULSE_MS / 2)), value: 1 },
+    { ms: ringPulseEndMs, value: 0.85 },
+    { ms: moveMs, value: 0.85 },
   ]);
   const nameStart = focusStartMs + 200;
   const nameOpacity = interpolateSamples(clock, moveMs, [
@@ -495,10 +651,17 @@ export function RankingPositionScene({
     { ms: Math.min(moveMs, nameStart + 300), value: 0 },
     { ms: moveMs, value: 0 },
   ]);
-  const statusStart = Math.max(focusStartMs, moveMs - 240);
+  const statusStart = focusStartMs + RANKING_STATUS_DELAY_MS;
   const statusOpacity = interpolateSamples(clock, moveMs, [
     { ms: 0, value: 0 },
     { ms: statusStart, value: 0 },
+    { ms: Math.min(moveMs, statusStart + 240), value: 1 },
+    { ms: moveMs, value: 1 },
+  ]);
+  const statusLineScale = interpolateSamples(clock, moveMs, [
+    { ms: 0, value: 0 },
+    { ms: statusStart, value: 0 },
+    ...outCubicSamples(statusStart, 180, 0, 1),
     { ms: moveMs, value: 1 },
   ]);
   const staticStarsOpacity = positive
@@ -524,12 +687,106 @@ export function RankingPositionScene({
     { ms: Math.min(moveMs, burstStart + 650), value: 1 },
     { ms: moveMs, value: 1 },
   ]);
-  const finalStatic =
-    reduceMotion || phase === 'skipped' || phase === 'hold' || phase === 'closing';
   const showBurst = burstVisible;
   const starSizes = [6, 8, 10, 12, 14, 8, 12, 10, 14, 6];
   const rayLengths = [60, 74, 66, 90, 64, 82, 70, 86];
   const positionText = change.positionText;
+  const transition = statusTransition(change);
+  const countTransition =
+    change.from != null && change.to != null ? { from: change.from, to: change.to } : null;
+  const countActive = phase === 'running' && !accelerated && !reduceMotion;
+  const tickCenterY = stageTop + rowAnchorY;
+  const tickCenterX = width / 2;
+
+  const renderRows = (ghost: boolean) =>
+    rows.map((row, index) => {
+      const positionLabel = row.position == null ? '—' : `#${String(row.position)}`;
+      const rowPosition = row.isMe ? positionText : positionLabel;
+      const isMeRow = row.isMe;
+      return (
+        <Animated.View
+          key={`${ghost ? 'g' : 'b'}-${row.key}`}
+          style={{
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            top: rowAnchorY + (index - path.endIndex) * rowHeight - rowHeight / 2,
+            height: rowHeight,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+            paddingLeft: isMeRow ? 8 : 0,
+            borderBottomWidth: 1,
+            borderBottomColor: CEREMONY_LINE,
+            borderLeftWidth: isMeRow ? 3 : 0,
+            borderLeftColor: isMeRow ? CEREMONY_RED_STRONG : 'transparent',
+            opacity: isMeRow ? meListOpacity : otherOpacity,
+            transform: [{ scale: isMeRow ? 1 : otherScale }],
+          }}
+        >
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.1}
+            style={[
+              ceremonyDisplay,
+              {
+                width: isMeRow ? 54 : 46,
+                fontSize: compact ? 26 : 28,
+                lineHeight: compact ? 28 : 30,
+                letterSpacing: -0.3,
+                color: isMeRow ? CEREMONY_PAPER : CEREMONY_MUTED,
+                fontVariant: ['tabular-nums'],
+              },
+            ]}
+          >
+            {rowPosition}
+          </Text>
+          <PlayerAvatar avatarUrl={row.avatarUrl} size={rowAvatarSize} borderWidth={1} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.1}
+              style={{
+                fontSize: compact ? 14.5 : 15,
+                lineHeight: 19,
+                fontWeight: '800',
+                color: CEREMONY_PAPER,
+              }}
+            >
+              {row.isMe ? meName : row.name}
+            </Text>
+            {row.metaLabel ? (
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.2}
+                style={{
+                  fontSize: 11.5,
+                  lineHeight: 15,
+                  color: CEREMONY_MUTED,
+                }}
+              >
+                {row.metaLabel}
+              </Text>
+            ) : null}
+          </View>
+          {row.opLabel ? (
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+              style={{
+                fontSize: 12,
+                lineHeight: 16,
+                fontWeight: '800',
+                color: isMeRow ? CEREMONY_PAPER : CEREMONY_MUTED,
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              {row.opLabel}
+            </Text>
+          ) : null}
+        </Animated.View>
+      );
+    });
 
   const content = (
     <View style={{ flex: 1 }} pointerEvents="none">
@@ -537,319 +794,349 @@ export function RankingPositionScene({
         <CeremonyKicker>Ranking global</CeremonyKicker>
       </View>
 
-      {/* Lista: caminho até o Você. */}
-      <View style={[StyleSheet.absoluteFill, { top: stageTop }]}>
-        <Animated.View style={{ flex: 1, opacity: listOpacity }}>
-          <Animated.View
-            style={[StyleSheet.absoluteFill, { transform: [{ translateY: stageTranslateY }] }]}
-          >
-            {rows.map((row, index) => {
-              const positionLabel = row.position == null ? '—' : `#${String(row.position)}`;
-              const rowPosition = row.isMe ? positionText : positionLabel;
-              const isMeRow = row.isMe;
-              return (
-                <Animated.View
-                  key={row.key}
-                  style={{
-                    position: 'absolute',
-                    left: 0,
-                    right: 0,
-                    top: rowAnchorY + (index - path.endIndex) * rowHeight - rowHeight / 2,
-                    height: rowHeight,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 12,
-                    paddingLeft: isMeRow ? 8 : 0,
-                    borderBottomWidth: 1,
-                    borderBottomColor: CEREMONY_LINE,
-                    borderLeftWidth: isMeRow ? 3 : 0,
-                    borderLeftColor: isMeRow ? CEREMONY_RED_STRONG : 'transparent',
-                    opacity: isMeRow ? meListOpacity : otherOpacity,
-                    transform: [{ scale: isMeRow ? 1 : otherScale }],
-                  }}
-                >
-                  <Text
-                    numberOfLines={1}
-                    maxFontSizeMultiplier={1.1}
+      {showTicks ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, { opacity: tickOpacity }]}
+        >
+          <View
+            style={{
+              position: 'absolute',
+              left: 10,
+              top: tickCenterY - 1,
+              width: 18,
+              height: 2,
+              backgroundColor: CEREMONY_RED_STRONG,
+            }}
+          />
+          <View
+            style={{
+              position: 'absolute',
+              left: width - 28,
+              top: tickCenterY - 1,
+              width: 18,
+              height: 2,
+              backgroundColor: CEREMONY_RED_STRONG,
+            }}
+          />
+          <View
+            style={{
+              position: 'absolute',
+              left: tickCenterX - RANKING_TICK_AUX_OFFSET - 0.75,
+              top: tickCenterY - 5,
+              width: 1.5,
+              height: 10,
+              backgroundColor: 'rgba(245,245,247,0.35)',
+            }}
+          />
+          <View
+            style={{
+              position: 'absolute',
+              left: tickCenterX + RANKING_TICK_AUX_OFFSET - 0.75,
+              top: tickCenterY - 5,
+              width: 1.5,
+              height: 10,
+              backgroundColor: 'rgba(245,245,247,0.35)',
+            }}
+          />
+        </Animated.View>
+      ) : null}
+
+      <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateY: trancoY }] }]}>
+        {/* Lista: caminho até o Você. */}
+        <View style={[StyleSheet.absoluteFill, { top: stageTop }]}>
+          <Animated.View style={{ flex: 1, opacity: listOpacity }}>
+            {showGhosts
+              ? lags.map((_lag, layerIndex) => (
+                  <Animated.View
+                    key={`ranking-ghost-${layerIndex}`}
+                    pointerEvents="none"
                     style={[
-                      ceremonyDisplay,
+                      StyleSheet.absoluteFill,
                       {
-                        width: isMeRow ? 54 : 46,
-                        fontSize: compact ? 26 : 28,
-                        lineHeight: compact ? 28 : 30,
-                        letterSpacing: -0.3,
-                        color: isMeRow ? CEREMONY_PAPER : CEREMONY_MUTED,
-                        fontVariant: ['tabular-nums'],
+                        opacity: ghostOpacities[layerIndex],
+                        transform: [{ translateY: ghostTranslates[layerIndex] }],
                       },
                     ]}
                   >
-                    {rowPosition}
-                  </Text>
-                  <PlayerAvatar avatarUrl={row.avatarUrl} size={rowAvatarSize} borderWidth={1} />
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text
-                      numberOfLines={1}
-                      maxFontSizeMultiplier={1.1}
-                      style={{
-                        fontSize: compact ? 14.5 : 15,
-                        lineHeight: 19,
-                        fontWeight: '800',
-                        color: CEREMONY_PAPER,
-                      }}
-                    >
-                      {row.isMe ? meName : row.name}
-                    </Text>
-                    {row.metaLabel ? (
-                      <Text
-                        numberOfLines={1}
-                        maxFontSizeMultiplier={1.2}
-                        style={{
-                          fontSize: 11.5,
-                          lineHeight: 15,
-                          color: CEREMONY_MUTED,
-                        }}
-                      >
-                        {row.metaLabel}
-                      </Text>
-                    ) : null}
-                  </View>
-                  {row.opLabel ? (
-                    <Text
-                      numberOfLines={1}
-                      maxFontSizeMultiplier={1.2}
-                      style={{
-                        fontSize: 12,
-                        lineHeight: 16,
-                        fontWeight: '800',
-                        color: isMeRow ? CEREMONY_PAPER : CEREMONY_MUTED,
-                        fontVariant: ['tabular-nums'],
-                      }}
-                    >
-                      {row.opLabel}
-                    </Text>
-                  ) : null}
-                </Animated.View>
-              );
-            })}
-          </Animated.View>
-        </Animated.View>
-      </View>
-
-      {/* Herói: foco total no usuário. */}
-      <Animated.View
-        style={[
-          StyleSheet.absoluteFill,
-          {
-            alignItems: 'center',
-            justifyContent: 'center',
-            paddingHorizontal: 20,
-            paddingTop: compact ? 24 : 30,
-            opacity: heroOpacity,
-            transform: [{ translateY: heroTranslateY }, { scale: heroScale }],
-          },
-        ]}
-      >
-        <View style={{ alignItems: 'center', gap: compact ? 6 : 10, maxWidth: width - 40 }}>
-          <CeremonyKicker>Você</CeremonyKicker>
-
-          <Animated.View style={{ transform: [{ scale: numberScale }] }}>
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              maxFontSizeMultiplier={1.05}
-              style={[
-                ceremonyDisplay,
-                {
-                  fontSize: compact ? 92 : 104,
-                  lineHeight: compact ? 88 : 100,
-                  letterSpacing: -2,
-                  color: isLeft ? 'rgba(245,245,247,0.85)' : CEREMONY_PAPER,
-                  fontVariant: ['tabular-nums'],
-                  textAlign: 'center',
-                },
-              ]}
+                    {renderRows(true)}
+                  </Animated.View>
+                ))
+              : null}
+            <Animated.View
+              style={[StyleSheet.absoluteFill, { transform: [{ translateY: stageTranslateY }] }]}
             >
-              {positionText}
-            </Text>
+              {renderRows(false)}
+            </Animated.View>
           </Animated.View>
+        </View>
 
-          <Animated.View style={{ transform: [{ scale: avatarScale }] }}>
-            <HeroStarLayer
-              size={heroAvatarSize + 8}
-              positive={positive}
-              staticStars={finalStatic && positive ? 0.85 : staticStarsOpacity}
-            >
-              {showBurst
-                ? Array.from({ length: 8 }, (_, index) => {
-                    const angle = index * 45 + 22;
-                    const length = rayLengths[index];
-                    return (
-                      <Animated.View
-                        key={`hero-ray-${index}`}
-                        pointerEvents="none"
-                        style={{
-                          position: 'absolute',
-                          left: (heroAvatarSize + 8) / 2 - 1,
-                          top: (heroAvatarSize + 8) / 2 - length,
-                          width: 2,
-                          height: length,
-                          backgroundColor: index % 2 === 0 ? CEREMONY_PAPER : CEREMONY_RED_STRONG,
-                          transformOrigin: 'center bottom',
-                          opacity: rayOpacity,
-                          transform: [{ rotate: `${angle}deg` }, { scaleY: rayScale }],
-                        }}
-                      />
-                    );
-                  })
-                : null}
-              <View
-                style={{
-                  borderRadius: (heroAvatarSize + 8) / 2,
-                  borderWidth: 1,
-                  padding: 4,
-                  borderColor: positive ? CEREMONY_RED_STRONG : 'rgba(245,245,247,0.6)',
-                }}
-              >
-                <PlayerAvatar
-                  avatarUrl={meRow?.avatarUrl ?? null}
-                  size={heroAvatarSize}
-                  borderWidth={1}
-                />
-              </View>
-              {showBurst
-                ? starSizes.map((size, index) => {
-                    const angle = ((index * 36 + 14) * Math.PI) / 180;
-                    const startR = heroAvatarSize * 0.42;
-                    const endR = heroAvatarSize * 0.86;
-                    const startMs = burstStart + index * 15;
-                    const endMs = Math.min(moveMs, startMs + 600);
-                    const midMs = Math.min(endMs, startMs + 300);
-                    const opacity = interpolateSamples(clock, moveMs, [
-                      { ms: 0, value: 0 },
-                      { ms: startMs, value: 0 },
-                      { ms: midMs, value: 1 },
-                      { ms: endMs, value: 0 },
-                      { ms: moveMs, value: 0 },
-                    ]);
-                    const translateX = interpolateSamples(clock, moveMs, [
-                      { ms: 0, value: startR * Math.cos(angle) },
-                      { ms: startMs, value: startR * Math.cos(angle) },
-                      { ms: endMs, value: endR * Math.cos(angle) },
-                      { ms: moveMs, value: endR * Math.cos(angle) },
-                    ]);
-                    const translateY = interpolateSamples(clock, moveMs, [
-                      { ms: 0, value: startR * Math.sin(angle) },
-                      { ms: startMs, value: startR * Math.sin(angle) },
-                      { ms: endMs, value: endR * Math.sin(angle) },
-                      { ms: moveMs, value: endR * Math.sin(angle) },
-                    ]);
-                    const rotate = interpolateSamples(clock, moveMs, [
-                      { ms: 0, value: 0 },
-                      { ms: startMs, value: 0 },
-                      { ms: endMs, value: 45 },
-                      { ms: moveMs, value: 45 },
-                    ]);
-                    return (
-                      <Animated.View
-                        key={`hero-star-${index}`}
-                        pointerEvents="none"
-                        style={{
-                          position: 'absolute',
-                          left: (heroAvatarSize + 8) / 2 - size / 2,
-                          top: (heroAvatarSize + 8) / 2 - size / 2,
-                          opacity,
-                          transform: [
-                            { translateX },
-                            { translateY },
-                            {
-                              rotate: rotate.interpolate({
-                                inputRange: [0, 45],
-                                outputRange: ['0deg', '45deg'],
-                              }),
-                            },
-                          ],
-                        }}
-                      >
-                        <FourPointStar
-                          size={size}
-                          color={index % 2 === 0 ? CEREMONY_PAPER : CEREMONY_RED_STRONG}
-                        />
-                      </Animated.View>
-                    );
-                  })
-                : null}
-            </HeroStarLayer>
-          </Animated.View>
-
-          <Animated.View style={{ opacity: nameOpacity, transform: [{ translateY: nameY }] }}>
-            <Text
-              numberOfLines={2}
-              adjustsFontSizeToFit
-              minimumFontScale={0.58}
-              maxFontSizeMultiplier={1.05}
-              style={[
-                ceremonyDisplay,
-                {
-                  fontSize: compact ? 36 : 42,
-                  lineHeight: compact ? 32 : 38,
-                  letterSpacing: -0.8,
-                  textTransform: 'uppercase',
-                  textAlign: 'center',
-                  color: isLeft ? 'rgba(245,245,247,0.85)' : CEREMONY_PAPER,
-                },
-              ]}
-            >
-              {meName}
-            </Text>
-          </Animated.View>
-
-          <Animated.View
-            style={{
-              opacity: statusOpacity,
-              flexDirection: 'row',
+        {/* Herói: foco total no usuário. */}
+        <Animated.View
+          style={[
+            StyleSheet.absoluteFill,
+            {
               alignItems: 'center',
               justifyContent: 'center',
-              gap: 8,
-              maxWidth: width - 48,
-            }}
-          >
-            {positive ? (
-              <View style={{ width: 18, height: 2, backgroundColor: CEREMONY_RED_STRONG }} />
-            ) : null}
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.7}
-              maxFontSizeMultiplier={1.2}
+              paddingHorizontal: 20,
+              paddingTop: compact ? 24 : 30,
+              opacity: heroOpacity,
+              transform: [{ translateY: heroTranslateY }, { scale: heroScale }],
+            },
+          ]}
+        >
+          <View style={{ alignItems: 'center', gap: compact ? 6 : 10, maxWidth: width - 40 }}>
+            <CeremonyKicker>Você</CeremonyKicker>
+
+            <Animated.View style={{ transform: [{ scale: numberScale }] }}>
+              <Animated.View style={{ transform: [{ scale: pulseScale }] }}>
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  maxFontSizeMultiplier={1.05}
+                  style={[
+                    ceremonyDisplay,
+                    {
+                      fontSize: compact ? 92 : 104,
+                      lineHeight: compact ? 88 : 100,
+                      letterSpacing: -2,
+                      color: isLeft ? 'rgba(245,245,247,0.85)' : CEREMONY_PAPER,
+                      fontVariant: ['tabular-nums'],
+                      textAlign: 'center',
+                    },
+                  ]}
+                >
+                  {positionText}
+                </Text>
+              </Animated.View>
+            </Animated.View>
+
+            <Animated.View style={{ transform: [{ scale: avatarScale }] }}>
+              <HeroStarLayer
+                size={heroAvatarSize + 8}
+                positive={positive}
+                staticStars={finalStatic && positive ? 0.85 : staticStarsOpacity}
+              >
+                {showBurst
+                  ? Array.from({ length: 8 }, (_, index) => {
+                      const angle = index * 45 + 22;
+                      const length = rayLengths[index];
+                      return (
+                        <Animated.View
+                          key={`hero-ray-${index}`}
+                          pointerEvents="none"
+                          style={{
+                            position: 'absolute',
+                            left: (heroAvatarSize + 8) / 2 - 1,
+                            top: (heroAvatarSize + 8) / 2 - length,
+                            width: 2,
+                            height: length,
+                            backgroundColor: index % 2 === 0 ? CEREMONY_PAPER : CEREMONY_RED_STRONG,
+                            transformOrigin: 'center bottom',
+                            opacity: rayOpacity,
+                            transform: [{ rotate: `${angle}deg` }, { scaleY: rayScale }],
+                          }}
+                        />
+                      );
+                    })
+                  : null}
+                <Animated.View style={{ transform: [{ scale: pulseScale }] }}>
+                  <Animated.View
+                    style={{
+                      borderRadius: (heroAvatarSize + 8) / 2,
+                      borderWidth: 1,
+                      padding: 4,
+                      borderColor: positive ? CEREMONY_RED_STRONG : 'rgba(245,245,247,0.6)',
+                      opacity: ringOpacity,
+                    }}
+                  >
+                    <PlayerAvatar
+                      avatarUrl={meRow?.avatarUrl ?? null}
+                      size={heroAvatarSize}
+                      borderWidth={1}
+                    />
+                  </Animated.View>
+                </Animated.View>
+                {showBurst
+                  ? starSizes.map((size, index) => {
+                      const angle = ((index * 36 + 14) * Math.PI) / 180;
+                      const startR = heroAvatarSize * 0.42;
+                      const endR = heroAvatarSize * 0.86;
+                      const startMs = burstStart + index * 15;
+                      const endMs = Math.min(moveMs, startMs + 600);
+                      const midMs = Math.min(endMs, startMs + 300);
+                      const opacity = interpolateSamples(clock, moveMs, [
+                        { ms: 0, value: 0 },
+                        { ms: startMs, value: 0 },
+                        { ms: midMs, value: 1 },
+                        { ms: endMs, value: 0 },
+                        { ms: moveMs, value: 0 },
+                      ]);
+                      const translateX = interpolateSamples(clock, moveMs, [
+                        { ms: 0, value: startR * Math.cos(angle) },
+                        { ms: startMs, value: startR * Math.cos(angle) },
+                        { ms: endMs, value: endR * Math.cos(angle) },
+                        { ms: moveMs, value: endR * Math.cos(angle) },
+                      ]);
+                      const translateY = interpolateSamples(clock, moveMs, [
+                        { ms: 0, value: startR * Math.sin(angle) },
+                        { ms: startMs, value: startR * Math.sin(angle) },
+                        { ms: endMs, value: endR * Math.sin(angle) },
+                        { ms: moveMs, value: endR * Math.sin(angle) },
+                      ]);
+                      const rotate = interpolateSamples(clock, moveMs, [
+                        { ms: 0, value: 0 },
+                        { ms: startMs, value: 0 },
+                        { ms: endMs, value: 45 },
+                        { ms: moveMs, value: 45 },
+                      ]);
+                      return (
+                        <Animated.View
+                          key={`hero-star-${index}`}
+                          pointerEvents="none"
+                          style={{
+                            position: 'absolute',
+                            left: (heroAvatarSize + 8) / 2 - size / 2,
+                            top: (heroAvatarSize + 8) / 2 - size / 2,
+                            opacity,
+                            transform: [
+                              { translateX },
+                              { translateY },
+                              {
+                                rotate: rotate.interpolate({
+                                  inputRange: [0, 45],
+                                  outputRange: ['0deg', '45deg'],
+                                }),
+                              },
+                            ],
+                          }}
+                        >
+                          <FourPointStar
+                            size={size}
+                            color={index % 2 === 0 ? CEREMONY_PAPER : CEREMONY_RED_STRONG}
+                          />
+                        </Animated.View>
+                      );
+                    })
+                  : null}
+              </HeroStarLayer>
+            </Animated.View>
+
+            <Animated.View style={{ opacity: nameOpacity, transform: [{ translateY: nameY }] }}>
+              <Text
+                numberOfLines={2}
+                adjustsFontSizeToFit
+                minimumFontScale={0.58}
+                maxFontSizeMultiplier={1.05}
+                style={[
+                  ceremonyDisplay,
+                  {
+                    fontSize: compact ? 36 : 42,
+                    lineHeight: compact ? 32 : 38,
+                    letterSpacing: -0.8,
+                    textTransform: 'uppercase',
+                    textAlign: 'center',
+                    color: isLeft ? 'rgba(245,245,247,0.85)' : CEREMONY_PAPER,
+                  },
+                ]}
+              >
+                {meName}
+              </Text>
+            </Animated.View>
+
+            <Animated.View
               style={{
-                fontSize: 12,
-                lineHeight: 16,
-                fontWeight: '800',
-                letterSpacing: 1.2,
-                textTransform: 'uppercase',
-                color: positive ? CEREMONY_PAPER : CEREMONY_MUTED,
-                flexShrink: 1,
+                opacity: statusOpacity,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                maxWidth: width - 48,
               }}
             >
-              {statusText(change)}
-            </Text>
-            {statusTransition(change) ? (
+              {positive ? (
+                <Animated.View
+                  style={{
+                    width: 18,
+                    height: 2,
+                    backgroundColor: CEREMONY_RED_STRONG,
+                    transformOrigin: 'left center',
+                    transform: [{ scaleX: statusLineScale }],
+                  }}
+                />
+              ) : null}
               <Text
                 numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
                 maxFontSizeMultiplier={1.2}
                 style={{
                   fontSize: 12,
                   lineHeight: 16,
                   fontWeight: '800',
-                  color: CEREMONY_MUTED,
-                  fontVariant: ['tabular-nums'],
+                  letterSpacing: 1.2,
+                  textTransform: 'uppercase',
+                  color: positive ? CEREMONY_PAPER : CEREMONY_MUTED,
+                  flexShrink: 1,
                 }}
               >
-                {statusTransition(change)}
+                {statusText(change)}
               </Text>
-            ) : null}
-          </Animated.View>
-        </View>
+              {countTransition ? (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                  }}
+                >
+                  <Text
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={1.2}
+                    style={{
+                      fontSize: 12,
+                      lineHeight: 16,
+                      fontWeight: '800',
+                      color: CEREMONY_MUTED,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    {`#${countTransition.from} → #`}
+                  </Text>
+                  <AnimatedCountText
+                    from={countTransition.from}
+                    to={countTransition.to}
+                    active={countActive}
+                    durationMs={RANKING_COUNT_MS}
+                    delayMs={focusStartMs + RANKING_COUNT_DELAY_MS}
+                    easingFn={ceremonyMotion.count}
+                    maxFontSizeMultiplier={1.2}
+                    style={{
+                      fontSize: 12,
+                      lineHeight: 16,
+                      fontWeight: '800',
+                      color: CEREMONY_MUTED,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  />
+                </View>
+              ) : transition ? (
+                <Text
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.2}
+                  style={{
+                    fontSize: 12,
+                    lineHeight: 16,
+                    fontWeight: '800',
+                    color: CEREMONY_MUTED,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {transition}
+                </Text>
+              ) : null}
+            </Animated.View>
+          </View>
+        </Animated.View>
       </Animated.View>
     </View>
   );
@@ -899,6 +1186,7 @@ export function RankingPositionScene({
                 borderWidth: 1,
                 padding: 4,
                 borderColor: positive ? CEREMONY_RED_STRONG : 'rgba(245,245,247,0.6)',
+                opacity: 0.85,
               }}
             >
               <PlayerAvatar
@@ -956,7 +1244,7 @@ export function RankingPositionScene({
             >
               {statusText(change)}
             </Text>
-            {statusTransition(change) ? (
+            {transition ? (
               <Text
                 numberOfLines={1}
                 maxFontSizeMultiplier={1.2}
@@ -968,7 +1256,7 @@ export function RankingPositionScene({
                   fontVariant: ['tabular-nums'],
                 }}
               >
-                {statusTransition(change)}
+                {transition}
               </Text>
             ) : null}
           </View>
@@ -981,6 +1269,10 @@ export function RankingPositionScene({
     change.direction === 'left'
       ? 'Você saiu do ranking. Sem posição no ranking.'
       : `Você: ${change.positionText}. ${change.label}.`;
+
+  if (rows.length === 0) {
+    return null;
+  }
 
   return (
     <Animated.View
@@ -1008,12 +1300,4 @@ export function RankingPositionScene({
       </CeremonyBackdrop>
     </Animated.View>
   );
-}
-
-function boostInterpolation(
-  clock: Animated.Value,
-  totalMs: number,
-  samples: readonly Sample[],
-): Animated.AnimatedInterpolation<number> {
-  return interpolateSamples(clock, totalMs, samples);
 }

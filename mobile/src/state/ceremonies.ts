@@ -337,6 +337,111 @@ export const POST_MATCH_FINAL_ENTER_MS = 320;
 export const POST_MATCH_FINAL_HOLD_MS = 2600;
 export const POST_MATCH_FINAL_FADE_MS = 220;
 
+/* -------------------------------------------------------------------------- */
+/* Q-122 — sub-fases e helpers de juice (OP, posição, resumo)                 */
+/* -------------------------------------------------------------------------- */
+
+/** OP: pop/contagem com momentum/hit-stop/golpe/filete (total 1.200 ms). */
+export const OP_FADE_MS = 140;
+export const OP_POP_END_MS = 360;
+export const OP_COUNT_START_MS = 360;
+export const OP_MOMENTUM_MS = 500;
+export const OP_SETTLE_MS = 140;
+export const OP_WEDGE_START_MS = 380;
+export const OP_WEDGE_MS = 220;
+export const OP_HITSTOP_START_MS = 600;
+export const OP_HITSTOP_MS = 60;
+export const OP_STRIKE_START_MS = 660;
+export const OP_STRIKE_PEAK_MS = 70;
+export const OP_STRIKE_END_MS = 160;
+export const OP_WORD_START_MS = 660;
+export const OP_WORD_MS = 240;
+export const OP_LINE_START_MS = 680;
+export const OP_LINE_MS = 220;
+export const OP_HIGHLIGHT_START_MS = 900;
+export const OP_HIGHLIGHT_MS = 160;
+/** Atraso (dp) e opacidade dos 2 ghosts de rastro da cunha. */
+export const OP_GHOST_LAGS = [8, 16] as const;
+export const OP_GHOST_LAGS_NORMAL = [9, 18] as const;
+export const OP_GHOST_OPACITY = [0.45, 0.25] as const;
+
+/**
+ * Momentum da contagem do OP: alvo intermediário `to + sinal·k` (k = 1..2),
+ * ou `null` quando o overshoot cruzaria 0 (ex.: OP 45 → 0) — nesse caso o
+ * assentamento é só visual (pulso de escala na linha).
+ */
+export function opCounterOvershoot(delta: number, to: number): number | null {
+  if (!Number.isFinite(delta) || !Number.isFinite(to) || delta === 0) {
+    return null;
+  }
+  const k = Math.max(1, Math.min(2, Math.round(Math.abs(delta) * 0.05)));
+  const target = Math.trunc(to) + (delta > 0 ? k : -k);
+  return target < 0 ? null : target;
+}
+
+/** Odômetro vertical da posição (bloco de 1.400 ms). */
+export const POSITION_ANT_MS = 140;
+export const POSITION_LAUNCH_MS = 160;
+export const POSITION_CRUISE_MS = 100;
+export const POSITION_DECEL_MS = 360;
+export const POSITION_ROLL_END_MS = 760;
+export const POSITION_HITSTOP_MS = 80;
+export const POSITION_BOUNCE1_MS = 80;
+export const POSITION_BOUNCE2_MS = 60;
+export const POSITION_GHOST_LAGS = [8, 18, 30] as const;
+export const POSITION_GHOST_LAGS_NORMAL = [9, 20, 34] as const;
+export const POSITION_GHOST_OPACITY = [0.45, 0.28, 0.16] as const;
+export const POSITION_OVERSHOOT_COMPACT = 8;
+export const POSITION_OVERSHOOT = 10;
+
+export const POSITION_ODO_CELLS_MAX = 8;
+
+/**
+ * Células da tira do odômetro de posição (de cima para baixo; a tira sempre
+ * desce até `to`). `left` não tem odômetro (tratamento próprio: `—` entra de
+ * baixo). Nunca retorna posição < 1; no máximo 8 células.
+ */
+export function positionOdometerCells(
+  from: number | null | undefined,
+  to: number | null | undefined,
+  direction: PositionBlock['direction'],
+): number[] {
+  if (direction === 'left' || to == null || !Number.isFinite(to)) {
+    return [];
+  }
+  const target = Math.max(1, Math.trunc(to));
+  const fromValue =
+    from != null && Number.isFinite(from) && direction !== 'entered'
+      ? Math.max(1, Math.trunc(from))
+      : null;
+  if (direction === 'entered' || fromValue == null) {
+    return Array.from({ length: 7 }, (_, index) => target + 6 - index);
+  }
+  const diff = Math.abs(target - fromValue);
+  if (diff <= 7) {
+    const step = target < fromValue ? -1 : 1;
+    return Array.from({ length: diff + 1 }, (_, index) => fromValue + step * index);
+  }
+  if (target < fromValue) {
+    return Array.from({ length: 7 }, (_, index) => target + 6 - index).filter(
+      (value) => value >= 1,
+    );
+  }
+  const start = Math.max(1, target - 6);
+  return Array.from({ length: target - start + 1 }, (_, index) => start + index);
+}
+
+/** Fecho do resumo: stagger por linha, filete do centro e pulso único (900 ms). */
+export const SUMMARY_ROW_STAGGER_MS = 70;
+export const SUMMARY_ROW_START_MS = 80;
+export const SUMMARY_ROW_MS = 260;
+export const SUMMARY_LINE_START_MS = 520;
+export const SUMMARY_LINE_MS = 240;
+export const SUMMARY_PULSE_START_MS = 700;
+export const SUMMARY_PULSE_DOWN_MS = 80;
+export const SUMMARY_PULSE_UP_MS = 120;
+export const SUMMARY_ENTER_MS = 900;
+
 /** Elo — roleta vertical de divisões (Q-121.1). */
 export const ELO_REEL_ROW_STEP_COMPACT = 336;
 export const ELO_REEL_ROW_STEP = 360;
@@ -1441,8 +1546,36 @@ export const RANKING_ENTER_MS = 250;
 export const RANKING_CAMERA_MS = 2400;
 export const RANKING_CAMERA_EXTRA_ROW_MS = 180;
 export const RANKING_CAMERA_MAX_MS = 3600;
+export const RANKING_CAMERA_LAUNCH_MS = 400;
+export const RANKING_CAMERA_DECEL_MS = 600;
 export const RANKING_FOCUS_MS = 1100;
-export const RANKING_FOCUS_OVERLAP_MS = 150;
+export const RANKING_FOCUS_OVERLAP_MS = 0;
+export const RANKING_LOCK_HITSTOP_MS = 70;
+export const RANKING_LOCK_BOUNCE1_MS = 80;
+export const RANKING_LOCK_BOUNCE2_MS = 70;
+export const RANKING_LOCK_BOUNCE_MS = 150;
+export const RANKING_LOCK_TOTAL_MS = 220;
+export const RANKING_OVERSHOOT_COMPACT = 10;
+export const RANKING_OVERSHOOT = 12;
+export const RANKING_TRANCO_COMPACT = 4;
+export const RANKING_TRANCO = 5;
+export const RANKING_TRANCO_IN_MS = 60;
+export const RANKING_TRANCO_OUT_MS = 100;
+export const RANKING_GHOST_LAGS = [10, 22] as const;
+export const RANKING_GHOST_LAGS_NORMAL = [12, 26] as const;
+export const RANKING_GHOST_OPACITY = [0.4, 0.22] as const;
+export const RANKING_TICK_FADE_MS = 180;
+export const RANKING_TICK_AUX_OFFSET = 36;
+export const RANKING_PULSE_START_MS = 550;
+export const RANKING_PULSE_UP_MS = 160;
+export const RANKING_PULSE_DOWN_MS = 200;
+export const RANKING_PULSE_SCALE = 1.06;
+export const RANKING_NUMBER_OVERSHOOT = 1.04;
+export const RANKING_AVATAR_OVERSHOOT = 1.03;
+export const RANKING_STATUS_DELAY_MS = 520;
+export const RANKING_COUNT_DELAY_MS = 600;
+export const RANKING_COUNT_MS = 220;
+export const RANKING_RING_PULSE_MS = 200;
 export const RANKING_FINAL_HOLD_MS = 2800;
 export const RANKING_FADE_MS = 240;
 export const RANKING_REDUCED_HOLD_MS = 2000;
@@ -1456,9 +1589,95 @@ export function rankingCameraMs(distance: number): number {
   );
 }
 
+/** Envelope de blur da câmera do ranking: `clamp01((v/vmax − 0,25)/0,45)`. */
+export function rankingBlur(speed: number, vmax: number): number {
+  if (!Number.isFinite(speed) || !Number.isFinite(vmax) || vmax <= 0) {
+    return 0;
+  }
+  return clamp01((Math.abs(speed) / vmax - 0.25) / 0.45);
+}
+
+export function rankingGhostLags(compact: boolean): readonly number[] {
+  return compact ? RANKING_GHOST_LAGS : RANKING_GHOST_LAGS_NORMAL;
+}
+
+export type RankingCameraSample = { ms: number; value: number };
+
+/**
+ * Amostras da câmera do ranking no relógio mestre (deslocamento relativo ao
+ * alvo, no sentido do movimento): lançamento 0–400 ms (ease-in quadrático) +
+ * cruzeiro + desaceleração 600 ms `(1−u)³` até `+overshoot`; hit-stop 70 ms;
+ * bounce `+O → −3 dp (80 ms) → 0 (70 ms)`. `distance = 0` não tem viagem
+ * (sem overshoot/bounce/ghosts).
+ */
+export function rankingCameraSamples(
+  distance: number,
+  cameraMs: number,
+  overshoot: number,
+): RankingCameraSample[] {
+  const totalDistance = Math.abs(distance);
+  const lockHitStop = RANKING_LOCK_HITSTOP_MS;
+  if (!Number.isFinite(totalDistance) || totalDistance <= 0 || cameraMs <= 0) {
+    return [
+      { ms: 0, value: 0 },
+      { ms: cameraMs + lockHitStop, value: 0 },
+    ];
+  }
+  const launchMs = Math.min(RANKING_CAMERA_LAUNCH_MS, Math.max(1, cameraMs / 3));
+  const decelMs = Math.min(RANKING_CAMERA_DECEL_MS, Math.max(1, cameraMs - launchMs));
+  const cruiseMs = Math.max(0, cameraMs - launchMs - decelMs);
+  const vmax = (totalDistance + overshoot) / (launchMs / 2 + cruiseMs + decelMs / 4 || 1);
+  const samples: RankingCameraSample[] = [];
+  const push = (ms: number, value: number) => {
+    samples.push({
+      ms: Math.round(Math.max(0, ms)),
+      value: Object.is(value, -0) ? 0 : value,
+    });
+  };
+  push(0, -totalDistance);
+  const launchDistance = (vmax * launchMs) / 2;
+  for (const fraction of [0, 0.2, 0.4, 0.6, 0.8, 1]) {
+    push(launchMs * fraction, -totalDistance + launchDistance * fraction * fraction);
+  }
+  const launchEndValue = -totalDistance + launchDistance;
+  const cruiseEndValue = launchEndValue + vmax * cruiseMs;
+  push(launchMs, launchEndValue);
+  push(launchMs + cruiseMs, cruiseEndValue);
+  const decelDistance = (vmax * decelMs) / 4;
+  for (let step = 0; step < 10; step += 1) {
+    const u = step / 10;
+    const fraction = 1 - Math.pow(1 - u, 4);
+    push(launchMs + cruiseMs + decelMs * u, cruiseEndValue + decelDistance * fraction);
+  }
+  // Hit-stop congelado em +overshoot (valor exato no fim da desaceleração).
+  push(cameraMs, overshoot);
+  push(cameraMs + lockHitStop, overshoot);
+  // Bounce: +O → −3 dp (80 ms, ease-out) → 0 (70 ms, ease-in-out).
+  const outFractions = [0, 0.25, 0.5, 0.75, 1];
+  const outValues = [0, 0.578, 0.875, 0.984, 1];
+  const smoothValues = [0, 0.15625, 0.5, 0.84375, 1];
+  const bounce1Start = cameraMs + lockHitStop;
+  for (let index = 0; index < outFractions.length; index += 1) {
+    push(
+      bounce1Start + RANKING_LOCK_BOUNCE1_MS * outFractions[index],
+      overshoot + (-3 - overshoot) * outValues[index],
+    );
+  }
+  const bounce2Start = bounce1Start + RANKING_LOCK_BOUNCE1_MS;
+  for (let index = 0; index < outFractions.length; index += 1) {
+    push(
+      bounce2Start + RANKING_LOCK_BOUNCE2_MS * outFractions[index],
+      -3 * (1 - smoothValues[index]),
+    );
+  }
+  push(bounce2Start + RANKING_LOCK_BOUNCE2_MS, 0);
+  return samples.sort((a, b) => a.ms - b.ms);
+}
+
 export type RankingSceneStages = {
   enterMs: number;
   cameraMs: number;
+  lockMs: number;
   focusMs: number;
   holdMs: number;
   fadeMs: number;
@@ -1472,15 +1691,15 @@ export type RankingSceneStages = {
  */
 export function rankingSceneStages(reduceMotion: boolean, cameraDistance = 0): RankingSceneStages {
   if (reduceMotion) {
-    return { enterMs: 0, cameraMs: 0, focusMs: 0, holdMs: 0, fadeMs: 0, totalMs: 0 };
+    return { enterMs: 0, cameraMs: 0, lockMs: 0, focusMs: 0, holdMs: 0, fadeMs: 0, totalMs: 0 };
   }
   const cameraMs = rankingCameraMs(cameraDistance);
-  const focusEffective = RANKING_FOCUS_MS - RANKING_FOCUS_OVERLAP_MS;
   const totalMs =
-    RANKING_ENTER_MS + cameraMs + focusEffective + RANKING_FINAL_HOLD_MS + RANKING_FADE_MS;
+    cameraMs + RANKING_LOCK_HITSTOP_MS + RANKING_FOCUS_MS + RANKING_FINAL_HOLD_MS + RANKING_FADE_MS;
   return {
     enterMs: RANKING_ENTER_MS,
     cameraMs,
+    lockMs: RANKING_LOCK_TOTAL_MS,
     focusMs: RANKING_FOCUS_MS,
     holdMs: RANKING_FINAL_HOLD_MS,
     fadeMs: RANKING_FADE_MS,
@@ -1665,10 +1884,37 @@ export function matchFoundPlaceLabel(courtPreference: string | null | undefined)
 /** Total do movimento inline de ingressos (1,8 s). */
 export const TICKET_ANIMATION_MS = 1800;
 export const TICKET_ICON_MS = 220;
-export const TICKET_COUNT_DELAY_MS = 200;
-export const TICKET_COUNT_MS = 800;
+export const TICKET_ANT_MS = 60;
+export const TICKET_FLIP_START_MS = 60;
+export const TICKET_FLIP_MS = 380;
+export const TICKET_FLIP_END_MS = 440;
+export const TICKET_RING_START_MS = 60;
+export const TICKET_RING_MS = 360;
+export const TICKET_RING_END_MS = 420;
+export const TICKET_GHOST_ANGLES = [-24, -48] as const;
+export const TICKET_GHOST_OPACITY = [0.4, 0.2] as const;
+export const TICKET_COUNT_DELAY_MS = 260;
+export const TICKET_COUNT_MS = 640;
+export const TICKET_COUNT_END_MS = 900;
+export const TICKET_SETTLE_START_MS = 900;
+export const TICKET_SETTLE_MS = 160;
+export const TICKET_SETTLE_HALF_MS = 80;
 export const TICKET_DELTA_IN_MS = 300;
+export const TICKET_DELTA_IN_DURATION_MS = 160;
+export const TICKET_DELTA_DELAY_MS = 300;
 export const TICKET_DELTA_OUT_MS = 1500;
+export const TICKET_LIFTOFF_MS = 300;
+export const TICKET_CONTOUR_END_MS = 520;
+export const TICKET_SQUASH_START_MS = 200;
+export const TICKET_SQUASH_END_MS = 440;
+
+/** Envelope de blur do flip do ingresso: `clamp01((|ω|/ωmax − 0,30)/0,45)`. */
+export function ticketBlur(speed: number, vmax: number): number {
+  if (!Number.isFinite(speed) || !Number.isFinite(vmax) || vmax <= 0) {
+    return 0;
+  }
+  return clamp01((Math.abs(speed) / vmax - 0.3) / 0.45);
+}
 
 export type TicketMovement = {
   direction: 'spend' | 'gain';
@@ -1807,16 +2053,73 @@ export const KEY_SPEND_MS = 2140;
 export const KEY_HELD_MS = 1500;
 export const KEY_GAIN_MS = 2000;
 export const KEY_TURN_MS = 720;
-export const KEY_SPEND_COUNT_DELAY_MS = 720;
-export const KEY_SPEND_COUNT_MS = 580;
-export const KEY_SPEND_DELTA_IN_MS = 720;
-export const KEY_SPEND_DELTA_OUT_MS = 1900;
-export const KEY_HELD_LABEL_OUT_MS = 1260;
-export const KEY_GAIN_TURN_MS = 700;
+export const KEY_SPEND_HITSTOP_MS = 70;
+export const KEY_SPEND_HITSTOP_END_MS = 790;
+export const KEY_SPEND_RETURN_MS = 200;
+export const KEY_SPEND_RETURN_END_MS = 990;
+export const KEY_SPEND_RING_END_MS = 1010;
+export const KEY_SPEND_SQUASH_PEAK_MS = 870;
+export const KEY_SPEND_COUNT_DELAY_MS = 790;
+export const KEY_SPEND_COUNT_MS = 510;
+export const KEY_SPEND_COUNT_END_MS = 1300;
+export const KEY_SPEND_SETTLE_START_MS = 1300;
+export const KEY_SPEND_SETTLE_MS = 160;
+export const KEY_SPEND_DELTA_IN_MS = 780;
+export const KEY_SPEND_DELTA_IN_DURATION_MS = 160;
+export const KEY_SPEND_DELTA_HOLD_END_MS = 1660;
+export const KEY_SPEND_DELTA_OUT_MS = 1660;
+export const KEY_SPEND_LIFTOFF_MS = 240;
+export const KEY_SPEND_DELTA_LIFTOFF_END_MS = 1900;
+export const KEY_HELD_TURN_MS = 720;
+export const KEY_HELD_HITSTOP_END_MS = 790;
+export const KEY_HELD_RETURN_MS = 200;
+export const KEY_HELD_RETURN_END_MS = 990;
+export const KEY_HELD_RING_END_MS = 1010;
+export const KEY_HELD_LABEL_IN_MS = 700;
+export const KEY_HELD_LABEL_END_MS = 860;
+export const KEY_HELD_LABEL_OUT_MS = 1240;
+export const KEY_HELD_LABEL_OUT_END_MS = 1500;
+export const KEY_GAIN_TURN_MS = 560;
+export const KEY_GAIN_HITSTOP_START_MS = 560;
+export const KEY_GAIN_HITSTOP_MS = 50;
+export const KEY_GAIN_HITSTOP_END_MS = 610;
+export const KEY_GAIN_SETTLE_MS = 90;
+export const KEY_GAIN_SETTLE_END_MS = 700;
+export const KEY_GAIN_RING_END_MS = 780;
 export const KEY_GAIN_COUNT_DELAY_MS = 250;
 export const KEY_GAIN_COUNT_MS = 650;
-export const KEY_GAIN_DELTA_IN_MS = 500;
-export const KEY_GAIN_DELTA_OUT_MS = 1700;
+export const KEY_GAIN_COUNT_END_MS = 900;
+export const KEY_GAIN_COUNT_SETTLE_START_MS = 900;
+export const KEY_GAIN_COUNT_SETTLE_MS = 160;
+export const KEY_GAIN_DELTA_IN_MS = 460;
+export const KEY_GAIN_DELTA_IN_DURATION_MS = 160;
+export const KEY_GAIN_DELTA_OUT_MS = 1500;
+export const KEY_GAIN_LIFTOFF_MS = 300;
+export const KEY_GAIN_DELTA_LIFTOFF_END_MS = 1800;
+export const KEY_RING_MS = 220;
+export const KEY_SETTLE_MS = 160;
+export const KEY_LIFTOFF_MS = 240;
+export const KEY_GHOST_ANGLES_SPEND = [-10, -20, -32] as const;
+export const KEY_GHOST_ANGLES_GAIN = [-12, -26, -42] as const;
+export const KEY_GHOST_OPACITY = [0.45, 0.28, 0.16] as const;
+
+/** Ângulo atrasado (graus) da ghost layer 1..3 do ícone `key`. */
+export function keyGhostAngles(kind: 'spend' | 'gain' | 'held', layer: number): number {
+  const index = Math.trunc(layer) - 1;
+  if (index < 0 || index > 2) {
+    return 0;
+  }
+  const angles = kind === 'gain' ? KEY_GHOST_ANGLES_GAIN : KEY_GHOST_ANGLES_SPEND;
+  return angles[index];
+}
+
+/** Envelope de blur dos ghosts de rotação da chave: `clamp01((|ω|/ωmax − 0,25)/0,40)`. */
+export function keyBlur(speed: number, vmax: number): number {
+  if (!Number.isFinite(speed) || !Number.isFinite(vmax) || vmax <= 0) {
+    return 0;
+  }
+  return clamp01((Math.abs(speed) / vmax - 0.25) / 0.4);
+}
 
 export type KeyMovementDirection = 'spend' | 'gain' | 'held';
 

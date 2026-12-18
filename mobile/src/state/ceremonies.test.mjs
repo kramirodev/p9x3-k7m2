@@ -34,9 +34,27 @@ import {
   ELO_REEL_REVEAL_END_MS,
   ELO_REEL_ROW_STEP,
   ELO_REEL_ROW_STEP_COMPACT,
+  KEY_GAIN_COUNT_DELAY_MS,
+  KEY_GAIN_COUNT_MS,
+  KEY_GAIN_HITSTOP_END_MS,
+  KEY_GAIN_HITSTOP_MS,
+  KEY_GAIN_HITSTOP_START_MS,
   KEY_GAIN_MS,
+  KEY_GAIN_TURN_MS,
+  KEY_GHOST_ANGLES_GAIN,
+  KEY_GHOST_ANGLES_SPEND,
+  KEY_GHOST_OPACITY,
+  KEY_HELD_LABEL_OUT_MS,
   KEY_HELD_MS,
+  KEY_LIFTOFF_MS,
+  KEY_RING_MS,
+  KEY_SETTLE_MS,
+  KEY_SPEND_COUNT_DELAY_MS,
+  KEY_SPEND_COUNT_MS,
+  KEY_SPEND_HITSTOP_END_MS,
+  KEY_SPEND_HITSTOP_MS,
   KEY_SPEND_MS,
+  KEY_SPEND_SQUASH_PEAK_MS,
   MATCH_FOUND_AVATAR_STAGGER_MS,
   MATCH_FOUND_BUTTON_MS,
   MATCH_FOUND_INFO_MS,
@@ -52,18 +70,84 @@ import {
   POST_MATCH_OP_MS,
   POST_MATCH_PLACEMENT_MS,
   POST_MATCH_POSITION_MS,
+  OP_COUNT_START_MS,
+  OP_GHOST_LAGS,
+  OP_GHOST_LAGS_NORMAL,
+  OP_GHOST_OPACITY,
+  OP_HIGHLIGHT_START_MS,
+  OP_HITSTOP_START_MS,
+  OP_MOMENTUM_MS,
+  OP_SETTLE_MS,
+  OP_STRIKE_START_MS,
+  OP_WEDGE_START_MS,
+  POSITION_ANT_MS,
+  POSITION_BOUNCE1_MS,
+  POSITION_BOUNCE2_MS,
+  POSITION_CRUISE_MS,
+  POSITION_DECEL_MS,
+  POSITION_GHOST_LAGS,
+  POSITION_GHOST_LAGS_NORMAL,
+  POSITION_GHOST_OPACITY,
+  POSITION_HITSTOP_MS,
+  POSITION_LAUNCH_MS,
+  POSITION_ODO_CELLS_MAX,
+  POSITION_OVERSHOOT,
+  POSITION_OVERSHOOT_COMPACT,
+  POSITION_ROLL_END_MS,
+  RANKING_AVATAR_OVERSHOOT,
   RANKING_CAMERA_MAX_MS,
   RANKING_CAMERA_MS,
+  RANKING_COUNT_DELAY_MS,
+  RANKING_COUNT_MS,
   RANKING_ENTER_MS,
   RANKING_FADE_MS,
   RANKING_FINAL_HOLD_MS,
   RANKING_FOCUS_MS,
+  RANKING_GHOST_LAGS,
+  RANKING_GHOST_LAGS_NORMAL,
+  RANKING_GHOST_OPACITY,
+  RANKING_LOCK_HITSTOP_MS,
+  RANKING_LOCK_TOTAL_MS,
+  RANKING_NUMBER_OVERSHOOT,
+  RANKING_OVERSHOOT,
+  RANKING_OVERSHOOT_COMPACT,
+  RANKING_PULSE_DOWN_MS,
+  RANKING_PULSE_SCALE,
+  RANKING_PULSE_START_MS,
+  RANKING_PULSE_UP_MS,
   RANKING_REDUCED_HOLD_MS,
+  RANKING_RING_PULSE_MS,
+  RANKING_STATUS_DELAY_MS,
+  RANKING_TICK_AUX_OFFSET,
+  RANKING_TICK_FADE_MS,
+  SUMMARY_ENTER_MS,
+  SUMMARY_LINE_MS,
+  SUMMARY_LINE_START_MS,
+  SUMMARY_PULSE_DOWN_MS,
+  SUMMARY_PULSE_START_MS,
+  SUMMARY_PULSE_UP_MS,
+  SUMMARY_ROW_MS,
+  SUMMARY_ROW_STAGGER_MS,
+  SUMMARY_ROW_START_MS,
   TICKET_ANIMATION_MS,
+  TICKET_ANT_MS,
+  TICKET_CONTOUR_END_MS,
   TICKET_COUNT_DELAY_MS,
   TICKET_COUNT_MS,
   TICKET_DELTA_IN_MS,
   TICKET_DELTA_OUT_MS,
+  TICKET_FLIP_END_MS,
+  TICKET_FLIP_MS,
+  TICKET_FLIP_START_MS,
+  TICKET_GHOST_ANGLES,
+  TICKET_GHOST_OPACITY,
+  TICKET_LIFTOFF_MS,
+  TICKET_RING_MS,
+  TICKET_RING_START_MS,
+  TICKET_SETTLE_MS,
+  TICKET_SETTLE_START_MS,
+  TICKET_SQUASH_END_MS,
+  TICKET_SQUASH_START_MS,
   ceremonyBlockUsesKickerLine,
   ceremonyFrame,
   ceremonyNextBlockTarget,
@@ -86,6 +170,8 @@ import {
   eloReelVmax,
   finishCeremonyRun,
   initialCeremonyRun,
+  keyBlur,
+  keyGhostAngles,
   keyMovement,
   keyMovementLabel,
   lendaPosterLayout,
@@ -95,13 +181,18 @@ import {
   matchFoundPlaceLabel,
   matchFoundTimeline,
   mergeKeyMovements,
+  opCounterOvershoot,
   opDirectionWord,
   mergeTicketMovements,
+  positionOdometerCells,
   postMatchSummaryTiming,
   pruneBalanceEvents,
   pushBalanceEvent,
+  rankingBlur,
   rankingCameraMs,
   rankingCameraPath,
+  rankingCameraSamples,
+  rankingGhostLags,
   rankingPositionChange,
   rankingSceneRows,
   rankingSceneStages,
@@ -112,6 +203,7 @@ import {
   removeBalanceEvent,
   skipCeremonyRun,
   startBalanceEvent,
+  ticketBlur,
   ticketMovement,
   ticketMovementLabel,
 } from './ceremonies.ts';
@@ -854,11 +946,14 @@ test('cena 5: câmera sobe ao subir, desce ao cair e estaciona em Você ao entra
   assert.equal(leftRows[left.endIndex].isMe, true);
   assert.equal(leftRows[left.endIndex].position, null);
 
-  // Tempos: entrada 250 + câmera 2.400 (+180/linha extra, teto 3.600) +
-  // foco 1.100 (150 sobrepostos) + hold 2.800 + fade 240.
+  // Tempos (Q-122): entrada 250 + câmera 2.400 (+180/linha extra, teto 3.600)
+  // + hit-stop 70 + foco 1.100 + hold 2.800 + fade 240; tranca de 220 ms
+  // (hit-stop 70 + bounce 80+70 + tranco 60+100).
   assert.equal(RANKING_ENTER_MS, 250);
   assert.equal(RANKING_CAMERA_MS, 2400);
   assert.equal(RANKING_FOCUS_MS, 1100);
+  assert.equal(RANKING_LOCK_HITSTOP_MS, 70);
+  assert.equal(RANKING_LOCK_TOTAL_MS, 220);
   assert.equal(RANKING_FINAL_HOLD_MS, 2800);
   assert.equal(RANKING_FADE_MS, 240);
   assert.equal(RANKING_REDUCED_HOLD_MS, 2000);
@@ -869,15 +964,17 @@ test('cena 5: câmera sobe ao subir, desce ao cair e estaciona em Você ao entra
   const stages = rankingSceneStages(false, 2);
   assert.equal(stages.enterMs, 250);
   assert.equal(stages.cameraMs, 2400);
+  assert.equal(stages.lockMs, 220);
   assert.equal(stages.focusMs, 1100);
   assert.equal(stages.holdMs, 2800);
   assert.equal(stages.fadeMs, 240);
-  assert.equal(stages.totalMs, 250 + 2400 + 950 + 2800 + 240);
+  assert.equal(stages.totalMs, 2400 + 70 + 1100 + 2800 + 240);
   assert.equal(rankingSceneStages(false, 5).cameraMs, 2760);
   assert.equal(rankingSceneStages(false, 20).cameraMs, 3600);
   assert.deepEqual(rankingSceneStages(true, 5), {
     enterMs: 0,
     cameraMs: 0,
+    lockMs: 0,
     focusMs: 0,
     holdMs: 0,
     fadeMs: 0,
@@ -989,10 +1086,26 @@ test('cena 6: gasto e ganho de ingresso geram movimento local', () => {
   assert.equal(ticketMovementLabel(-1), '-1 ingresso');
   assert.equal(ticketMovementLabel(2), '+2 ingressos');
   assert.equal(TICKET_ANIMATION_MS, 1800);
-  assert.equal(TICKET_COUNT_DELAY_MS, 200);
-  assert.equal(TICKET_COUNT_MS, 800);
+  assert.equal(TICKET_ANT_MS, 60);
+  assert.equal(TICKET_FLIP_START_MS, 60);
+  assert.equal(TICKET_FLIP_MS, 380);
+  assert.equal(TICKET_FLIP_END_MS, 440);
+  assert.equal(TICKET_RING_START_MS, 60);
+  assert.equal(TICKET_RING_MS, 360);
+  assert.deepEqual(TICKET_GHOST_ANGLES, [-24, -48]);
+  assert.deepEqual(TICKET_GHOST_OPACITY, [0.4, 0.2]);
+  assert.equal(TICKET_COUNT_DELAY_MS, 260);
+  assert.equal(TICKET_COUNT_MS, 640);
+  assert.equal(TICKET_COUNT_DELAY_MS + TICKET_COUNT_MS, 900);
+  assert.equal(TICKET_SETTLE_START_MS, 900);
+  assert.equal(TICKET_SETTLE_MS, 160);
   assert.equal(TICKET_DELTA_IN_MS, 300);
   assert.equal(TICKET_DELTA_OUT_MS, 1500);
+  assert.equal(TICKET_DELTA_OUT_MS + TICKET_LIFTOFF_MS, TICKET_ANIMATION_MS);
+  assert.equal(TICKET_RING_START_MS + TICKET_RING_MS, 420);
+  assert.equal(TICKET_CONTOUR_END_MS, 520);
+  assert.equal(TICKET_SQUASH_START_MS, 200);
+  assert.equal(TICKET_SQUASH_END_MS, 440);
   assert.equal(CASUAL_NO_OP_NOTICE, 'Partida casual — sem OP/elo');
 });
 
@@ -1065,6 +1178,25 @@ test('chave de lobby: gasta, ganha/devolvida e reservada sem inventar delta', ()
   assert.equal(KEY_SPEND_MS, 2140);
   assert.equal(KEY_HELD_MS, 1500);
   assert.equal(KEY_GAIN_MS, 2000);
+  assert.equal(KEY_SPEND_HITSTOP_MS, 70);
+  assert.equal(KEY_SPEND_HITSTOP_END_MS, 790);
+  assert.equal(KEY_SPEND_COUNT_DELAY_MS, 790);
+  assert.equal(KEY_SPEND_COUNT_MS, 510);
+  assert.equal(KEY_SPEND_SQUASH_PEAK_MS, 870);
+  assert.equal(KEY_SETTLE_MS, 160);
+  assert.equal(KEY_RING_MS, 220);
+  assert.equal(KEY_LIFTOFF_MS, 240);
+  assert.equal(KEY_GAIN_TURN_MS, 560);
+  assert.equal(KEY_GAIN_HITSTOP_START_MS, 560);
+  assert.equal(KEY_GAIN_HITSTOP_MS, 50);
+  assert.equal(KEY_GAIN_HITSTOP_END_MS, 610);
+  assert.equal(KEY_GAIN_COUNT_DELAY_MS, 250);
+  assert.equal(KEY_GAIN_COUNT_MS, 650);
+  assert.equal(KEY_GAIN_COUNT_DELAY_MS + KEY_GAIN_COUNT_MS, 900);
+  assert.equal(KEY_HELD_LABEL_OUT_MS, 1240);
+  assert.deepEqual(KEY_GHOST_ANGLES_SPEND, [-10, -20, -32]);
+  assert.deepEqual(KEY_GHOST_ANGLES_GAIN, [-12, -26, -42]);
+  assert.deepEqual(KEY_GHOST_OPACITY, [0.45, 0.28, 0.16]);
   // Primeira leitura nunca anima.
   assert.equal(keyMovement(null, 3), null);
   assert.equal(keyMovement(undefined, 3), null);
@@ -1266,4 +1398,196 @@ test('Q-119: cartaz MANCHETE da Lenda segue a geometria do storyboard', () => {
   assert.equal(s8.emblemTop, 298);
   assert.equal(s8.emblemBottom, 602);
   assert.equal(s8.metaTop, 618);
+});
+
+test('Q-122: OP tem momentum de 1–2 pontos que nunca cruza zero (OP 45→0 sem overshoot)', () => {
+  // OP 45 → 0 (delta −45, k=2): alvo intermediário seria −2 → null.
+  assert.equal(opCounterOvershoot(-45, 0), null);
+  assert.equal(opCounterOvershoot(-1, 0), null);
+  assert.equal(opCounterOvershoot(-45, 2), 0, 'alvo 0 é permitido, nunca negativo');
+  assert.equal(opCounterOvershoot(-45, 3), 1);
+  // delta 18 → k = round(0.9) = 1; delta 6 → k = clamp(0,1,2) = 1.
+  assert.equal(opCounterOvershoot(18, 142), 143);
+  assert.equal(opCounterOvershoot(6, 10), 11);
+  // delta 40/45 → k = 2; deltas grandes saturam em 2.
+  assert.equal(opCounterOvershoot(45, 100), 102);
+  assert.equal(opCounterOvershoot(1000, 10), 12);
+  assert.equal(opCounterOvershoot(0, 10), null);
+  assert.equal(opCounterOvershoot(Number.NaN, 10), null);
+  assert.equal(opCounterOvershoot(10, Number.NaN), null);
+  // Qualquer alvo devolvido é ≥ 0 e nunca negativo.
+  for (const delta of [-120, -45, -18, -6, 6, 18, 45, 120]) {
+    for (const to of [0, 1, 2, 9, 150]) {
+      const target = opCounterOvershoot(delta, to);
+      if (target != null) {
+        assert.ok(target >= 0, `${delta} → ${to}: alvo ${target} < 0`);
+      }
+    }
+  }
+});
+
+test('Q-122: positionOdometerCells monta a tira descendo até to (máx. 8, nunca < 1)', () => {
+  assert.equal(POSITION_ODO_CELLS_MAX, 8);
+  // Subiu/desceu com |to − from| ≤ 7: todos os inteiros de from até to.
+  assert.deepEqual(positionOdometerCells(12, 9, 'up'), [12, 11, 10, 9]);
+  assert.deepEqual(positionOdometerCells(9, 12, 'down'), [9, 10, 11, 12]);
+  assert.deepEqual(positionOdometerCells(1, 8, 'down'), [1, 2, 3, 4, 5, 6, 7, 8]);
+  // > 7: 7 inteiros consecutivos terminando em to.
+  assert.deepEqual(positionOdometerCells(20, 9, 'up'), [15, 14, 13, 12, 11, 10, 9]);
+  assert.deepEqual(positionOdometerCells(2, 12, 'down'), [6, 7, 8, 9, 10, 11, 12]);
+  // Entrou: 7 inteiros acima da nova posição terminando em to.
+  assert.deepEqual(positionOdometerCells(null, 4, 'entered'), [10, 9, 8, 7, 6, 5, 4]);
+  assert.deepEqual(positionOdometerCells(null, 1, 'entered'), [7, 6, 5, 4, 3, 2, 1]);
+  // Saiu: sem odômetro; to inválido/nunca abaixo de 1.
+  assert.deepEqual(positionOdometerCells(5, null, 'left'), []);
+  assert.deepEqual(positionOdometerCells(5, 0, 'down'), [5, 4, 3, 2, 1]);
+  assert.deepEqual(positionOdometerCells(5, Number.NaN, 'up'), []);
+  // Células consecutivas (passo ±1), ≥ 1, ≤ 8 e terminando em max(1, to).
+  const cases = [
+    [12, 9, 'up'],
+    [9, 12, 'down'],
+    [1, 2, 'up'],
+    [30, 5, 'up'],
+    [2, 30, 'down'],
+    [null, 4, 'entered'],
+    [null, 1, 'entered'],
+    [5, 0, 'down'],
+  ];
+  for (const [from, to, direction] of cases) {
+    const cells = positionOdometerCells(from, to, direction);
+    assert.ok(cells.length >= 1 && cells.length <= POSITION_ODO_CELLS_MAX);
+    assert.ok(cells.every((value) => Number.isInteger(value) && value >= 1));
+    const step = (cells[cells.length - 1] ?? 0) >= (cells[0] ?? 0) ? 1 : -1;
+    for (let index = 1; index < cells.length; index += 1) {
+      assert.equal(cells[index] - cells[index - 1], step, 'células consecutivas sem saltos');
+    }
+    assert.equal(cells[cells.length - 1], Math.max(1, to));
+  }
+});
+
+test('Q-122: envelopes de blur (0 em repouso, 1 no pico) e ângulos das chaves', () => {
+  // ticketBlur: clamp01((|ω|/ωmax − 0,30)/0,45).
+  assert.equal(ticketBlur(0, 10), 0);
+  assert.equal(ticketBlur(3, 10), 0);
+  assert.equal(ticketBlur(100, 10), 1);
+  assert.ok(Math.abs(ticketBlur(7.5, 10) - 1) < 1e-9);
+  assert.equal(ticketBlur(5, 0), 0);
+  // keyBlur: clamp01((|ω|/ωmax − 0,25)/0,40).
+  assert.equal(keyBlur(0, 10), 0);
+  assert.equal(keyBlur(2.5, 10), 0);
+  assert.equal(keyBlur(30, 10), 1);
+  assert.ok(Math.abs(keyBlur(6.5, 10) - 1) < 1e-9);
+  assert.equal(keyBlur(1, Number.NaN), 0);
+  // rankingBlur: clamp01((v/vmax − 0,25)/0,45).
+  assert.equal(rankingBlur(0, 10), 0);
+  assert.equal(rankingBlur(2.5, 10), 0);
+  assert.equal(rankingBlur(11, 10), 1);
+  assert.ok(Math.abs(rankingBlur(7, 10) - 1) < 1e-9);
+  assert.equal(rankingBlur(1, 0), 0);
+  // ghosts de rotação da chave.
+  assert.deepEqual(KEY_GHOST_ANGLES_SPEND, [-10, -20, -32]);
+  assert.deepEqual(KEY_GHOST_ANGLES_GAIN, [-12, -26, -42]);
+  assert.deepEqual(KEY_GHOST_OPACITY, [0.45, 0.28, 0.16]);
+  assert.equal(keyGhostAngles('spend', 1), -10);
+  assert.equal(keyGhostAngles('spend', 2), -20);
+  assert.equal(keyGhostAngles('spend', 3), -32);
+  assert.equal(keyGhostAngles('held', 3), -32);
+  assert.equal(keyGhostAngles('gain', 1), -12);
+  assert.equal(keyGhostAngles('gain', 2), -26);
+  assert.equal(keyGhostAngles('gain', 3), -42);
+  assert.equal(keyGhostAngles('gain', 0), 0);
+  assert.equal(keyGhostAngles('gain', 4), 0);
+});
+
+test('Q-122: câmera do ranking com overshoot, hit-stop/bounce, ghosts e foco', () => {
+  assert.deepEqual(RANKING_GHOST_LAGS, [10, 22]);
+  assert.deepEqual(RANKING_GHOST_LAGS_NORMAL, [12, 26]);
+  assert.deepEqual(rankingGhostLags(true), [10, 22]);
+  assert.deepEqual(rankingGhostLags(false), [12, 26]);
+  assert.deepEqual(RANKING_GHOST_OPACITY, [0.4, 0.22]);
+  assert.equal(RANKING_OVERSHOOT_COMPACT, 10);
+  assert.equal(RANKING_OVERSHOOT, 12);
+  assert.equal(RANKING_NUMBER_OVERSHOOT, 1.04);
+  assert.equal(RANKING_AVATAR_OVERSHOOT, 1.03);
+  assert.equal(RANKING_PULSE_START_MS, 550);
+  assert.equal(RANKING_PULSE_UP_MS, 160);
+  assert.equal(RANKING_PULSE_DOWN_MS, 200);
+  assert.equal(RANKING_PULSE_SCALE, 1.06);
+  assert.equal(RANKING_STATUS_DELAY_MS, 520);
+  assert.equal(RANKING_COUNT_DELAY_MS, 600);
+  assert.equal(RANKING_COUNT_MS, 220);
+  assert.equal(RANKING_RING_PULSE_MS, 200);
+  assert.equal(RANKING_TICK_FADE_MS, 180);
+  assert.equal(RANKING_TICK_AUX_OFFSET, 36);
+
+  // Sem deslocamento: amostras planas, sem overshoot nem bounce.
+  const zero = rankingCameraSamples(0, 2400, 12);
+  assert.ok(zero.every((sample) => sample.value === 0));
+
+  const distance = 3 * 72;
+  const samples = rankingCameraSamples(distance, 2400, 12);
+  const samplesNegative = rankingCameraSamples(-distance, 2400, 12);
+  assert.deepEqual(samples, samplesNegative);
+  assert.equal(samples[0].ms, 0);
+  assert.equal(samples[0].value, -distance);
+  assert.equal(samples[samples.length - 1].ms, 2400 + 70 + 80 + 70);
+  assert.equal(samples[samples.length - 1].value, 0);
+  for (let index = 1; index < samples.length; index += 1) {
+    assert.ok(Number.isFinite(samples[index].value));
+    assert.ok(samples[index].ms >= samples[index - 1].ms);
+  }
+  const at = (ms) => samples.find((sample) => sample.ms === ms)?.value;
+  // Cruise linear no meio: a velocidade é positiva e o deslocamento cresce.
+  const beforeDecel = samples.filter((sample) => sample.ms <= 1700);
+  assert.ok(beforeDecel[beforeDecel.length - 1].value > samples[0].value);
+  // Overshoot em cameraMs, hit-stop de 70 ms congelado, bounce +O→−3→0.
+  assert.equal(at(2400), 12);
+  assert.equal(at(2470), 12);
+  assert.equal(at(2550), -3);
+  assert.equal(at(2620), 0);
+});
+
+test('Q-122: sub-fases de OP, posição e resumo mantêm os totais aprovados', () => {
+  assert.equal(POST_MATCH_OP_MS, 1200);
+  assert.equal(POST_MATCH_POSITION_MS, 1400);
+  assert.equal(OP_COUNT_START_MS, 360);
+  assert.equal(OP_MOMENTUM_MS, 500);
+  assert.equal(OP_SETTLE_MS, 140);
+  assert.equal(OP_COUNT_START_MS + OP_MOMENTUM_MS + OP_SETTLE_MS, 1000);
+  assert.equal(OP_WEDGE_START_MS, 380);
+  assert.equal(OP_HITSTOP_START_MS, 600);
+  assert.equal(OP_STRIKE_START_MS - OP_HITSTOP_START_MS, 60);
+  assert.equal(OP_HIGHLIGHT_START_MS, 900);
+  assert.deepEqual(OP_GHOST_LAGS, [8, 16]);
+  assert.deepEqual(OP_GHOST_LAGS_NORMAL, [9, 18]);
+  assert.deepEqual(OP_GHOST_OPACITY, [0.45, 0.25]);
+
+  assert.equal(POSITION_ANT_MS, 140);
+  assert.equal(POSITION_LAUNCH_MS, 160);
+  assert.equal(POSITION_CRUISE_MS, 100);
+  assert.equal(POSITION_DECEL_MS, 360);
+  assert.equal(POSITION_ROLL_END_MS, 760);
+  assert.equal(POSITION_ANT_MS + POSITION_LAUNCH_MS + POSITION_CRUISE_MS + POSITION_DECEL_MS, 760);
+  assert.equal(POSITION_HITSTOP_MS, 80);
+  assert.equal(POSITION_ROLL_END_MS + POSITION_HITSTOP_MS, 840);
+  assert.equal(POSITION_BOUNCE1_MS, 80);
+  assert.equal(POSITION_BOUNCE2_MS, 60);
+  assert.equal(
+    POSITION_ROLL_END_MS + POSITION_HITSTOP_MS + POSITION_BOUNCE1_MS + POSITION_BOUNCE2_MS,
+    980,
+  );
+  assert.deepEqual(POSITION_GHOST_LAGS, [8, 18, 30]);
+  assert.deepEqual(POSITION_GHOST_LAGS_NORMAL, [9, 20, 34]);
+  assert.deepEqual(POSITION_GHOST_OPACITY, [0.45, 0.28, 0.16]);
+  assert.equal(POSITION_OVERSHOOT_COMPACT, 8);
+  assert.equal(POSITION_OVERSHOOT, 10);
+
+  assert.equal(SUMMARY_ROW_START_MS, 80);
+  assert.equal(SUMMARY_ROW_STAGGER_MS, 70);
+  assert.equal(SUMMARY_ROW_MS, 260);
+  assert.equal(SUMMARY_LINE_START_MS, 520);
+  assert.equal(SUMMARY_LINE_START_MS + SUMMARY_LINE_MS, 760);
+  assert.equal(SUMMARY_PULSE_START_MS, 700);
+  assert.equal(SUMMARY_PULSE_START_MS + SUMMARY_PULSE_DOWN_MS + SUMMARY_PULSE_UP_MS, 900);
+  assert.equal(SUMMARY_ENTER_MS, 900);
 });
