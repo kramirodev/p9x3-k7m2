@@ -1,13 +1,16 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Image, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import {
   CEREMONY_TOUCH_MS,
   ELO_LADDER_TOP_DOWN,
   eloBlockTiming,
+  eloDirectionWord,
   eloLadderMove,
+  eloStageOpacity,
+  eloStageScale,
+  lendaPosterLayout,
   type EloBlock,
   type EloTimingMode,
 } from '../state/ceremonies';
@@ -26,15 +29,48 @@ import { ELO_ART } from './tierArt';
 /**
  * Cena 2 (elo isolado) e bloco de elo da cena 1.
  *
- * O emblema é a figura central: ocupa ~74% da largura (Lenda ~82%) e a câmera
- * percorre a escada vertical com um único relógio mestre, desacelerando até o
- * novo elo. Tudo em `transform`/`opacity` no driver nativo, sem loop.
+ * Subida/queda: o emblema é a figura central (~74% da largura), a câmera
+ * percorre a escada num palco recortado com máscaras pretas de 56 dp, e a
+ * opacidade cai a 0 a um degrau de distância (sem resquício de vizinho).
+ *
+ * Lenda (seção 2.5): cartaz "MANCHETE" — manchete Anton em 3 fatias que
+ * travam, faixa vermelha que inverte o terço médio para negativo, emblema
+ * carimbado e metadados. Sem halo, raios, estrelas, brilho ou loops.
  */
 
 type Sample = { ms: number; value: number };
 
-function clamp01(value: number): number {
-  return Math.max(0, Math.min(1, value));
+function interpolateSamples(
+  clock: Animated.Value,
+  totalMs: number,
+  samples: readonly Sample[],
+  extrapolate: 'clamp' | 'extend' = 'clamp',
+): Animated.AnimatedInterpolation<number> {
+  const sorted = [...samples].sort((a, b) => a.ms - b.ms);
+  const inputRange: number[] = [];
+  const outputRange: number[] = [];
+  for (const sample of sorted) {
+    const ratio = totalMs > 0 ? Math.max(0, Math.min(1, sample.ms / totalMs)) : 1;
+    if (inputRange.length > 0 && ratio <= inputRange[inputRange.length - 1]) {
+      outputRange[outputRange.length - 1] = sample.value;
+      continue;
+    }
+    inputRange.push(ratio);
+    outputRange.push(sample.value);
+  }
+  if (inputRange.length === 0) {
+    inputRange.push(0, 1);
+    outputRange.push(0, 0);
+  } else if (inputRange.length === 1) {
+    if (inputRange[0] === 0) {
+      inputRange.push(1);
+      outputRange.push(outputRange[0]);
+    } else {
+      inputRange.unshift(0);
+      outputRange.unshift(outputRange[0]);
+    }
+  }
+  return clock.interpolate({ inputRange, outputRange, extrapolate });
 }
 
 function sampleAt(samples: readonly Sample[], ms: number): number {
@@ -60,57 +96,36 @@ function sampleAt(samples: readonly Sample[], ms: number): number {
   return last.value;
 }
 
-/** Interpolação nativa a partir de amostras em ms (relógio linear 0..totalMs). */
-function interpolateSamples(
-  clock: Animated.Value,
-  totalMs: number,
-  samples: readonly Sample[],
-  extrapolate: 'clamp' | 'extend' = 'clamp',
-): Animated.AnimatedInterpolation<number> {
-  const sorted = [...samples].sort((a, b) => a.ms - b.ms);
-  const inputRange: number[] = [];
-  const outputRange: number[] = [];
-  for (const sample of sorted) {
-    const ratio = totalMs > 0 ? clamp01(sample.ms / totalMs) : 1;
-    if (inputRange.length > 0 && ratio <= inputRange[inputRange.length - 1]) {
-      outputRange[outputRange.length - 1] = sample.value;
-      continue;
-    }
-    inputRange.push(ratio);
-    outputRange.push(sample.value);
-  }
-  if (inputRange.length === 0) {
-    inputRange.push(0, 1);
-    outputRange.push(0, 0);
-  } else if (inputRange.length === 1) {
-    if (inputRange[0] === 0) {
-      inputRange.push(1);
-      outputRange.push(outputRange[0]);
-    } else {
-      inputRange.unshift(0);
-      outputRange.unshift(outputRange[0]);
-    }
-  }
-  return clock.interpolate({ inputRange, outputRange, extrapolate });
-}
-
 const SWEEP_FRACTIONS = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1] as const;
 const SWEEP_VALUES = [0, 0.025, 0.09, 0.21, 0.38, 0.58, 0.76, 0.89, 0.96, 0.99, 1] as const;
 const RAMP_VALUES = [0, 0.006, 0.029, 0.071, 0.133, 0.218, 0.325, 0.456, 0.612, 0.793, 1] as const;
+const OUT_CUBIC_FRACTIONS = [0, 0.25, 0.5, 0.75, 1] as const;
+const OUT_CUBIC_VALUES = [0, 0.578, 0.875, 0.984, 1] as const;
+
+function easeOutSamples(start: number, duration: number, from: number, to: number): Sample[] {
+  return OUT_CUBIC_FRACTIONS.map((fraction, index) => ({
+    ms: Math.round(start + duration * fraction),
+    value: from + (to - from) * OUT_CUBIC_VALUES[index],
+  }));
+}
 
 function cameraSamples(
   cameraMs: number,
   offsetStart: number,
+  endOffset: number,
   direction: EloBlock['direction'],
   lenda: boolean,
 ): Sample[] {
-  if (cameraMs <= 0 || offsetStart === 0) {
-    return [{ ms: 0, value: 0 }];
+  if (cameraMs <= 0 || (offsetStart === endOffset && !lenda)) {
+    return [
+      { ms: 0, value: endOffset },
+      { ms: Math.max(0, cameraMs), value: endOffset },
+    ];
   }
   const curve = lenda ? RAMP_VALUES : SWEEP_VALUES;
   const samples: Sample[] = SWEEP_FRACTIONS.map((fraction, index) => ({
     ms: Math.round(cameraMs * fraction),
-    value: offsetStart * (1 - curve[index]),
+    value: offsetStart + (endOffset - offsetStart) * curve[index],
   }));
   if (!lenda && direction === 'down') {
     // Queda: o palco passa 10 dp do centro e volta em 200 ms.
@@ -124,14 +139,6 @@ function cameraSamples(
   return samples;
 }
 
-function emblemLook(dist: number, rowStep: number): { opacity: number; scale: number } {
-  const closeness = clamp01(1 - Math.abs(dist) / (rowStep * 0.55));
-  return {
-    opacity: 0.28 + 0.72 * closeness,
-    scale: 0.86 + 0.14 * closeness,
-  };
-}
-
 export function EloLadderView({
   block,
   mode = 'isolated',
@@ -139,6 +146,7 @@ export function EloLadderView({
   run,
   accelerateTick,
   startAtFinal,
+  settled = false,
   onMoveDone,
 }: {
   block: EloBlock;
@@ -150,20 +158,17 @@ export function EloLadderView({
   accelerateTick: number;
   /** `Pular`/versão calma: estado final estático direto. */
   startAtFinal: boolean;
+  /** Hold/resultado: só o emblema destino existe na tela. */
+  settled?: boolean;
   onMoveDone?: () => void;
 }) {
   const { width, height } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
-  const gradientId = `elo-band-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const maskIdBase = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const compact = height < 700;
 
   const emblemD = Math.min(
     Math.max(236, Math.min(300, Math.round(width * 0.74))),
-    Math.round(height * 0.42),
-  );
-  const lendaD = Math.min(
-    Math.max(260, Math.min(330, Math.round(width * 0.82))),
-    Math.round(height * 0.46),
+    Math.floor(height * 0.42),
   );
   const rowStep = compact ? 340 : 380;
   const anchorY = Math.round(height * (compact ? 0.43 : 0.44));
@@ -175,19 +180,20 @@ export function EloLadderView({
   );
   const endIndex = move.endIndex;
   const startIndex = move.startIndex;
-  const offsetStart = (endIndex - startIndex) * rowStep;
   const totalMs = Math.max(1, timing.moveMs);
   const cameraMs = timing.cameraMs;
   const isLenda = timing.lenda;
   const isDown = block.direction === 'down' && !isLenda;
   const fromPlacement = timing.fromPlacement;
-  const endSize = isLenda ? lendaD : emblemD;
-  const cameraEnd = cameraMs > 0 ? cameraMs : 0;
-  const focusStart = fromPlacement ? timing.entryMs : Math.max(0, cameraEnd - 100);
-  const focusEnd = totalMs;
-
   const staticFinal = reduceMotion || startAtFinal;
+  const rampMs = timing.lendaRampMs ?? 1000;
+  const poster = useMemo(() => lendaPosterLayout(width, height), [height, width]);
+
+  const infoTop = anchorY + emblemD / 2 + 18;
+  const stageBottom = isLenda ? height : Math.max(1, infoTop - 14);
+
   const [clock] = useState(() => new Animated.Value(staticFinal ? 1 : 0));
+  const [cut, setCut] = useState(staticFinal || fromPlacement);
   const onMoveDoneRef = useRef(onMoveDone);
   useEffect(() => {
     onMoveDoneRef.current = onMoveDone;
@@ -210,7 +216,6 @@ export function EloLadderView({
     }
     if (!run) {
       if (completedRef.current) {
-        // Hold após a chegada: mantém o resultado parado.
         return;
       }
       motionIdRef.current += 1;
@@ -220,11 +225,10 @@ export function EloLadderView({
     }
     const id = ++motionIdRef.current;
     if (accelRef.current > 0) {
-      // Entrou acelerado pela transição: vai ao resultado em 240 ms.
       clock.stopAnimation();
       const fast = Animated.timing(clock, {
         toValue: 1,
-        duration: CEREMONY_TOUCH_MS,
+        duration: isLenda ? 300 : CEREMONY_TOUCH_MS,
         easing: ceremonyMotion.touch,
         useNativeDriver: true,
       });
@@ -252,7 +256,7 @@ export function EloLadderView({
       }
     });
     return () => animation.stop();
-  }, [clock, run, staticFinal, totalMs]);
+  }, [clock, isLenda, run, staticFinal, totalMs]);
 
   useEffect(() => {
     if (accelerateTick === prevAccelRef.current) {
@@ -279,12 +283,23 @@ export function EloLadderView({
     return () => fast.stop();
   }, [accelerateTick, clock, isLenda, run, staticFinal]);
 
-  const hideBurst = staticFinal || accelerateTick > 0;
+  // Lenda: em R a escada é desmontada (nenhum vizinho sobra no cartaz).
+  useEffect(() => {
+    if (!isLenda || staticFinal || fromPlacement || !run || cut) {
+      return;
+    }
+    const timer = setTimeout(() => setCut(true), Math.max(0, rampMs));
+    return () => clearTimeout(timer);
+  }, [cut, fromPlacement, isLenda, rampMs, run, staticFinal]);
+
+  const hideStage = staticFinal || fromPlacement || (isLenda && (cut || accelerateTick > 0));
 
   // Câmera (translateY do palco inteiro).
+  const offsetStart = (endIndex - startIndex) * rowStep;
+  const lendaEndOffset = isLenda ? poster.posterCenterY - anchorY : 0;
   const camSamples = useMemo(
-    () => cameraSamples(cameraMs, offsetStart, block.direction, isLenda),
-    [block.direction, cameraMs, isLenda, offsetStart],
+    () => cameraSamples(cameraMs, offsetStart, lendaEndOffset, block.direction, isLenda),
+    [block.direction, cameraMs, isLenda, lendaEndOffset, offsetStart],
   );
   const cameraFullSamples = useMemo<Sample[]>(() => {
     const last = camSamples[camSamples.length - 1];
@@ -298,93 +313,499 @@ export function EloLadderView({
     [cameraFullSamples, clock, totalMs],
   );
 
-  // Amostras de tempo usadas para opacidade/escala dos emblemas.
+  const focusStart = fromPlacement ? timing.entryMs : Math.max(0, cameraMs - 100);
+  const focusEnd = totalMs;
+  const showOnlyDest = staticFinal || settled || fromPlacement;
+
   const lookTimes = useMemo(() => {
     const times = new Set<number>();
     times.add(0);
-    if (!fromPlacement) {
-      for (const sample of camSamples) {
-        times.add(Math.min(totalMs, sample.ms));
-      }
+    for (const sample of camSamples) {
+      times.add(Math.min(totalMs, sample.ms));
     }
-    times.add(Math.min(totalMs, focusStart));
-    times.add(Math.min(totalMs, Math.round((focusStart + focusEnd) / 2)));
-    times.add(focusEnd);
+    if (!isLenda) {
+      times.add(Math.min(totalMs, focusStart));
+      times.add(Math.min(totalMs, focusStart + 200));
+      times.add(Math.min(totalMs, Math.round((focusStart + focusEnd) / 2)));
+    }
+    times.add(totalMs);
     return [...times].sort((a, b) => a - b);
-  }, [camSamples, focusEnd, focusStart, fromPlacement, totalMs]);
+  }, [camSamples, focusEnd, focusStart, isLenda, totalMs]);
 
-  const emblemAnims = ELO_LADDER_TOP_DOWN.map((key, index) => {
-    const isEnd = index === endIndex;
-    const size = key === 'lenda' ? lendaD : emblemD;
-    const offset = (index - endIndex) * rowStep;
-    if (isEnd && isLenda) {
-      const ramp = timing.lendaRampMs ?? 1000;
-      const opacity = interpolateSamples(clock, totalMs, [
-        { ms: 0, value: 0 },
-        { ms: Math.max(0, ramp - 140), value: 0 },
-        { ms: ramp, value: 1 },
-        { ms: totalMs, value: 1 },
-      ]);
-      const scale = interpolateSamples(clock, totalMs, [
-        { ms: 0, value: 1 },
-        { ms: Math.max(0, ramp - 80), value: 1 },
-        { ms: ramp, value: 1.1 },
-        { ms: ramp + 220, value: 0.94 },
-        { ms: ramp + 650, value: 1 },
-        { ms: totalMs, value: 1 },
-      ]);
-      return { key, index, size, isEnd, opacity, scale };
-    }
-    const opacitySamples: Sample[] = [];
-    const scaleSamples: Sample[] = [];
-    for (const time of lookTimes) {
-      const translate = fromPlacement ? 0 : sampleAt(cameraFullSamples, time);
-      const look =
-        isEnd && fromPlacement
-          ? { opacity: 0, scale: 0.86 }
-          : emblemLook(offset + translate, rowStep);
-      let opacity = look.opacity;
-      let scale = look.scale;
-      if (fromPlacement) {
-        const entryRatio = clamp01(time / Math.max(1, timing.entryMs));
-        opacity = entryRatio;
-        scale = 0.86 + 0.14 * entryRatio;
-      }
-      if (isEnd && time >= focusStart) {
-        opacity = 1;
-        if (isDown) {
-          const focusRatio = clamp01((time - focusStart) / Math.max(1, focusEnd - focusStart));
-          opacity = 1 - 0.45 * focusRatio;
-        }
-        const focusRatio = clamp01((time - focusStart) / Math.max(1, focusEnd - focusStart));
-        if (focusRatio <= 0) {
-          scale = 0.92;
-        } else if (focusRatio < 0.6) {
-          scale = 0.92 + (1.015 - 0.92) * (focusRatio / 0.6);
-        } else {
-          scale = 1.015 - 0.015 * ((focusRatio - 0.6) / 0.4);
-        }
-      } else if (!isEnd && time >= focusStart) {
-        opacity = isDown ? 0.24 : 0.12;
-        scale = 0.86;
-      }
-      opacitySamples.push({ ms: time, value: opacity });
-      scaleSamples.push({ ms: time, value: scale });
-    }
-    return {
-      key,
-      index,
-      size,
-      isEnd,
-      opacity: interpolateSamples(clock, totalMs, opacitySamples),
-      scale: interpolateSamples(clock, totalMs, scaleSamples),
-    };
-  });
+  type EmblemAnim = {
+    key: (typeof ELO_LADDER_TOP_DOWN)[number];
+    index: number;
+    size: number;
+    isDest: boolean;
+    opacity: Animated.AnimatedInterpolation<number> | number;
+    scale: Animated.AnimatedInterpolation<number> | number;
+  };
 
-  // Bloco de informação (entra só na chegada).
-  const nameStart = isLenda ? (timing.lendaRampMs ?? 1000) + 900 : focusStart;
-  const lineStart = isLenda ? (timing.lendaRampMs ?? 1000) + 1300 : focusStart + 100;
-  const metaStart = isLenda ? (timing.lendaRampMs ?? 1000) + 1500 : focusStart + 120;
+  const emblemAnims = useMemo<EmblemAnim[]>(() => {
+    const result: EmblemAnim[] = [];
+    const keys = ELO_LADDER_TOP_DOWN;
+    for (let index = 0; index < keys.length; index += 1) {
+      const key = keys[index];
+      const isDest = index === endIndex;
+      if (isLenda && key === 'lenda') {
+        // Na rampa o emblema Lenda da escada não é desenhado.
+        continue;
+      }
+      if (showOnlyDest && !isDest) {
+        continue;
+      }
+      if (isLenda) {
+        if (hideStage) {
+          continue;
+        }
+      } else if (hideStage && !isDest) {
+        continue;
+      }
+      const size = emblemD;
+      if (isLenda) {
+        const offset = (index - endIndex) * rowStep;
+        const opacitySamples: Sample[] = [];
+        const scaleSamples: Sample[] = [];
+        for (const time of lookTimes) {
+          if (time >= rampMs) {
+            opacitySamples.push({ ms: time, value: 0 });
+            scaleSamples.push({ ms: time, value: 0.88 });
+            continue;
+          }
+          const translate = sampleAt(cameraFullSamples, time);
+          const d = Math.abs(offset + translate);
+          opacitySamples.push({ ms: time, value: eloStageOpacity(d, rowStep, false) });
+          scaleSamples.push({ ms: time, value: eloStageScale(d, rowStep) });
+        }
+        result.push({
+          key,
+          index,
+          size,
+          isDest,
+          opacity: interpolateSamples(clock, totalMs, opacitySamples),
+          scale: interpolateSamples(clock, totalMs, scaleSamples),
+        });
+        continue;
+      }
+      // Subida/queda normal.
+      const offset = (index - endIndex) * rowStep;
+      if (isDest && fromPlacement) {
+        const opacitySamples: Sample[] = [
+          { ms: 0, value: 0 },
+          { ms: Math.max(1, timing.entryMs), value: 1 },
+          { ms: totalMs, value: 1 },
+        ];
+        const scaleSamples: Sample[] = [
+          { ms: 0, value: 0.86 },
+          { ms: Math.max(1, timing.entryMs), value: 1 },
+          { ms: totalMs, value: 1 },
+        ];
+        result.push({
+          key,
+          index,
+          size,
+          isDest,
+          opacity: interpolateSamples(clock, totalMs, opacitySamples),
+          scale: interpolateSamples(clock, totalMs, scaleSamples),
+        });
+        continue;
+      }
+      const opacitySamples: Sample[] = [];
+      const scaleSamples: Sample[] = [];
+      for (const time of lookTimes) {
+        const translate = sampleAt(cameraFullSamples, time);
+        const d = Math.abs(offset + translate);
+        let opacity = eloStageOpacity(d, rowStep, isDown);
+        let scale = eloStageScale(d, rowStep);
+        if (isDest && time >= focusStart) {
+          const focusRatio = Math.max(
+            0,
+            Math.min(1, (time - focusStart) / Math.max(1, focusEnd - focusStart)),
+          );
+          opacity = isDown ? 1 - 0.45 * focusRatio : 1;
+          if (focusRatio <= 0) {
+            scale = 0.92;
+          } else if (focusRatio < 0.6) {
+            scale = 0.92 + (1.015 - 0.92) * (focusRatio / 0.6);
+          } else {
+            scale = 1.015 - 0.015 * ((focusRatio - 0.6) / 0.4);
+          }
+        } else if (!isDest && time >= focusStart) {
+          // Chegada/foco: resíduo dos outros vai a 0 em 200 ms.
+          const vanish = Math.max(0, Math.min(1, (time - focusStart) / 200));
+          const before = eloStageOpacity(
+            Math.abs(offset + sampleAt(cameraFullSamples, focusStart)),
+            rowStep,
+            isDown,
+          );
+          opacity = before * (1 - vanish);
+          scale = 0.88;
+        }
+        opacitySamples.push({ ms: time, value: opacity });
+        scaleSamples.push({ ms: time, value: scale });
+      }
+      result.push({
+        key,
+        index,
+        size,
+        isDest,
+        opacity: interpolateSamples(clock, totalMs, opacitySamples),
+        scale: interpolateSamples(clock, totalMs, scaleSamples),
+      });
+    }
+    return result;
+  }, [
+    cameraFullSamples,
+    clock,
+    emblemD,
+    endIndex,
+    focusEnd,
+    focusStart,
+    fromPlacement,
+    hideStage,
+    isDown,
+    isLenda,
+    lookTimes,
+    rampMs,
+    rowStep,
+    showOnlyDest,
+    timing.entryMs,
+    totalMs,
+  ]);
+
+  const veilOpacity = interpolateSamples(clock, totalMs, [
+    { ms: 0, value: 0 },
+    { ms: focusStart, value: 0 },
+    { ms: focusEnd, value: 1 },
+    { ms: totalMs, value: 1 },
+  ]);
+
+  const centerX = width / 2;
+
+  // ---------------------------------------------------------------------------
+  // Lenda — cartaz "MANCHETE"
+  // ---------------------------------------------------------------------------
+  if (isLenda) {
+    const W = poster.width;
+    const H = poster.height;
+    const sliceCount = 3;
+    const stageOpacity = interpolateSamples(clock, totalMs, [
+      { ms: 0, value: 1 },
+      { ms: Math.max(0, rampMs - 1), value: 1 },
+      { ms: rampMs, value: 0 },
+      { ms: totalMs, value: 0 },
+    ]);
+    const posterShiftSamples: Sample[] = [
+      { ms: 0, value: 0 },
+      { ms: Math.max(0, rampMs - 1), value: 0 },
+      { ms: rampMs, value: 12 },
+      ...easeOutSamples(rampMs, 140, 12, 0),
+      { ms: totalMs, value: 0 },
+    ];
+    const posterShift = interpolateSamples(clock, totalMs, posterShiftSamples);
+
+    const preScaleY = poster.stripHeight > 0 ? 8 / poster.stripHeight : 0.2;
+    const stripScaleX = interpolateSamples(clock, totalMs, [
+      { ms: 0, value: 0 },
+      { ms: rampMs, value: 1 },
+      { ms: totalMs, value: 1 },
+    ]);
+    const stripScaleY = interpolateSamples(clock, totalMs, [
+      { ms: 0, value: preScaleY },
+      { ms: rampMs, value: preScaleY },
+      ...easeOutSamples(rampMs, 260, preScaleY, 1),
+      { ms: totalMs, value: 1 },
+    ]);
+
+    const stampOpacity = interpolateSamples(clock, totalMs, [
+      { ms: 0, value: 0 },
+      { ms: rampMs, value: 0 },
+      { ms: Math.min(totalMs, rampMs + 80), value: 1 },
+      { ms: totalMs, value: 1 },
+    ]);
+    const stampScale = interpolateSamples(clock, totalMs, [
+      { ms: 0, value: 1.24 },
+      { ms: rampMs, value: 1.24 },
+      ...easeOutSamples(rampMs, 180, 1.24, 1),
+      { ms: totalMs, value: 1 },
+    ]);
+
+    const negativeOpacity = interpolateSamples(clock, totalMs, [
+      { ms: 0, value: 0 },
+      { ms: Math.min(totalMs, rampMs + 740), value: 0 },
+      { ms: Math.min(totalMs, rampMs + 830), value: 1 },
+      { ms: totalMs, value: 1 },
+    ]);
+
+    const metaStart = rampMs + 860;
+    const metaEnd = Math.min(totalMs, rampMs + 1160);
+    const metaOpacity = interpolateSamples(clock, totalMs, [
+      { ms: 0, value: 0 },
+      { ms: Math.min(totalMs, metaStart), value: 0 },
+      { ms: metaEnd, value: 1 },
+      { ms: totalMs, value: 1 },
+    ]);
+    const metaY = interpolateSamples(clock, totalMs, [
+      { ms: 0, value: 10 },
+      { ms: Math.min(totalMs, metaStart), value: 10 },
+      { ms: metaEnd, value: 0 },
+      { ms: totalMs, value: 0 },
+    ]);
+    const metaLineScaleX = interpolateSamples(clock, totalMs, [
+      { ms: 0, value: 0 },
+      { ms: Math.min(totalMs, rampMs + 940), value: 0 },
+      { ms: Math.min(totalMs, rampMs + 1160), value: 1 },
+      { ms: totalMs, value: 1 },
+    ]);
+
+    const sliceStyles = Array.from({ length: sliceCount }, (_, index) => {
+      const start = rampMs + 300 + index * 60;
+      const fromX = index === 1 ? 64 : -64;
+      return {
+        top: poster.mastheadTop + index * poster.sliceHeight,
+        textTop: -index * poster.sliceHeight,
+        opacity: interpolateSamples(clock, totalMs, [
+          { ms: 0, value: 0 },
+          { ms: Math.min(totalMs, start), value: 0 },
+          { ms: Math.min(totalMs, start + 100), value: 1 },
+          { ms: totalMs, value: 1 },
+        ]),
+        translateX: interpolateSamples(clock, totalMs, [
+          { ms: 0, value: fromX },
+          { ms: Math.min(totalMs, start), value: fromX },
+          ...easeOutSamples(start, 300, fromX, 0),
+          { ms: totalMs, value: 0 },
+        ]),
+      };
+    });
+
+    const mastheadStyle = [
+      ceremonyDisplay,
+      {
+        width: W - 24,
+        textAlign: 'center' as const,
+        fontSize: poster.mastheadFontSize,
+        lineHeight: poster.mastheadLineHeight,
+        letterSpacing: poster.mastheadTracking,
+        includeFontPadding: false,
+        color: CEREMONY_PAPER,
+      },
+    ];
+
+    return (
+      <View
+        accessible
+        accessibilityLabel={`Nova divisão: LENDA. ${block.op} OP. ${eloDirectionWord(block.direction)}.`}
+        style={[styles.root, { backgroundColor: CEREMONY_BG }]}
+      >
+        {/* Palco da escada na rampa: recortado, com máscaras de 56 dp; some em R. */}
+        {!hideStage && !staticFinal ? (
+          <View pointerEvents="none" style={[styles.stageClip, { height: H }]}>
+            <Animated.View
+              style={[
+                StyleSheet.absoluteFill,
+                { opacity: stageOpacity, transform: [{ translateY: stageTranslateY }] },
+              ]}
+            >
+              {emblemAnims.map((emblem) => (
+                <Animated.View
+                  key={emblem.key}
+                  style={{
+                    position: 'absolute',
+                    left: centerX - emblem.size / 2,
+                    top: anchorY + (emblem.index - endIndex) * rowStep - emblem.size / 2,
+                    width: emblem.size,
+                    height: emblem.size,
+                    opacity: emblem.opacity,
+                    transform: [{ scale: emblem.scale }],
+                  }}
+                >
+                  <Image
+                    source={ELO_ART[emblem.key]}
+                    style={{ width: emblem.size, height: emblem.size }}
+                    resizeMode="contain"
+                    accessibilityIgnoresInvertColors
+                  />
+                </Animated.View>
+              ))}
+            </Animated.View>
+            <StageMasks idBase={maskIdBase} height={H} />
+          </View>
+        ) : null}
+
+        <View style={{ position: 'absolute', left: 20, top: compact ? 54 : 62 }}>
+          <CeremonyKicker>Divisão</CeremonyKicker>
+        </View>
+
+        {/* Cartaz MANCHETE. */}
+        <Animated.View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, { transform: [{ translateX: posterShift }] }]}
+        >
+          {/* Faixa vermelha: filete de 8 dp na rampa que abre na vertical em R. */}
+          <Animated.View
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              top: poster.stripTop,
+              height: poster.stripHeight,
+              backgroundColor: CEREMONY_RED_STRONG,
+              transformOrigin: 'left center',
+              transform: [{ scaleX: stripScaleX }, { scaleY: stripScaleY }],
+            }}
+          />
+
+          {/* Manchete em 3 fatias horizontais fora de registro que travam. */}
+          {sliceStyles.map((slice, index) => (
+            <View
+              key={`slice-${index}`}
+              style={{
+                position: 'absolute',
+                left: 0,
+                top: slice.top,
+                width: W,
+                height: poster.sliceHeight,
+                overflow: 'hidden',
+              }}
+            >
+              <Animated.View
+                style={{
+                  position: 'absolute',
+                  left: 0,
+                  top: slice.textTop,
+                  width: W,
+                  alignItems: 'center',
+                  opacity: slice.opacity,
+                  transform: [{ translateX: slice.translateX }],
+                }}
+              >
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.7}
+                  maxFontSizeMultiplier={1.05}
+                  style={mastheadStyle}
+                >
+                  Lenda
+                </Text>
+              </Animated.View>
+            </View>
+          ))}
+
+          {/* Cópia negativa (preta) dentro da faixa: inverte o terço médio. */}
+          <View
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              top: poster.stripTop,
+              height: poster.stripHeight,
+              overflow: 'hidden',
+            }}
+          >
+            <Animated.View
+              style={{
+                position: 'absolute',
+                left: 0,
+                top: -(poster.stripTop - poster.mastheadTop),
+                width: W,
+                alignItems: 'center',
+                opacity: negativeOpacity,
+              }}
+            >
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
+                maxFontSizeMultiplier={1.05}
+                style={[mastheadStyle, { color: CEREMONY_BG }]}
+              >
+                Lenda
+              </Text>
+            </Animated.View>
+          </View>
+
+          {/* Emblema carimbado. */}
+          <Animated.View
+            style={{
+              position: 'absolute',
+              left: (W - poster.emblemSize) / 2,
+              top: poster.emblemTop,
+              width: poster.emblemSize,
+              height: poster.emblemSize,
+              opacity: stampOpacity,
+              transform: [{ scale: stampScale }],
+            }}
+          >
+            <Image
+              source={ELO_ART.lenda}
+              style={{ width: poster.emblemSize, height: poster.emblemSize }}
+              resizeMode="contain"
+              accessibilityIgnoresInvertColors
+            />
+          </Animated.View>
+
+          {/* Metadados: OP + SUBIU + filete vermelho 20×2 dp. */}
+          <Animated.View
+            style={{
+              position: 'absolute',
+              left: 20,
+              right: 20,
+              top: poster.metaTop,
+              alignItems: 'center',
+              opacity: metaOpacity,
+              transform: [{ translateY: metaY }],
+            }}
+          >
+            <Text
+              maxFontSizeMultiplier={1.2}
+              style={{
+                fontSize: compact ? 13 : 14,
+                lineHeight: compact ? 18 : 19,
+                fontWeight: '800',
+                letterSpacing: 1.2,
+                color: CEREMONY_PAPER,
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              {`${block.op} OP`}
+            </Text>
+            <Text
+              maxFontSizeMultiplier={1.2}
+              style={{
+                fontSize: compact ? 11 : 12,
+                lineHeight: compact ? 15 : 16,
+                fontWeight: '800',
+                letterSpacing: 1.4,
+                color: CEREMONY_PAPER,
+                marginTop: 2,
+              }}
+            >
+              {eloDirectionWord(block.direction)}
+            </Text>
+            <Animated.View
+              style={{
+                width: 20,
+                height: 2,
+                marginTop: 4,
+                backgroundColor: CEREMONY_RED_STRONG,
+                transformOrigin: 'left center',
+                transform: [{ scaleX: metaLineScaleX }],
+              }}
+            />
+          </Animated.View>
+        </Animated.View>
+      </View>
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Subida / queda / entrada da colocação
+  // ---------------------------------------------------------------------------
+  const nameStart = focusStart;
+  const lineStart = focusStart + 100;
+  const metaStart = focusStart + 120;
   const nameOpacity = interpolateSamples(clock, totalMs, [
     { ms: 0, value: 0 },
     { ms: nameStart, value: 0 },
@@ -397,17 +818,6 @@ export function EloLadderView({
     { ms: Math.min(totalMs, nameStart + 300), value: 0 },
     { ms: totalMs, value: 0 },
   ]);
-  const nameScale = isLenda
-    ? interpolateSamples(clock, totalMs, [
-        { ms: 0, value: 1.18 },
-        { ms: nameStart, value: 1.18 },
-        { ms: Math.min(totalMs, nameStart + 600), value: 1 },
-        { ms: totalMs, value: 1 },
-      ])
-    : interpolateSamples(clock, totalMs, [
-        { ms: 0, value: 1 },
-        { ms: totalMs, value: 1 },
-      ]);
   const lineScale = interpolateSamples(clock, totalMs, [
     { ms: 0, value: 0 },
     { ms: lineStart, value: 0 },
@@ -420,63 +830,8 @@ export function EloLadderView({
     { ms: Math.min(totalMs, metaStart + 240), value: 1 },
     { ms: totalMs, value: 1 },
   ]);
-  const veilOpacity = interpolateSamples(clock, totalMs, [
-    { ms: 0, value: 0 },
-    { ms: focusStart, value: 0 },
-    { ms: focusEnd, value: 1 },
-    { ms: totalMs, value: 1 },
-  ]);
-
-  // Lenda: halo, filete de tensão, raios e estrelas.
-  const rampMs = timing.lendaRampMs ?? 1000;
-  const haloOpacity = interpolateSamples(clock, totalMs, [
-    { ms: 0, value: 0 },
-    { ms: rampMs, value: 0 },
-    { ms: rampMs + 450, value: 1 },
-    { ms: rampMs + 1000, value: 1 },
-    { ms: rampMs + 1500, value: 0.55 },
-    { ms: rampMs + 1950, value: 0.9 },
-    { ms: totalMs, value: 0.65 },
-  ]);
-  const tensionScaleX = interpolateSamples(clock, totalMs, [
-    { ms: 0, value: 0 },
-    { ms: rampMs, value: 1 },
-    { ms: totalMs, value: 1 },
-  ]);
-  const tensionOpacity = interpolateSamples(clock, totalMs, [
-    { ms: 0, value: 1 },
-    { ms: rampMs, value: 1 },
-    { ms: Math.min(totalMs, rampMs + 200), value: 0 },
-    { ms: totalMs, value: 0 },
-  ]);
-  const rayScale = interpolateSamples(clock, totalMs, [
-    { ms: 0, value: 0.15 },
-    { ms: rampMs + 450, value: 0.15 },
-    { ms: Math.min(totalMs, rampMs + 910), value: 1 },
-    { ms: totalMs, value: 1 },
-  ]);
-  const rayOpacity = interpolateSamples(clock, totalMs, [
-    { ms: 0, value: 0 },
-    { ms: rampMs + 450, value: 0 },
-    { ms: rampMs + 650, value: 1 },
-    { ms: rampMs + 1350, value: 0 },
-    { ms: totalMs, value: 0 },
-  ]);
-
-  const directionLabel = isLenda
-    ? 'SUBIU'
-    : isDown
-      ? 'DESCEU'
-      : block.direction === 'up'
-        ? 'SUBIU'
-        : 'SUBIU';
+  const directionLabel = eloDirectionWord(block.direction);
   const showRed = !isDown;
-  const centerX = width / 2;
-  const infoTop = anchorY + endSize / 2 + (isLenda ? 10 : 18);
-  const bandTop = Math.max(0, infoTop - 30);
-  const bandHeight = Math.max(120, height - bandTop);
-  const rayLengths = compact ? [96, 132] : [112, 150];
-  const starSizes = [10, 12, 14, 16, 10, 14, 12, 16, 10, 12];
 
   const accessibilityLabel = `Escada de divisões. Nova divisão: ${block.label}. ${block.op} OP. ${directionLabel}.`;
 
@@ -486,273 +841,103 @@ export function EloLadderView({
       accessibilityLabel={accessibilityLabel}
       style={[styles.root, { backgroundColor: CEREMONY_BG }]}
     >
+      {/* Palco recortado em stageBottom = infoTop − 14 dp, com máscaras de 56 dp. */}
+      <View pointerEvents="none" style={[styles.stageClip, { height: stageBottom }]}>
+        <Animated.View
+          style={[StyleSheet.absoluteFill, { transform: [{ translateY: stageTranslateY }] }]}
+        >
+          {emblemAnims.map((emblem) => (
+            <Animated.View
+              key={emblem.key}
+              style={{
+                position: 'absolute',
+                left: centerX - emblem.size / 2,
+                top: anchorY + (emblem.index - endIndex) * rowStep - emblem.size / 2,
+                width: emblem.size,
+                height: emblem.size,
+                opacity: emblem.opacity,
+                transform: [{ scale: emblem.scale }],
+              }}
+            >
+              <Image
+                source={ELO_ART[emblem.key]}
+                style={{ width: emblem.size, height: emblem.size }}
+                resizeMode="contain"
+                accessibilityIgnoresInvertColors
+              />
+              {emblem.isDest && isDown ? (
+                <View
+                  style={[
+                    StyleSheet.absoluteFill,
+                    { borderRadius: emblem.size / 2, overflow: 'hidden' },
+                  ]}
+                >
+                  <Animated.View
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      borderRadius: emblem.size / 2,
+                      backgroundColor: 'rgba(161,161,170,0.28)',
+                      opacity: veilOpacity,
+                    }}
+                  />
+                </View>
+              ) : null}
+            </Animated.View>
+          ))}
+        </Animated.View>
+        <StageMasks idBase={maskIdBase} height={stageBottom} />
+      </View>
+
       <View style={{ position: 'absolute', left: 20, top: compact ? 54 : 62 }}>
         <CeremonyKicker lineColor={showRed ? CEREMONY_RED_STRONG : CEREMONY_MUTED}>
           Divisão
         </CeremonyKicker>
       </View>
 
-      {/* Palco da escada: só a câmera se move. */}
-      <Animated.View
-        pointerEvents="none"
-        style={[StyleSheet.absoluteFill, { transform: [{ translateY: stageTranslateY }] }]}
-      >
-        {emblemAnims.map((emblem) => (
-          <Animated.View
-            key={emblem.key}
-            style={{
-              position: 'absolute',
-              left: centerX - emblem.size / 2,
-              top: anchorY + (emblem.index - endIndex) * rowStep - emblem.size / 2,
-              width: emblem.size,
-              height: emblem.size,
-              opacity: emblem.opacity,
-              transform: [{ scale: emblem.scale }],
-            }}
-          >
-            <Image
-              source={ELO_ART[emblem.key]}
-              style={{ width: emblem.size, height: emblem.size }}
-              resizeMode="contain"
-              accessibilityIgnoresInvertColors
-            />
-            {emblem.isEnd && isDown ? (
-              <View
-                style={[
-                  StyleSheet.absoluteFill,
-                  { borderRadius: emblem.size / 2, overflow: 'hidden' },
-                ]}
-              >
-                <Animated.View
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    borderRadius: emblem.size / 2,
-                    backgroundColor: 'rgba(161,161,170,0.28)',
-                    opacity: veilOpacity,
-                  }}
-                />
-              </View>
-            ) : null}
-          </Animated.View>
-        ))}
-      </Animated.View>
-
-      {/* Faixa de apoio preta em gradiente para o texto não competir com o vizinho. */}
       <View
         pointerEvents="none"
-        style={{ position: 'absolute', left: 0, right: 0, top: bandTop, height: bandHeight }}
+        style={{
+          position: 'absolute',
+          left: 20,
+          right: 20,
+          top: infoTop,
+          alignItems: 'center',
+        }}
       >
-        <Svg width="100%" height={bandHeight} preserveAspectRatio="none">
-          <Defs>
-            <LinearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0" stopColor={CEREMONY_BG} stopOpacity="0" />
-              <Stop offset="0.18" stopColor={CEREMONY_BG} stopOpacity="0.92" />
-              <Stop offset="0.32" stopColor={CEREMONY_BG} stopOpacity="1" />
-              <Stop offset="1" stopColor={CEREMONY_BG} stopOpacity="1" />
-            </LinearGradient>
-          </Defs>
-          <Rect width="100%" height="100%" fill={`url(#${gradientId})`} />
-        </Svg>
-      </View>
-
-      {isLenda ? (
-        <>
-          {/* Halo em círculos concêntricos. */}
-          <Animated.View
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              left: centerX - (lendaD * 1.25) / 2,
-              top: anchorY - (lendaD * 1.25) / 2,
-              width: lendaD * 1.25,
-              height: lendaD * 1.25,
-              borderRadius: (lendaD * 1.25) / 2,
-              borderWidth: 1,
-              borderColor: 'rgba(245,245,247,0.18)',
-              opacity: haloOpacity,
-            }}
-          />
-          <Animated.View
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              left: centerX - (lendaD * 1.1) / 2,
-              top: anchorY - (lendaD * 1.1) / 2,
-              width: lendaD * 1.1,
-              height: lendaD * 1.1,
-              borderRadius: (lendaD * 1.1) / 2,
-              borderWidth: 2,
-              borderColor: 'rgba(239,68,68,0.55)',
-              opacity: haloOpacity,
-            }}
-          />
-          {/* 12 raios finos (2 dp), alternando papel e vermelho. */}
-          {!hideBurst
-            ? Array.from({ length: 12 }, (_, index) => {
-                const angle = index * 30;
-                const length = rayLengths[index % 2];
-                return (
-                  <Animated.View
-                    key={`ray-${index}`}
-                    pointerEvents="none"
-                    style={{
-                      position: 'absolute',
-                      left: centerX - 1,
-                      top: anchorY - length,
-                      width: 2,
-                      height: length,
-                      backgroundColor: index % 2 === 0 ? CEREMONY_PAPER : CEREMONY_RED_STRONG,
-                      transformOrigin: 'center bottom',
-                      opacity: rayOpacity,
-                      transform: [{ rotate: `${angle}deg` }, { scaleY: rayScale }],
-                    }}
-                  />
-                );
-              })
-            : null}
-          {/* 10 estrelas de quatro pontas voando para fora, um único disparo. */}
-          {!hideBurst
-            ? starSizes.map((size, index) => {
-                const angle = ((index * 36 + 8) * Math.PI) / 180;
-                const startRadius = 0.33 * lendaD;
-                const endRadius = 0.62 * lendaD;
-                const startMs = rampMs + 450 + index * 45;
-                const endMs = Math.min(totalMs, startMs + 700);
-                const midMs = Math.min(endMs, startMs + 350);
-                const opacity = interpolateSamples(clock, totalMs, [
-                  { ms: 0, value: 0 },
-                  { ms: startMs, value: 0 },
-                  { ms: midMs, value: 1 },
-                  { ms: endMs, value: 0 },
-                  { ms: totalMs, value: 0 },
-                ]);
-                const translateX = interpolateSamples(clock, totalMs, [
-                  { ms: 0, value: startRadius * Math.cos(angle) },
-                  { ms: startMs, value: startRadius * Math.cos(angle) },
-                  { ms: endMs, value: endRadius * Math.cos(angle) },
-                  { ms: totalMs, value: endRadius * Math.cos(angle) },
-                ]);
-                const translateY = interpolateSamples(clock, totalMs, [
-                  { ms: 0, value: startRadius * Math.sin(angle) },
-                  { ms: startMs, value: startRadius * Math.sin(angle) },
-                  { ms: endMs, value: endRadius * Math.sin(angle) },
-                  { ms: totalMs, value: endRadius * Math.sin(angle) },
-                ]);
-                const rotate = interpolateSamples(clock, totalMs, [
-                  { ms: 0, value: 0 },
-                  { ms: startMs, value: 0 },
-                  { ms: endMs, value: 45 },
-                  { ms: totalMs, value: 45 },
-                ]);
-                const barColor = index % 2 === 0 ? CEREMONY_PAPER : CEREMONY_RED_STRONG;
-                return (
-                  <Animated.View
-                    key={`star-${index}`}
-                    pointerEvents="none"
-                    style={{
-                      position: 'absolute',
-                      left: centerX - size / 2,
-                      top: anchorY - size / 2,
-                      width: size,
-                      height: size,
-                      opacity,
-                      transform: [
-                        { translateX },
-                        { translateY },
-                        {
-                          rotate: rotate.interpolate({
-                            inputRange: [0, 45],
-                            outputRange: ['0deg', '45deg'],
-                          }),
-                        },
-                      ],
-                    }}
-                  >
-                    <View
-                      style={{
-                        position: 'absolute',
-                        left: 0,
-                        right: 0,
-                        top: size / 2 - 0.75,
-                        height: 1.5,
-                        backgroundColor: barColor,
-                      }}
-                    />
-                    <View
-                      style={{
-                        position: 'absolute',
-                        top: 0,
-                        bottom: 0,
-                        left: size / 2 - 0.75,
-                        width: 1.5,
-                        backgroundColor: barColor,
-                      }}
-                    />
-                  </Animated.View>
-                );
-              })
-            : null}
-          {/* Filete de tensão na base durante a rampa. */}
-          <Animated.View
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              left: 0,
-              right: 0,
-              bottom: insets.bottom + 20,
-              height: 2,
-              backgroundColor: CEREMONY_RED_STRONG,
-              opacity: tensionOpacity,
-              transform: [{ scaleX: tensionScaleX }],
-            }}
-          />
-        </>
-      ) : null}
-
-      {/* Bloco de informação da divisão (fixo; entra só na chegada). */}
-      {isLenda ? (
-        <View
-          pointerEvents="none"
+        <Animated.View
           style={{
-            position: 'absolute',
-            left: 20,
-            right: 20,
-            top: infoTop,
-            alignItems: 'center',
+            opacity: nameOpacity,
+            transform: [{ translateY: nameTranslateY }],
           }}
         >
-          <Animated.View
-            style={{
-              opacity: nameOpacity,
-              transform: [{ translateY: nameTranslateY }, { scale: nameScale }],
-            }}
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.62}
+            maxFontSizeMultiplier={1.05}
+            style={[
+              ceremonyDisplay,
+              {
+                fontSize: compact ? 44 : 52,
+                lineHeight: compact ? 40 : 48,
+                letterSpacing: -0.8,
+                textTransform: 'uppercase',
+                textAlign: 'center',
+                color: isDown ? 'rgba(245,245,247,0.85)' : CEREMONY_PAPER,
+              },
+            ]}
           >
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              maxFontSizeMultiplier={1.05}
-              style={[
-                ceremonyDisplay,
-                {
-                  fontSize: compact ? 76 : 92,
-                  lineHeight: compact ? 68 : 84,
-                  letterSpacing: -1.5,
-                  textTransform: 'uppercase',
-                  textAlign: 'center',
-                  color: CEREMONY_PAPER,
-                },
-              ]}
-            >
-              Lenda
-            </Text>
-          </Animated.View>
+            {block.label}
+          </Text>
+        </Animated.View>
+        {showRed ? (
           <Animated.View
             style={{
-              width: 96,
+              width: 118,
               height: 3,
               marginTop: 6,
               backgroundColor: CEREMONY_RED_STRONG,
@@ -760,135 +945,112 @@ export function EloLadderView({
               transform: [{ scaleX: lineScale }],
             }}
           />
-          <Animated.View
-            style={{
-              marginTop: 10,
-              alignItems: 'center',
-              gap: 4,
-              opacity: metaOpacity,
-            }}
-          >
-            <Text
-              maxFontSizeMultiplier={1.2}
-              style={{
-                fontSize: compact ? 13 : 14,
-                lineHeight: 18,
-                fontWeight: '800',
-                letterSpacing: 1.2,
-                color: CEREMONY_PAPER,
-                fontVariant: ['tabular-nums'],
-              }}
-            >
-              {`${block.op} OP`}
-            </Text>
-            <Text
-              maxFontSizeMultiplier={1.2}
-              style={{
-                fontSize: compact ? 11 : 12,
-                lineHeight: 15,
-                fontWeight: '800',
-                letterSpacing: 1.3,
-                color: CEREMONY_PAPER,
-              }}
-            >
-              SUBIU
-            </Text>
-          </Animated.View>
-        </View>
-      ) : (
-        <View
-          pointerEvents="none"
+        ) : (
+          <View style={{ height: 9 }} />
+        )}
+        <Animated.View
           style={{
-            position: 'absolute',
-            left: 20,
-            right: 20,
-            top: infoTop,
+            marginTop: 8,
             alignItems: 'center',
+            gap: 4,
+            opacity: metaOpacity,
           }}
         >
-          <Animated.View
+          <Text
+            maxFontSizeMultiplier={1.2}
             style={{
-              opacity: nameOpacity,
-              transform: [{ translateY: nameTranslateY }],
+              fontSize: compact ? 13 : 14,
+              lineHeight: 18,
+              fontWeight: '800',
+              letterSpacing: 1.2,
+              color: isDown ? CEREMONY_MUTED : CEREMONY_PAPER,
+              fontVariant: ['tabular-nums'],
             }}
           >
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.62}
-              maxFontSizeMultiplier={1.05}
-              style={[
-                ceremonyDisplay,
-                {
-                  fontSize: compact ? 44 : 52,
-                  lineHeight: compact ? 40 : 48,
-                  letterSpacing: -0.8,
-                  textTransform: 'uppercase',
-                  textAlign: 'center',
-                  color: isDown ? 'rgba(245,245,247,0.85)' : CEREMONY_PAPER,
-                },
-              ]}
-            >
-              {block.label}
-            </Text>
-          </Animated.View>
-          {showRed ? (
-            <Animated.View
-              style={{
-                width: 118,
-                height: 3,
-                marginTop: 6,
-                backgroundColor: CEREMONY_RED_STRONG,
-                transformOrigin: 'left center',
-                transform: [{ scaleX: lineScale }],
-              }}
-            />
-          ) : (
-            <View style={{ height: 9 }} />
-          )}
-          <Animated.View
+            {`${block.op} OP`}
+          </Text>
+          <Text
+            maxFontSizeMultiplier={1.2}
             style={{
-              marginTop: 8,
-              alignItems: 'center',
-              gap: 4,
-              opacity: metaOpacity,
+              fontSize: compact ? 11 : 12,
+              lineHeight: 15,
+              fontWeight: '800',
+              letterSpacing: 1.3,
+              color: isDown ? CEREMONY_MUTED : CEREMONY_PAPER,
             }}
           >
-            <Text
-              maxFontSizeMultiplier={1.2}
-              style={{
-                fontSize: compact ? 13 : 14,
-                lineHeight: 18,
-                fontWeight: '800',
-                letterSpacing: 1.2,
-                color: isDown ? CEREMONY_MUTED : CEREMONY_PAPER,
-                fontVariant: ['tabular-nums'],
-              }}
-            >
-              {`${block.op} OP`}
-            </Text>
-            <Text
-              maxFontSizeMultiplier={1.2}
-              style={{
-                fontSize: compact ? 11 : 12,
-                lineHeight: 15,
-                fontWeight: '800',
-                letterSpacing: 1.3,
-                color: isDown ? CEREMONY_MUTED : CEREMONY_PAPER,
-              }}
-            >
-              {directionLabel}
-            </Text>
-          </Animated.View>
-        </View>
-      )}
+            {directionLabel}
+          </Text>
+        </Animated.View>
+      </View>
     </View>
+  );
+}
+
+/** Máscaras pretas estáticas de 56 dp no topo e na base do palco recortado. */
+function StageMasks({ idBase, height }: { idBase: string; height: number }) {
+  const topId = `elo-mask-top-${idBase}`;
+  const bottomId = `elo-mask-bottom-${idBase}`;
+  const maskHeight = Math.min(56, Math.max(0, height));
+  if (maskHeight <= 0) {
+    return null;
+  }
+  return (
+    <>
+      <View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          left: 0,
+          right: 0,
+          top: 0,
+          height: maskHeight,
+        }}
+      >
+        <Svg width="100%" height={maskHeight} preserveAspectRatio="none">
+          <Defs>
+            <LinearGradient id={topId} x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0" stopColor={CEREMONY_BG} stopOpacity="1" />
+              <Stop offset="1" stopColor={CEREMONY_BG} stopOpacity="0" />
+            </LinearGradient>
+          </Defs>
+          <Rect width="100%" height="100%" fill={`url(#${topId})`} />
+        </Svg>
+      </View>
+      <View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: maskHeight,
+        }}
+      >
+        <Svg width="100%" height={maskHeight} preserveAspectRatio="none">
+          <Defs>
+            <LinearGradient id={bottomId} x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0" stopColor={CEREMONY_BG} stopOpacity="0" />
+              <Stop offset="1" stopColor={CEREMONY_BG} stopOpacity="1" />
+            </LinearGradient>
+          </Defs>
+          <Rect width="100%" height="100%" fill={`url(#${bottomId})`} />
+        </Svg>
+      </View>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+    overflow: 'hidden',
+  },
+  stageClip: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
     overflow: 'hidden',
   },
 });

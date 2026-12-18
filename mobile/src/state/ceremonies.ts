@@ -136,6 +136,22 @@ function formatPosition(position: number | null): string {
   return position == null ? '—' : `#${position}`;
 }
 
+/** Palavra de direção do OP (três pistas: sinal, cunha e palavra). */
+export function opDirectionWord(direction: OpBlock['direction']): 'SUBIU' | 'DESCEU' | 'MANTEVE' {
+  if (direction === 'up') {
+    return 'SUBIU';
+  }
+  if (direction === 'down') {
+    return 'DESCEU';
+  }
+  return 'MANTEVE';
+}
+
+/** Palavra de direção do bloco de elo (Lenda entra como subida). */
+export function eloDirectionWord(direction: EloBlock['direction']): 'SUBIU' | 'DESCEU' {
+  return direction === 'down' ? 'DESCEU' : 'SUBIU';
+}
+
 function eloRankIndex(key: EloKey): number {
   return ELO_ORDER.indexOf(key);
 }
@@ -334,7 +350,7 @@ export const ELO_ENTRY_MS = 900;
 export const ELO_LENDA_RAMP_BASE_MS = 1000;
 export const ELO_LENDA_RAMP_STEP_MS = 180;
 export const ELO_LENDA_RAMP_MAX_MS = 1540;
-export const ELO_LENDA_AFTER_RAMP_MS = 2400;
+export const ELO_LENDA_AFTER_RAMP_MS = 1600;
 export const ELO_LENDA_HOLD_MS = 3200;
 
 export type CeremonyKind = 'post-match' | 'elo';
@@ -397,6 +413,96 @@ export function lendaRampMs(steps: number): number {
     ELO_LENDA_RAMP_MAX_MS,
     Math.max(ELO_LENDA_RAMP_BASE_MS, ELO_LENDA_RAMP_BASE_MS + ELO_LENDA_RAMP_STEP_MS * (count - 1)),
   );
+}
+
+function clamp01(value: number): number {
+  return Math.max(0, Math.min(1, value));
+}
+
+/**
+ * Opacidade de um emblema da escada pela distância ao foco (seção 2.2):
+ * `v = clamp01(1 − d/rowStep)`, `opacity = v^0.85` (×0.85 na queda). A um
+ * degrau inteiro de distância a opacidade é exatamente 0.
+ */
+export function eloStageOpacity(distance: number, rowStep: number, down = false): number {
+  if (!Number.isFinite(distance) || !Number.isFinite(rowStep) || rowStep <= 0) {
+    return 0;
+  }
+  const v = clamp01(1 - Math.abs(distance) / rowStep);
+  const opacity = Math.pow(v, 0.85);
+  return down ? opacity * 0.85 : opacity;
+}
+
+/** Escala de um emblema da escada pela distância ao foco (seção 2.2). */
+export function eloStageScale(distance: number, rowStep: number): number {
+  if (!Number.isFinite(distance) || !Number.isFinite(rowStep) || rowStep <= 0) {
+    return 0.88;
+  }
+  return 0.88 + 0.12 * clamp01(1 - Math.abs(distance) / (0.55 * rowStep));
+}
+
+export type LendaPosterLayout = {
+  compact: boolean;
+  width: number;
+  height: number;
+  emblemSize: number;
+  mastheadTop: number;
+  mastheadFontSize: number;
+  mastheadLineHeight: number;
+  mastheadTracking: number;
+  sliceHeight: number;
+  mastheadBottom: number;
+  stripHeight: number;
+  stripTop: number;
+  emblemTop: number;
+  emblemBottom: number;
+  posterCenterY: number;
+  metaTop: number;
+};
+
+/**
+ * Geometria do cartaz "MANCHETE" da Lenda (seção 2.5). Em 360×640:
+ * emblema 281, manchete top 112/124/114, faixa 144–184, emblema 240–521,
+ * meta em 535. Em 390×844: emblema 304, manchete top 148/148/136,
+ * faixa 187–235, emblema 298–602, meta em 618.
+ */
+export function lendaPosterLayout(width: number, height: number): LendaPosterLayout {
+  const W = Math.max(1, Math.round(width));
+  const H = Math.max(1, Math.round(height));
+  const compact = H < 700;
+  const emblemSize = Math.min(
+    Math.max(260, Math.min(312, Math.round(W * 0.78))),
+    Math.floor(H * 0.44),
+  );
+  const mastheadTop = compact ? 112 : Math.round(H * 0.175);
+  const mastheadFontSize = compact ? 124 : 148;
+  const mastheadLineHeight = compact ? 114 : 136;
+  const mastheadTracking = compact ? -3 : -3.5;
+  const mastheadBottom = mastheadTop + mastheadLineHeight;
+  const stripHeight = compact ? 40 : 48;
+  const stripTop =
+    mastheadTop + Math.round(mastheadLineHeight * 0.46) - Math.round(stripHeight / 2);
+  const emblemTop = mastheadBottom + 14;
+  const emblemBottom = emblemTop + emblemSize;
+  const metaTop = emblemBottom + (compact ? 14 : 16);
+  return {
+    compact,
+    width: W,
+    height: H,
+    emblemSize,
+    mastheadTop,
+    mastheadFontSize,
+    mastheadLineHeight,
+    mastheadTracking,
+    sliceHeight: mastheadLineHeight / 3,
+    mastheadBottom,
+    stripHeight,
+    stripTop,
+    emblemTop,
+    emblemBottom,
+    posterCenterY: emblemTop + emblemSize / 2,
+    metaTop,
+  };
 }
 
 /** Tempos de um bloco de elo, na cena isolada ou como bloco da pós-partida. */
