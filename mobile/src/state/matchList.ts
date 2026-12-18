@@ -56,14 +56,72 @@ export function matchesForTab<T extends MatchSchedule>(
 }
 
 /**
- * Contagem de jogadores do card. A listagem (`GET /matches`) devolve
- * `participants: null`; ausência vira `—`, nunca um `0` inventado.
+ * Fonte de contagem de uma partida. O servidor pode mandar `participant_count`
+ * e `confirmed_count` (não-substitutos) mesmo sem a lista de participantes;
+ * quando só a lista vem, ela é a fonte.
  */
-export function matchParticipantCountLabel(
-  participants: readonly unknown[] | null | undefined,
-): string {
-  if (!Array.isArray(participants)) {
+export type MatchCountSource = {
+  participants?:
+    | readonly {
+        is_substitute?: boolean;
+        confirmed_at?: string | null;
+        checked_in_at?: string | null;
+      }[]
+    | null;
+  participant_count?: number | null;
+  confirmed_count?: number | null;
+};
+
+export type MatchCounts = {
+  /** Total de participantes não-substitutos; `null` quando ausente. */
+  total: number | null;
+  /** Confirmados (presença/check-in), sem substitutos; `null` quando ausente. */
+  confirmed: number | null;
+};
+
+function countOrNull(value: number | null | undefined): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? Math.floor(value)
+    : null;
+}
+
+/** Contagens reais da partida, sem nunca inventar zero quando o dado falta. */
+export function matchCounts(match: MatchCountSource | null | undefined): MatchCounts {
+  const total = countOrNull(match?.participant_count);
+  const confirmed = countOrNull(match?.confirmed_count);
+  const roster = Array.isArray(match?.participants)
+    ? match.participants.filter((item) => !item?.is_substitute)
+    : null;
+  if (!roster) {
+    return { total, confirmed };
+  }
+  return {
+    total: total ?? roster.length,
+    confirmed:
+      confirmed ??
+      roster.filter((item) => Boolean(item?.confirmed_at || item?.checked_in_at)).length,
+  };
+}
+
+/**
+ * Contagem de jogadores do card. Usa `participant_count` quando presente e cai
+ * para a lista de participantes; sem nenhum dos dois vira `—`, nunca `0`.
+ */
+export function matchParticipantCountLabel(match: MatchCountSource | null | undefined): string {
+  const { total } = matchCounts(match);
+  if (total == null) {
     return '—';
   }
-  return participants.length === 1 ? '1 jogador' : `${participants.length} jogadores`;
+  return total === 1 ? '1 jogador' : `${total} jogadores`;
+}
+
+/** "X / Y confirmados"; `null` quando falta total ou confirmados. */
+export function matchConfirmedCountLabel(
+  match: MatchCountSource | null | undefined,
+): string | null {
+  const { total, confirmed } = matchCounts(match);
+  if (total == null || confirmed == null) {
+    return null;
+  }
+  return `${confirmed} / ${total} confirmados`;
 }

@@ -43,6 +43,11 @@ import {
 } from '../state/lobbies';
 import { activeLobbyIdForInvite, lobbyInviteErrorCopy } from '../state/lobbyInvites';
 import { matchOriginLabel } from '../state/matchOrigin';
+import {
+  matchConfirmedCountLabel,
+  matchCounts,
+  matchParticipantCountLabel,
+} from '../state/matchList';
 import { matchFoundFormatLabel, matchFoundPlaceLabel } from '../state/ceremonies';
 import { missionCeremonyAnnouncement, missionTitle } from '../state/progression';
 import {
@@ -312,9 +317,12 @@ function Home() {
         ? 'Resultado pendente'
         : 'Aguardando presença'
     : 'Sem partida agendada';
-  const confirmedCount =
-    nextMatch?.participants?.filter((item) => item.confirmed_at || item.checked_in_at).length ?? 0;
-  const totalCount = nextMatch?.participants?.length ?? 0;
+  // Contagem real: `participant_count`/`confirmed_count` quando o servidor
+  // manda, senão a lista de participantes. Sem dado nenhum, "—", nunca zero.
+  const matchCount = matchCounts(nextMatch);
+  const playersLabel =
+    matchCount.total == null ? '— jogadores' : matchParticipantCountLabel(nextMatch);
+  const confirmedLabel = matchConfirmedCountLabel(nextMatch) ?? 'Confirmados: —';
   const queueMinutes = queueEntry
     ? Math.max(0, Math.floor((now - new Date(queueEntry.created_at).getTime()) / 60_000))
     : 0;
@@ -450,7 +458,7 @@ function Home() {
                       fontVariant: ['tabular-nums'],
                     }}
                   >
-                    {`${totalCount} jogadores`}
+                    {playersLabel}
                   </Text>
                 </View>
               </View>
@@ -475,7 +483,7 @@ function Home() {
                     fontVariant: ['tabular-nums'],
                   }}
                 >
-                  {`${confirmedCount} / ${totalCount} confirmados`}
+                  {confirmedLabel}
                 </Text>
                 <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
                   {`Check-in às ${timeOnly(nextMatch.check_in_opens_at)}`}
