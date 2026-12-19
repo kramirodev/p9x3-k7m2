@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
@@ -30,6 +31,10 @@ def api_client(client: TestClient, db_session: Session, settings: Settings) -> T
     return client
 
 
+def fresh_timestamp() -> str:
+    return str(int(datetime.now(UTC).timestamp() * 1000))
+
+
 def signature(secret: str, timestamp: str, request_id: str, data_id: str) -> str:
     manifest = f"id:{data_id};request-id:{request_id};ts:{timestamp};"
     digest = hmac.new(secret.encode(), manifest.encode(), hashlib.sha256).hexdigest()
@@ -47,10 +52,43 @@ def test_webhook_rejects_invalid_signature(client: TestClient, db_session: Sessi
     response = api.post(
         "/api/v1/payments/mercadopago/webhook",
         json=payload,
-        headers={"x-signature": "ts=1,v1=invalido", "x-request-id": "req-1"},
+        headers={
+            "x-signature": f"ts={fresh_timestamp()},v1=invalido",
+            "x-request-id": "req-1",
+        },
     )
     assert response.status_code == 401
     assert response.json()["detail"]["code"] == "invalid_webhook_signature"
+
+
+def test_webhook_rejects_stale_future_and_malformed_timestamps(
+    client: TestClient, db_session: Session
+) -> None:
+    settings = Settings(
+        environment="test",
+        mercado_pago_webhook_secret=SecretStr("segredo"),
+    )
+    api = api_client(client, db_session, settings)
+    payload = {"id": "evt-ts", "type": "order", "data": {"id": "ORD01"}}
+    now = datetime.now(UTC)
+    stale = str(int((now - timedelta(seconds=3600)).timestamp() * 1000))
+    future = str(int((now + timedelta(seconds=3600)).timestamp() * 1000))
+
+    headers_cases = [
+        {"x-signature": signature("segredo", stale, "req-ts", "ORD01"), "x-request-id": "req-ts"},
+        {"x-signature": signature("segredo", future, "req-ts", "ORD01"), "x-request-id": "req-ts"},
+        {"x-signature": signature("segredo", "abc", "req-ts", "ORD01"), "x-request-id": "req-ts"},
+        {"x-signature": "v1=qualquer", "x-request-id": "req-ts"},
+    ]
+    for headers in headers_cases:
+        response = api.post(
+            "/api/v1/payments/mercadopago/webhook",
+            json=payload,
+            headers=headers,
+        )
+        assert response.status_code == 401, response.text
+        assert response.json()["detail"]["code"] == "invalid_webhook_signature"
+    assert db_session.scalar(select(PspWebhookEvent)) is None
 
 
 def test_webhook_accepts_valid_signature_and_is_idempotent(
@@ -64,7 +102,7 @@ def test_webhook_accepts_valid_signature_and_is_idempotent(
     api = api_client(client, db_session, settings)
     payload = {"id": "evt-1", "type": "order", "data": {"id": "ORD01"}}
     headers = {
-        "x-signature": signature("segredo", "1", "req-1", "ORD01"),
+        "x-signature": signature("segredo", fresh_timestamp(), "req-1", "ORD01"),
         "x-request-id": "req-1",
     }
 
@@ -84,7 +122,7 @@ def test_webhook_replay_does_not_call_psp_again(client: TestClient, db_session: 
     client.app.dependency_overrides[get_psp_adapter] = lambda: adapter
     payload = {"id": "evt-replay", "type": "order", "data": {"id": "ORD-REPLAY"}}
     headers = {
-        "x-signature": signature("segredo", "1", "req-replay", "ORD-REPLAY"),
+        "x-signature": signature("segredo", fresh_timestamp(), "req-replay", "ORD-REPLAY"),
         "x-request-id": "req-replay",
     }
 
@@ -107,7 +145,7 @@ def test_webhook_failure_is_persisted_with_retry_schedule(
     client.app.dependency_overrides[get_psp_adapter] = lambda: FailingOrderAdapter()
     payload = {"id": "evt-fail", "type": "order", "data": {"id": "ORD-FAIL"}}
     headers = {
-        "x-signature": signature("segredo", "1", "req-fail", "ORD-FAIL"),
+        "x-signature": signature("segredo", fresh_timestamp(), "req-fail", "ORD-FAIL"),
         "x-request-id": "req-fail",
     }
 
@@ -201,7 +239,7 @@ def test_webhook_same_event_with_different_payload_is_rejected(
         "/api/v1/payments/mercadopago/webhook",
         json=first_payload,
         headers={
-            "x-signature": signature("segredo", "1", "req-a", "ORD-A"),
+            "x-signature": signature("segredo", fresh_timestamp(), "req-a", "ORD-A"),
             "x-request-id": "req-a",
         },
     )
@@ -209,7 +247,7 @@ def test_webhook_same_event_with_different_payload_is_rejected(
         "/api/v1/payments/mercadopago/webhook",
         json=second_payload,
         headers={
-            "x-signature": signature("segredo", "2", "req-b", "ORD-B"),
+            "x-signature": signature("segredo", fresh_timestamp(), "req-b", "ORD-B"),
             "x-request-id": "req-b",
         },
     )
@@ -243,7 +281,7 @@ def test_webhook_failure_rolls_back_partial_processing(
         "/api/v1/payments/mercadopago/webhook",
         json={"id": "evt-rollback", "type": "order", "data": {"id": "ORD-R"}},
         headers={
-            "x-signature": signature("segredo", "1", "req-r", "ORD-R"),
+            "x-signature": signature("segredo", fresh_timestamp(), "req-r", "ORD-R"),
             "x-request-id": "req-r",
         },
     )

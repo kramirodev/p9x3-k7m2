@@ -14,7 +14,14 @@ from app.modules.email.deliveries import EmailDeliveryService
 from app.modules.email.models import EmailDelivery, UserEmail
 from app.modules.email.sender import FakeSender
 from app.modules.identity.clock import utcnow
-from app.modules.identity.events import EMAIL_BUDGET_EXHAUSTED, EMAIL_BUDGET_WARNING
+from app.modules.identity.events import (
+    EMAIL_BUDGET_EXHAUSTED,
+    EMAIL_BUDGET_WARNING,
+    EMAIL_LOGIN_FAILED,
+    EMAIL_PASSWORD_RESET_COMPLETED,
+    EMAIL_PASSWORD_RESET_FAILED,
+    EMAIL_RATE_LIMITED,
+)
 from app.modules.identity.models import PhoneChallenge, SecurityEvent, User, UserPassword
 from scripts.deliver_emails import run_once_with_sender
 from tests.email_helpers import (
@@ -227,6 +234,31 @@ def test_password_reset_code_response_is_generic_for_existing_and_unknown(
     assert "nao-existe@example.com" not in unknown.text
 
 
+def test_registration_code_response_is_generic_for_existing_and_unknown(
+    email_api: TestClient,
+    db_session: Session,
+) -> None:
+    seed_user_with_email(db_session, "ja-existe@example.com")
+    db_session.commit()
+
+    existing = post_code(email_api, "ja-existe@example.com", "registration")
+    unknown = post_code(email_api, "novo@example.com", "registration")
+
+    assert existing.status_code == unknown.status_code == 202
+    assert (
+        set(existing.json())
+        == set(unknown.json())
+        == {
+            "challenge_id",
+            "expires_at",
+            "resend_after_seconds",
+        }
+    )
+    assert existing.json()["resend_after_seconds"] == unknown.json()["resend_after_seconds"]
+    assert "ja-existe@example.com" not in existing.text
+    assert "novo@example.com" not in unknown.text
+
+
 def test_login_is_generic_for_wrong_password_unknown_and_suspended(
     email_api: TestClient,
     db_session: Session,
@@ -289,6 +321,9 @@ def test_login_rate_limit_per_email(
     assert blocked.status_code == 429
     assert blocked.json() == {"detail": {"code": "rate_limited"}}
     assert blocked.headers["Retry-After"]
+    event_types = set(db_session.scalars(select(SecurityEvent.event_type)))
+    assert EMAIL_LOGIN_FAILED in event_types
+    assert EMAIL_RATE_LIMITED in event_types
 
 
 def test_login_rate_limit_per_ip(
@@ -313,6 +348,10 @@ def test_login_rate_limit_per_ip(
         json={"email": "tres@example.com", "password": "errada"},
     )
     assert blocked.status_code == 429
+    assert blocked.json() == {"detail": {"code": "rate_limited"}}
+    assert blocked.headers["Retry-After"]
+    event_types = set(db_session.scalars(select(SecurityEvent.event_type)))
+    assert EMAIL_RATE_LIMITED in event_types
 
 
 def test_password_reset_revokes_all_sessions_and_changes_password(
@@ -322,7 +361,9 @@ def test_password_reset_revokes_all_sessions_and_changes_password(
     sender = FakeSender()
     registered = register_flow(email_api, db_session, sender, "reset@example.com")
     user_id = uuid.UUID(registered["user"]["id"])
-    assert active_sessions(db_session, user_id)
+    _, extra_session = seed_session(db_session, user_id)
+    db_session.commit()
+    assert {row.id for row in active_sessions(db_session, user_id)} >= {extra_session}
 
     issued, code = code_for(email_api, db_session, sender, "reset@example.com", "password_reset")
     verified = post_verify(email_api, issued["challenge_id"], code)
@@ -338,6 +379,8 @@ def test_password_reset_revokes_all_sessions_and_changes_password(
     assert reset.status_code == 200, reset.text
     assert reset.json() == {"status": "ok"}
     assert active_sessions(db_session, user_id) == []
+    event_types = set(db_session.scalars(select(SecurityEvent.event_type)))
+    assert EMAIL_PASSWORD_RESET_COMPLETED in event_types
 
     old = email_api.post(
         "/api/v1/auth/email/login",
@@ -414,6 +457,34 @@ def test_password_reset_unknown_email_is_generic(
     assert response.status_code == 400
     assert response.json() == {"detail": {"code": "invalid_password_reset"}}
     assert db_session.scalar(select(func.count()).select_from(User)) == 0
+    event_types = set(db_session.scalars(select(SecurityEvent.event_type)))
+    assert EMAIL_PASSWORD_RESET_FAILED in event_types
+
+
+def test_invalid_password_reset_is_generic_for_existing_and_unknown(
+    email_api: TestClient,
+    db_session: Session,
+) -> None:
+    seed_user_with_email(db_session, "reset-existe@example.com")
+    db_session.commit()
+    bogus_challenge = str(uuid.uuid4())
+
+    responses = [
+        email_api.post(
+            "/api/v1/auth/email/password/reset",
+            json={
+                "challenge_id": bogus_challenge,
+                "email": email,
+                "new_password": "NovaSenhaBeta456",
+            },
+        )
+        for email in ("reset-existe@example.com", "reset-nao-existe@example.com")
+    ]
+    for response in responses:
+        assert response.status_code == 400
+        assert response.json() == {"detail": {"code": "invalid_password_reset"}}
+    event_types = set(db_session.scalars(select(SecurityEvent.event_type)))
+    assert EMAIL_PASSWORD_RESET_FAILED in event_types
 
 
 def test_password_change_keeps_current_session_and_revokes_others(

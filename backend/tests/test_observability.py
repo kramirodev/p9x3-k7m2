@@ -40,6 +40,23 @@ def test_safe_request_id_is_echoed(client: TestClient) -> None:
     assert response.headers["X-Request-ID"] == "client-request-123"
 
 
+def test_api_does_not_emit_open_cors_headers(client: TestClient) -> None:
+    for method, path in (
+        ("GET", "/api/v1/health/live"),
+        ("OPTIONS", "/api/v1/sports"),
+    ):
+        response = client.request(
+            method,
+            path,
+            headers={
+                "Origin": "https://evil.example",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert "access-control-allow-origin" not in response.headers
+        assert "access-control-allow-credentials" not in response.headers
+
+
 def test_unsafe_request_id_is_replaced() -> None:
     assert request_id_from("with spaces") != "with spaces"
     assert request_id_from("x" * 65) != "x" * 65

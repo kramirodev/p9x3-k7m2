@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -211,6 +212,28 @@ def test_security_events_capture_ip_and_request_id(db_session: Session) -> None:
     assert event["ip_hash"] == hash_ip(IP, "local-development-only-change-me")
     assert event["request_id"] == response.headers["X-Request-ID"]
     assert event["result"] == "failure"
+
+
+def test_invalid_webhook_signature_records_security_event(db_session: Session) -> None:
+    dispatcher = MemoryDispatcher(obs_settings(log_http_success_sample_rate=0.0))
+    settings = obs_settings(mercado_pago_webhook_secret=SecretStr("segredo"))
+    with build_client(db_session, settings) as client:
+        client.app.state.observability = dispatcher
+        response = client.post(
+            "/api/v1/payments/mercadopago/webhook",
+            json={"id": "evt-bad", "type": "order", "data": {"id": "ORD01"}},
+            headers={"x-signature": "ts=1,v1=invalido", "x-request-id": "req-bad"},
+        )
+
+    assert response.status_code == 401
+    assert response.json()["detail"]["code"] == "invalid_webhook_signature"
+    event = dispatcher.security[-1]
+    assert event["event_type"] == "http.unauthorized"
+    assert event["endpoint"] == "/payments/mercadopago/webhook"
+    assert event["details"] == {"method": "POST", "status": 401}
+    serialized = str(event)
+    assert "evt-bad" not in serialized
+    assert "segredo" not in serialized
 
 
 def test_forbidden_is_security_event(db_session: Session) -> None:

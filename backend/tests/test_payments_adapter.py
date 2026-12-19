@@ -231,6 +231,7 @@ def test_webhook_signature_round_trip() -> None:
     timestamp = "1700000000"
     request_id = "req-1"
     data_id = "ORD01"
+    now = datetime.fromtimestamp(int(timestamp), tz=UTC)
     manifest = f"id:{data_id};request-id:{request_id};ts:{timestamp};"
     signature = hmac.new(secret.encode(), manifest.encode(), hashlib.sha256).hexdigest()
 
@@ -239,18 +240,93 @@ def test_webhook_signature_round_trip() -> None:
         signature_header=f"ts={timestamp},v1={signature}",
         request_id=request_id,
         data_id=data_id,
+        now=now,
     )
     assert not verify_webhook_signature(
         secret=secret,
         signature_header=f"ts={timestamp},v1=invalido",
         request_id=request_id,
         data_id=data_id,
+        now=now,
     )
     assert not verify_webhook_signature(
         secret=secret,
         signature_header=None,
         request_id=request_id,
         data_id=data_id,
+        now=now,
+    )
+
+
+def test_webhook_signature_accepts_fresh_epoch_milliseconds() -> None:
+    secret = "segredo"
+    request_id = "req-ms"
+    data_id = "ORD-MS"
+    now = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
+    timestamp = str(int(now.timestamp() * 1000))
+    manifest = f"id:{data_id};request-id:{request_id};ts:{timestamp};"
+    signature = hmac.new(secret.encode(), manifest.encode(), hashlib.sha256).hexdigest()
+
+    assert verify_webhook_signature(
+        secret=secret,
+        signature_header=f"ts={timestamp},v1={signature}",
+        request_id=request_id,
+        data_id=data_id,
+        now=now,
+    )
+
+
+def test_webhook_signature_rejects_stale_future_and_invalid_timestamps() -> None:
+    secret = "segredo"
+    request_id = "req-ts"
+    data_id = "ORD-TS"
+    now = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
+
+    def signed(timestamp: str) -> str:
+        manifest = f"id:{data_id};request-id:{request_id};ts:{timestamp};"
+        signature = hmac.new(secret.encode(), manifest.encode(), hashlib.sha256).hexdigest()
+        return f"ts={timestamp},v1={signature}"
+
+    stale_ms = str(int((now.timestamp() - 3600) * 1000))
+    future_ms = str(int((now.timestamp() + 3600) * 1000))
+    fresh_ms = str(int(now.timestamp() * 1000))
+
+    assert verify_webhook_signature(
+        secret=secret,
+        signature_header=signed(fresh_ms),
+        request_id=request_id,
+        data_id=data_id,
+        now=now,
+    )
+    assert not verify_webhook_signature(
+        secret=secret,
+        signature_header=signed(stale_ms),
+        request_id=request_id,
+        data_id=data_id,
+        now=now,
+    )
+    assert not verify_webhook_signature(
+        secret=secret,
+        signature_header=signed(future_ms),
+        request_id=request_id,
+        data_id=data_id,
+        now=now,
+    )
+    for invalid in ("abc", "0", "-1", "1.5", "", "1700000000x"):
+        assert not verify_webhook_signature(
+            secret=secret,
+            signature_header=f"ts={invalid},v1=qualquer" if invalid else "v1=qualquer",
+            request_id=request_id,
+            data_id=data_id,
+            now=now,
+        )
+    # Sem ts o header não passa.
+    assert not verify_webhook_signature(
+        secret=secret,
+        signature_header="v1=qualquer",
+        request_id=request_id,
+        data_id=data_id,
+        now=now,
     )
 
 

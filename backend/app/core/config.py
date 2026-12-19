@@ -258,6 +258,9 @@ class Settings(BaseSettings):
     psp_provider: str = Field(default="simulator", pattern="^(simulator|mercadopago)$")
     mercado_pago_access_token: SecretStr | None = None
     mercado_pago_webhook_secret: SecretStr | None = None
+    # Janela aceita para o `ts` da assinatura do webhook (anti-replay). O
+    # Mercado Pago envia o timestamp em epoch milissegundos.
+    mercado_pago_webhook_tolerance_seconds: int = Field(default=300, ge=30, le=3600)
     mercado_pago_base_url: str = Field(
         default="https://api.mercadopago.com",
         min_length=1,

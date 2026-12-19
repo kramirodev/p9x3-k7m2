@@ -124,6 +124,23 @@ def test_local_keeps_simulator_default_without_webhook_secret() -> None:
 
     assert settings.psp_provider == "simulator"
     assert settings.mercado_pago_webhook_secret is None
+    assert settings.mercado_pago_webhook_tolerance_seconds == 300
+
+
+def test_mercado_pago_webhook_tolerance_is_configurable_and_bounded(monkeypatch) -> None:
+    monkeypatch.delenv("JOGA_MERCADO_PAGO_WEBHOOK_TOLERANCE_SECONDS", raising=False)
+    monkeypatch.setenv("JOGA_MERCADO_PAGO_WEBHOOK_TOLERANCE_SECONDS", "120")
+    assert (
+        Settings(_env_file=None, environment="local").mercado_pago_webhook_tolerance_seconds == 120
+    )
+
+    for invalid in (29, 3601):
+        with pytest.raises(ValidationError):
+            Settings(
+                _env_file=None,
+                environment="local",
+                mercado_pago_webhook_tolerance_seconds=invalid,
+            )
 
 
 def test_environment_helpers_classify_local_demo_and_production() -> None:
