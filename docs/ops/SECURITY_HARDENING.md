@@ -130,7 +130,7 @@ cole senha/URL em ticket, chat, log ou Git.
 
 4. **Definir a senha de `joga_app` fora do Git.** O papel nasce sem senha.
    Prefira `psql` interativo com `\password joga_app` (não fica no histórico);
-   alternativamente, um `ALTER ROLE joga_app WITH PASSWORD '<senha-do-cofre>';`
+   alternativamente, defina a senha do papel pelo painel de roles do Supabase (não grave a senha no repositório).
    avulso no SQL Editor, limpando a aba/histórico em seguida. Use senha
    aleatória longa (24+ caracteres) guardada no cofre do dono. Não versione,
    não cole em ticket.

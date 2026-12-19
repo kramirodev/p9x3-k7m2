@@ -35,7 +35,8 @@
 -- O papel nasce SEM senha. Depois de aplicar este script, defina a senha uma
 -- vez, fora do Git, e so entao troque `JOGA_DATABASE_URL` no Render/GitHub:
 --   * psql interativo (recomendado): `\password joga_app` (nao fica no historico)
---   * ou, no SQL Editor: `ALTER ROLE joga_app WITH PASSWORD '<senha-do-cofre>';`
+--   * ou, no SQL Editor: defina a senha do papel pelo painel de roles do
+--     Supabase (nao grave a senha neste arquivo nem no Git).
 --     e limpe a aba/historico do editor depois.
 -- Rotacao: repita o ALTER ROLE, atualize a URL no Render/GitHub, reinicie o
 -- servico e confirme que a senha antiga nao autentica mais.
@@ -125,7 +126,7 @@ BEGIN
 END
 $lp$;
 
--- Atributos seguros reafirmados a cada execucao (sem PASSWORD: preserva a senha).
+-- Atributos seguros reafirmados a cada execucao (sem clausula de senha: preserva a atual).
 -- BYPASSRLS e necessario por causa da ADR 0075 (RLS sem policies); veja o
 -- cabecalho. Se este ALTER falhar por falta de BYPASSRLS/CREATEROLE, o papel
 -- atual nao e o owner/admin esperado (`postgres`): pare e reavalie, nao
