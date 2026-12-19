@@ -55,6 +55,10 @@
 	header {
 		?X-Content-Type-Options "nosniff"
 		?Referrer-Policy "no-referrer"
+		# Isola o contexto de navegacao do painel (sem popups/opener no SPA):
+		# mitiga XS-Leaks e ataques via window.opener. O app mobile nao usa
+		# navegador e nao e afetado; a API so ganha o header, sem mudar o corpo.
+		?Cross-Origin-Opener-Policy "same-origin"
 		X-Frame-Options "DENY"
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 		Content-Security-Policy "default-src 'self'; base-uri 'none'; object-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; form-action 'self'; frame-src 'none'; frame-ancestors 'none'; worker-src 'self'; manifest-src 'self'"

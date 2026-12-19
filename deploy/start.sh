@@ -40,9 +40,23 @@ cd /app/backend
 
 mkdir -p "${JOGA_MEDIA_ROOT:-/app/backend/var/media}"
 
+# Migracoes: o Alembic precisa de DDL e roda com o papel owner/migrador.
+# Quando JOGA_MIGRATION_DATABASE_URL esta definida, ela vale SOMENTE para o
+# processo do Alembic (override de JOGA_DATABASE_URL apenas neste comando);
+# uvicorn e workers continuam usando JOGA_DATABASE_URL, idealmente o papel
+# `joga_app` de privilegios minimos (deploy/sql/least_privilege.sql). Sem a
+# variavel, o fallback preserva o boot antigo (tudo com JOGA_DATABASE_URL).
+# A URL nunca e impressa.
+MIGRATION_DATABASE_URL="${JOGA_MIGRATION_DATABASE_URL:-${JOGA_DATABASE_URL:-}}"
+if [ -n "${JOGA_MIGRATION_DATABASE_URL:-}" ]; then
+	echo "migracoes: usando JOGA_MIGRATION_DATABASE_URL (papel de migracao)"
+else
+	echo "migracoes: usando JOGA_DATABASE_URL (fallback sem JOGA_MIGRATION_DATABASE_URL)"
+fi
+
 # Retry curto: o Session pooler do Supabase pode demorar no primeiro handshake.
 attempt=1
-while ! python -m alembic upgrade head; do
+while ! JOGA_DATABASE_URL="$MIGRATION_DATABASE_URL" python -m alembic upgrade head; do
 	if [ "$attempt" -ge 3 ]; then
 		echo "migracao falhou apos 3 tentativas" >&2
 		exit 1
@@ -50,6 +64,11 @@ while ! python -m alembic upgrade head; do
 	attempt=$((attempt + 1))
 	sleep 5
 done
+
+# Nao propaga a credencial de migracao para uvicorn/workers. A variavel ainda
+# esteve no ambiente inicial do container; separacao total exige rodar o
+# Alembic fora do container de runtime (ver docs/ops/SECURITY_HARDENING.md).
+unset MIGRATION_DATABASE_URL JOGA_MIGRATION_DATABASE_URL
 
 # A API escuta apenas em loopback; quem expoe a porta publica e o Caddy.
 # O Caddy resolve o IP real do cliente pelo CF-Connecting-IP (definido pelo
