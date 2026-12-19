@@ -27,6 +27,13 @@ services:
         value: demo
       - key: JOGA_DATABASE_URL
         sync: false
+      # Opcional: URL do papel owner/migrador usada somente pelo `alembic upgrade
+      # head` no boot (deploy/start.sh). Se ausente ou vazia, a migracao usa
+      # JOGA_DATABASE_URL (fallback atual). Com ela, JOGA_DATABASE_URL pode ser o
+      # papel de runtime `joga_app` (deploy/sql/least_privilege.sql). Ver
+      # docs/ops/SECURITY_HARDENING.md.
+      # - key: JOGA_MIGRATION_DATABASE_URL
+      #   sync: false
       - key: JOGA_PHONE_HASH_SECRET
         sync: false
       - key: JOGA_TOKEN_HASH_SECRET
