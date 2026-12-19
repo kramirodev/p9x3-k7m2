@@ -46,6 +46,10 @@ def api_client(client: TestClient, db_session: Session) -> TestClient:
     return client
 
 
+def fresh_timestamp() -> str:
+    return str(int(datetime.now(UTC).timestamp() * 1000))
+
+
 def webhook_signature(timestamp: str, request_id: str, data_id: str) -> str:
     manifest = f"id:{data_id};request-id:{request_id};ts:{timestamp};"
     digest = hmac.new(SECRET.encode(), manifest.encode(), hashlib.sha256).hexdigest()
@@ -72,7 +76,8 @@ def post_chargeback(
         "/api/v1/payments/mercadopago/webhook",
         json=chargeback_payload(case_id, event_id),
         headers={
-            "x-signature": signature or webhook_signature("1", f"req-{event_id}", case_id),
+            "x-signature": signature
+            or webhook_signature(fresh_timestamp(), f"req-{event_id}", case_id),
             "x-request-id": f"req-{event_id}",
         },
     )

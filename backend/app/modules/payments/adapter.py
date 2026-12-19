@@ -720,17 +720,48 @@ def _amount_cents(value: Any) -> int:
     return round(float(value) * 100)
 
 
+def _timestamp_within_tolerance(
+    timestamp: str,
+    *,
+    tolerance_seconds: int,
+    now: datetime | None,
+) -> bool:
+    """Confere se o `ts` é numérico e está dentro da janela aceita.
+
+    O Mercado Pago envia ``ts`` em epoch milissegundos (13 dígitos hoje).
+    Valores abaixo de ``10**12`` são tratados como epoch segundos para manter
+    compatibilidade com integrações/testes antigos.
+    """
+
+    if not timestamp or not timestamp.isascii() or not timestamp.isdigit():
+        return False
+    value = int(timestamp)
+    if value <= 0:
+        return False
+    ts_seconds = value / 1000.0 if value >= 1_000_000_000_000 else float(value)
+    reference = now if now is not None else datetime.now(UTC)
+    if reference.tzinfo is None:
+        reference = reference.replace(tzinfo=UTC)
+    else:
+        reference = reference.astimezone(UTC)
+    return abs(reference.timestamp() - ts_seconds) <= tolerance_seconds
+
+
 def verify_webhook_signature(
     *,
     secret: str,
     signature_header: str | None,
     request_id: str | None,
     data_id: str | None,
+    tolerance_seconds: int = 300,
+    now: datetime | None = None,
 ) -> bool:
-    """Valida o formato HMAC do webhook do Mercado Pago.
+    """Valida o HMAC e a idade do webhook do Mercado Pago.
 
-    Formato esperado: `ts=...,v1=...`. Se o segredo não estiver configurado,
-    o chamador decide se aceita apenas em ambiente local/teste.
+    Formato esperado: `ts=...,v1=...`. O ``ts`` precisa ser numérico e estar
+    dentro de ``±tolerance_seconds`` do relógio atual (epoch ms ou s). Se o
+    segredo não estiver configurado, o chamador decide se aceita apenas em
+    ambiente local/teste.
     """
 
     if not signature_header or not request_id or not data_id:
@@ -743,6 +774,12 @@ def verify_webhook_signature(
     timestamp = parts.get("ts")
     received = parts.get("v1")
     if not timestamp or not received:
+        return False
+    if not _timestamp_within_tolerance(
+        timestamp,
+        tolerance_seconds=tolerance_seconds,
+        now=now,
+    ):
         return False
     manifest = f"id:{data_id};request-id:{request_id};ts:{timestamp};"
     expected = hmac.new(secret.encode(), manifest.encode(), hashlib.sha256).hexdigest()

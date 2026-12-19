@@ -445,6 +445,7 @@ async def mercadopago_webhook(
         signature_header=request.headers.get("x-signature"),
         request_id=request.headers.get("x-request-id"),
         data_id=data_id,
+        tolerance_seconds=settings.mercado_pago_webhook_tolerance_seconds,
     ):
         raise _error("invalid_webhook_signature", status.HTTP_401_UNAUTHORIZED)
 

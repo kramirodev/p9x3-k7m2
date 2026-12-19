@@ -7,7 +7,7 @@ import hmac
 import uuid
 from collections.abc import Iterator
 from dataclasses import replace
-from datetime import date
+from datetime import UTC, date, datetime
 
 import httpx
 from fastapi.testclient import TestClient
@@ -78,6 +78,10 @@ def paid_status(payment: PurchasePayment, fee: PspFee | None) -> ProviderStatus:
         raw={},
         fee=fee,
     )
+
+
+def fresh_timestamp() -> str:
+    return str(int(datetime.now(UTC).timestamp() * 1000))
 
 
 def webhook_signature(secret: str, timestamp: str, request_id: str, data_id: str) -> str:
@@ -162,7 +166,7 @@ def test_webhook_with_fee_details_persists_fee_and_event_metadata(
         "/api/v1/payments/mercadopago/webhook",
         json=webhook_payload(payment),
         headers={
-            "x-signature": webhook_signature("segredo", "1", "req-fee", data_id),
+            "x-signature": webhook_signature("segredo", fresh_timestamp(), "req-fee", data_id),
             "x-request-id": "req-fee",
         },
     )
