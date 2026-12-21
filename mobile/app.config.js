@@ -1,3 +1,4 @@
+/* global __dirname */
 // Guarda de build: o release do app precisa apontar para o demo, nunca para a
 // máquina local. Falha o bundle (Gradle `bundleRelease`/`export:embed`) antes de
 // gerar um APK inútil. Em desenvolvimento, `127.0.0.1` continua permitido.
