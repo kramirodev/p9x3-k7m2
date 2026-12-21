@@ -270,17 +270,139 @@ def test_public_profile_without_profile_data_returns_nulls(
     assert body["elo"] is None
     assert body["position"] is None
     card = body["card"]
-    assert card["qualifier"] is None
+    # Sem formato/elo resolvido o card sai em colocação (como no perfil próprio),
+    # sem inventar elo, OP ou partidas de colocação.
+    assert card["qualifier"] == "PROVISÓRIO"
     assert card["op"] is None
     assert card["elo"] is None
     assert card["subdivision"] is None
-    assert card["in_placement"] is None
+    assert card["in_placement"] is True
     assert card["placement_matches_played"] is None
     assert card["in_legend"] is None
     assert card["progress"] is None
     assert card["position"] is None
     assert card["sport_name"] is None
     assert card["format_name"] is None
+
+
+def test_public_profile_new_user_without_format_or_rating_is_in_placement(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    api = api_client(client, db_session)
+    viewer = add_player(db_session, "VISITANTE NOVO Q129")
+    viewer_token = make_token(db_session, viewer)
+    # Conta recém-criada: UserProfile sem main_format_id, sem esporte,
+    # sem RatingAccount e sem PlayerSeasonOp.
+    target = add_player(db_session, "NOVO Q129")
+    profile = db_session.get(UserProfile, target)
+    assert profile is not None
+    assert profile.main_format_id is None
+    db_session.commit()
+
+    response = api.get(f"/api/v1/users/{target}", headers=bearer(viewer_token))
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["primary_format"] is None
+    assert body["elo"] is None
+    card = body["card"]
+    assert card["qualifier"] == "PROVISÓRIO"
+    assert card["in_placement"] is True
+    assert card["placement_matches_played"] is None
+    assert card["elo"] is None
+    assert card["op"] is None
+    assert card["subdivision"] is None
+    assert card["sport_name"] is None
+    assert card["format_name"] is None
+
+
+def test_public_profile_format_without_rating_is_in_placement(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    api = api_client(client, db_session)
+    viewer = add_player(db_session, "VISITANTE FORMATO SEM RATING")
+    viewer_token = make_token(db_session, viewer)
+    target = add_player(db_session, "FORMATO SEM RATING")
+    _, sport_format = make_format(db_session, sport_slug="volei", team_size=2)
+    db_session.add(
+        UserSportProfile(
+            user_id=target,
+            format_id=sport_format.id,
+            level="beginner",
+            court_preference="ANY",
+        )
+    )
+    db_session.commit()
+
+    response = api.get(f"/api/v1/users/{target}", headers=bearer(viewer_token))
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["primary_format"]["format_id"] == str(sport_format.id)
+    assert body["elo"]["division"] == "PROVISIONAL"
+    assert body["elo"]["provisional"] is True
+    assert body["elo"]["in_placement"] is True
+    assert body["elo"]["elo"] is None
+    assert body["elo"]["op"] == 0
+    assert body["elo"]["placement_matches_played"] == 0
+    card = body["card"]
+    assert card["qualifier"] == "PROVISÓRIO"
+    assert card["in_placement"] is True
+    assert card["placement_matches_played"] == 0
+    assert card["elo"] is None
+    assert card["op"] == 0
+    assert card["sport_name"] is not None
+    assert card["format_name"] is not None
+
+
+def test_public_profile_confirmed_legend_keeps_elo_derived_fields(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    api = api_client(client, db_session)
+    viewer = add_player(db_session, "VISITANTE LENDA Q129")
+    viewer_token = make_token(db_session, viewer)
+    target = add_player(db_session, "LENDA Q129")
+    _, sport_format = make_format(db_session, sport_slug="volei", team_size=2)
+    db_session.add(
+        UserSportProfile(
+            user_id=target,
+            format_id=sport_format.id,
+            level="intermediate",
+            court_preference="ANY",
+        )
+    )
+    add_rating(db_session, target, sport_format.id, rating=1850.0)
+    add_placed(
+        db_session,
+        target,
+        sport_format.id,
+        elo="LENDA",
+        subdivision=None,
+        op=400,
+        lenda=True,
+    )
+    db_session.commit()
+
+    response = api.get(f"/api/v1/users/{target}", headers=bearer(viewer_token))
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["elo"]["division"] == "LENDA"
+    assert body["elo"]["elo"] == "LENDA"
+    assert body["elo"]["provisional"] is False
+    assert body["elo"]["in_placement"] is False
+    assert body["elo"]["in_legend"] is True
+    card = body["card"]
+    assert card["qualifier"] == "LENDA"
+    assert card["in_placement"] is False
+    assert card["placement_matches_played"] == 5
+    assert card["in_legend"] is True
+    assert card["elo"] == "LENDA"
+    assert card["op"] == 400
+    assert card["subdivision"] is None
 
 
 def test_public_profile_in_placement_exposes_canonical_placement_state(
