@@ -1,6 +1,10 @@
 -- =============================================================================
 -- JOGA - privilegios minimos no PostgreSQL (Q-128, item 20)
 -- =============================================================================
+-- Agnóstico de provedor: funciona em Postgres gerenciado (Neon, Supabase etc.).
+-- No beta atual (Neon): owner `neondb_owner`, database `neondb`. Em role
+-- nao-superuser o ALTER ROLE nao pode repetir NOSUPERUSER (o papel ja nasce
+-- NOSUPERUSER no CREATE ROLE); por isso o ALTER abaixo nao o menciona.
 --
 -- Objetivo
 -- --------
@@ -133,7 +137,6 @@ $lp$;
 -- remova BYPASSRLS para "fazer passar".
 ALTER ROLE joga_app WITH
     LOGIN
-    NOSUPERUSER
     NOCREATEDB
     NOCREATEROLE
     NOREPLICATION
@@ -339,7 +342,8 @@ COMMIT;
 --   * default privileges: TABLES (SELECT/INSERT/UPDATE/DELETE), SEQUENCES
 --     (SELECT/USAGE) e FUNCTIONS (EXECUTE) para joga_app, sem outros privilegios.
 
--- 6.1 Atributos do papel e dos papeis gerenciados (so leitura de catalogo).
+-- 6.1 Atributos do papel (e do papel owner atual; papeis gerenciados como
+-- postgres/anon/authenticated/service_role podem nao existir fora do Supabase).
 SELECT rolname,
        rolsuper,
        rolcreatedb,
@@ -348,14 +352,14 @@ SELECT rolname,
        rolreplication,
        rolbypassrls
   FROM pg_roles
- WHERE rolname IN ('joga_app', 'postgres', 'anon', 'authenticated', 'service_role')
+ WHERE rolname IN ('joga_app', current_user)
  ORDER BY rolname;
 
--- 6.2 Schema public.
+-- 6.2 Schema public: joga_app com USAGE e sem CREATE (o owner atual mantem seus privilegios).
 SELECT r.rolname,
        has_schema_privilege(r.rolname, 'public', 'USAGE') AS usage,
        has_schema_privilege(r.rolname, 'public', 'CREATE') AS create
-  FROM (VALUES ('joga_app'), ('anon'), ('authenticated')) AS r(rolname)
+  FROM (VALUES ('joga_app'), (current_user)) AS r(rolname)
  ORDER BY r.rolname;
 
 -- 6.3 Banco atual.

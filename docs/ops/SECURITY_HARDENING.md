@@ -22,6 +22,17 @@ configuração, o que é passo manual de operação e os trade-offs conhecidos.
 Nenhum deploy real, alteração no Supabase ou no Render foi executado por esta
 entrega.
 
+> **Nota (2026-12-21):** o banco de produção do beta atualmente é o **Neon**
+> (role owner `neondb_owner`, database `neondb`). Onde este documento citar
+> Supabase/SQL Editor/`postgres`, leia como o Postgres gerenciado atual: o
+> script `deploy/sql/least_privilege.sql` é agnóstico de provedor. Para aplicar
+> via `psql` use a URL owner (ex.: `psql "<owner-url>" -v ON_ERROR_STOP=1 -f
+> deploy/sql/least_privilege.sql`). Em role não-superuser o `ALTER ROLE` não
+> pode repetir `NOSUPERUSER` (o papel já nasce `NOSUPERUSER` no `CREATE ROLE`);
+> o script já foi ajustado. No Neon o `spatial_ref_sys` pode aparecer com
+> privilégio `true` na verificação 6.5 por grant `PUBLIC` da extensão PostGIS
+> (dado de referência somente leitura, sem PII); `alembic_version` segue `false`.
+
 Arquivos desta entrega:
 
 - `deploy/sql/least_privilege.sql` — script SQL idempotente para o papel de
