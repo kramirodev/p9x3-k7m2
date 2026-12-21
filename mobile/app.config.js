@@ -1,6 +1,9 @@
 // Guarda de build: o release do app precisa apontar para o demo, nunca para a
 // máquina local. Falha o bundle (Gradle `bundleRelease`/`export:embed`) antes de
 // gerar um APK inútil. Em desenvolvimento, `127.0.0.1` continua permitido.
+const fs = require('fs');
+const path = require('path');
+
 const isRelease = process.env.JOGA_RELEASE_BUILD === '1' || process.env.NODE_ENV === 'production';
 
 const LOCAL_HOST = /(^|\/\/)(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i;
@@ -22,6 +25,17 @@ module.exports = ({ config }) => {
     if (!/^https:\/\//i.test(apiUrl)) {
       throw new Error('EXPO_PUBLIC_API_URL precisa ser HTTPS no build de release.');
     }
+  }
+
+  // O google-services.json é opcional (gitignored): sem ele o build segue sem
+  // push FCM; quando presente, o Expo copia e configura o Firebase normalmente.
+  const googleServicesFile =
+    config.android && typeof config.android.googleServicesFile === 'string'
+      ? config.android.googleServicesFile
+      : null;
+  if (googleServicesFile && !fs.existsSync(path.resolve(__dirname, googleServicesFile))) {
+    const { googleServicesFile: _omitted, ...android } = config.android;
+    return { ...config, android };
   }
 
   return config;
