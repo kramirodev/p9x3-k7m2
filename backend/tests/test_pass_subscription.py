@@ -182,14 +182,18 @@ def test_consumption_order_is_franchise_then_purchased_then_courtesy(
     db_session: Session,
 ) -> None:
     user_id = make_user(db_session)
+    # Datas relativas ao relógio real: lotes com validade fixa no passado
+    # expiravam e quebravam o teste depois da data (time-bomb).
+    future = datetime.now(UTC) + timedelta(days=30)
+    period = f"{future.year}-{future.month:02d}"
     grant(
         db_session,
         user_id,
         2,
         source="pass",
         idempotency_key="pass:priority",
-        period="2026-11",
-        expires_at=START + timedelta(days=30),
+        period=period,
+        expires_at=future,
     )
     grant(db_session, user_id, 2, source="purchase", idempotency_key="purchase:priority")
     grant(
@@ -198,7 +202,7 @@ def test_consumption_order_is_franchise_then_purchased_then_courtesy(
         2,
         source="free_level",
         idempotency_key="free:priority",
-        expires_at=START + timedelta(days=30),
+        expires_at=future,
     )
 
     consume(db_session, user_id, 3, ref_type="booking", ref_id=uuid.uuid4())
