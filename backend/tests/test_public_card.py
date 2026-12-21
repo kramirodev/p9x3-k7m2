@@ -256,7 +256,11 @@ def test_public_card_without_data_uses_defaults_and_nulls(
     assert card["visual"]["catalog_version"] == 1
     assert card["tier"] == "bronze"
     assert card["level"] == 0
-    assert card["qualifier"] is None
+    # Sem formato/elo resolvido o card sai em colocação, como no perfil próprio.
+    assert card["qualifier"] == "PROVISÓRIO"
+    assert card["in_placement"] is True
+    assert card["placement_matches_played"] is None
+    assert card["elo"] is None
     assert card["season_label"] == expected_season_label()
     assert card["record"] == 0
     assert card["win_streak"] == 0

@@ -255,6 +255,14 @@ def build_public_profile(
     streak = session.get(WinStreak, user_id)
     quarter, _starts, _ends = quarter_bounds(moment)
 
+    # Sem formato principal/elo resolvido (ex.: conta recém-criada), o card
+    # público segue o mesmo estado do próprio perfil: colocado (PROVISÓRIO /
+    # EM COLOCAÇÃO), sem inventar partidas jogadas. Com elo resolvido, os
+    # campos continuam vindo de ``_public_elo`` sem alteração.
+    card_qualifier = DIVISION_LABELS["PROVISIONAL"] if elo is None else qualifier
+    card_in_placement: bool | None = True if elo is None else elo.in_placement
+    card_placement_matches: int | None = None if elo is None else elo.placement_matches_played
+
     card = PublicCard(
         theme_id=normalize_profile_theme_id(theme_id),
         visual=CardVisual(
@@ -268,7 +276,7 @@ def build_public_profile(
         ),
         tier=tier,
         level=level,
-        qualifier=qualifier,
+        qualifier=card_qualifier,
         season_label=f"T{quarter} {moment.year}",
         record=player_totals(session, user_id).matches,
         win_streak=effective_streak(streak, moment) if streak is not None else 0,
@@ -276,8 +284,8 @@ def build_public_profile(
         op=elo.op if elo is not None else None,
         elo=elo.elo if elo is not None else None,
         subdivision=elo.subdivision if elo is not None else None,
-        in_placement=elo.in_placement if elo is not None else None,
-        placement_matches_played=(elo.placement_matches_played if elo is not None else None),
+        in_placement=card_in_placement,
+        placement_matches_played=card_placement_matches,
         in_legend=elo.in_legend if elo is not None else None,
         progress=progress,
         position=position,
