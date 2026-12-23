@@ -3,7 +3,11 @@ import { Image, View } from 'react-native';
 import type { VisualCatalog, VisualIdentity } from '../api/types';
 import { AVATAR_PERSON_BACKGROUND, AVATAR_PERSON_ICON } from '../state/avatar';
 
-import { avatarPersonIconLayout, emblemAvatarLayout } from './emblemGeometry';
+import {
+  avatarPersonIconLayout,
+  emblemAvatarIconLayout,
+  emblemAvatarLayout,
+} from './emblemGeometry';
 import { Icon } from './icons';
 import { DEFAULT_IDENTITY, itemColor, LOCAL_VISUAL_CATALOG, visualItem } from './identity';
 import type { Palette } from './theme';
@@ -48,10 +52,11 @@ export function IdentityBadge({
 }: IdentityBadgeProps) {
   const emblemKey = emblemKeyForTier(emblemTier);
   if (emblemKey) {
-    // O PNG do emblema é a moldura vazada: ela ocupa a caixa inteira e o disco
-    // fica no vão central (geometria compartilhada com o PlayerAvatar), sem
-    // cobrir a moldura em nenhum tema.
+    // O PNG do emblema é a moldura vazada e fica POR CIMA do avatar: o disco
+    // vermelho é maior que o vão (tuck sob a moldura, sem anel/padding legado)
+    // e a arte recorta a borda, sem faixa clara nem vazamento para fora.
     const layout = emblemAvatarLayout(size, emblemKey);
+    const personIcon = emblemAvatarIconLayout(size, emblemKey);
     return (
       <View
         accessibilityRole="image"
@@ -62,6 +67,35 @@ export function IdentityBadge({
           flexShrink: 0,
         }}
       >
+        <View
+          style={{
+            position: 'absolute',
+            left: layout.left,
+            top: layout.top,
+            width: layout.inner,
+            height: layout.inner,
+            borderRadius: layout.inner / 2,
+            backgroundColor: AVATAR_PERSON_BACKGROUND,
+            overflow: 'hidden',
+          }}
+        />
+        <View
+          style={{
+            position: 'absolute',
+            left: personIcon.left,
+            top: personIcon.top,
+            width: personIcon.size,
+            height: personIcon.size,
+            transform: [{ translateY: personIcon.offsetY }],
+          }}
+        >
+          <Icon
+            name={AVATAR_PERSON_ICON}
+            size={personIcon.size}
+            color={palette.brandInk}
+            strokeWidth={2}
+          />
+        </View>
         <Image
           source={EMBLEM_ART[emblemKey]}
           style={{
@@ -74,14 +108,6 @@ export function IdentityBadge({
           resizeMode="contain"
           accessibilityIgnoresInvertColors
         />
-        <View style={{ position: 'absolute', left: layout.left, top: layout.top }}>
-          <IdentityBadge
-            size={layout.inner}
-            identity={identity}
-            catalog={catalog}
-            palette={palette}
-          />
-        </View>
       </View>
     );
   }

@@ -102,7 +102,7 @@ export function PlayerAvatar({
   const mode = avatarDisplayMode(uri && token && !failed ? avatarUrl : null);
   if (mode === 'photo' && uri && token) {
     const sourceUri = uri;
-    const photo = (innerSize: number) => (
+    const photo = (innerSize: number, framed = true) => (
       <View
         style={{
           width: innerSize,
@@ -110,7 +110,7 @@ export function PlayerAvatar({
           borderRadius: innerSize / 2,
           overflow: 'hidden',
           backgroundColor: palette.surface2,
-          borderWidth,
+          borderWidth: framed ? borderWidth : 0,
           borderColor: palette.line,
           flexShrink: 0,
         }}
@@ -130,8 +130,9 @@ export function PlayerAvatar({
     );
     const emblemKey = emblemKeyForTier(emblemTier);
     if (emblemKey) {
-      // Mesma geometria do IdentityBadge: o PNG do emblema é a moldura vazada e
-      // a foto ocupa o vão central, sem cobrir a moldura.
+      // Mesma geometria do IdentityBadge: a foto ocupa o vão e fica ATRÁS da
+      // arte do emblema (tuck sob a moldura, sem borda/padding legado); a
+      // moldura por cima recorta a borda sem faixa clara nem vazamento.
       const layout = emblemAvatarLayout(size, emblemKey);
       return (
         <View
@@ -144,15 +145,15 @@ export function PlayerAvatar({
             flexShrink: 0,
           }}
         >
+          <View style={{ position: 'absolute', left: layout.left, top: layout.top }}>
+            {photo(layout.inner, false)}
+          </View>
           <Image
             source={EMBLEM_ART[emblemKey]}
             style={{ position: 'absolute', width: size, height: size, left: 0, top: 0 }}
             resizeMode="contain"
             accessibilityIgnoresInvertColors
           />
-          <View style={{ position: 'absolute', left: layout.left, top: layout.top }}>
-            {photo(layout.inner)}
-          </View>
         </View>
       );
     }
