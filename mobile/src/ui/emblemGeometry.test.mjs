@@ -5,93 +5,179 @@ import {
   AVATAR_PERSON_GLYPH_RATIO,
   AVATAR_PERSON_VIEWBOX,
   avatarPersonIconLayout,
+  EMBLEM_AVATAR_CENTER_X_RATIO,
   EMBLEM_AVATAR_CENTER_Y_RATIO,
   EMBLEM_AVATAR_GEOMETRY,
+  EMBLEM_AVATAR_ICON_DIAMETER_RATIO,
   EMBLEM_AVATAR_RATIO,
+  emblemAvatarIconLayout,
   emblemAvatarLayout,
 } from './emblemGeometry.ts';
 
-// Maior círculo inscrito no vão transparente de cada WebP 1024×1024 medido no
-// canal alfa (alpha <= 16 conta como transparente).
+// Medidas no alfa (alpha <= 16 transparente) dos WebPs 1024×1024:
+// - center: centro do vão/da cavidade em px;
+// - coverRadius: maior distância do centro a um pixel transparente do vão
+//   fechado (o disco precisa cobrir todo esse raio);
+// - leakRadius: menor distância do centro a um pixel transparente externo
+//   (o disco não pode alcançar esse raio para não vazar para fora);
+// - maxSafeRadius (em-colocacao): maior raio que fica dentro da silhueta
+//   externa da arte, medido na largura opaca de cada linha.
+// iconDiameter/iconCenterY: diâmetro visível do vermelho (altura do vão nos
+// fechados; largura no em-colocacao aberto) e centro vertical do vermelho.
 const EMBLEM_HOLES = {
-  iniciado: { diameter: 410.8, centerY: 535.5 },
-  competidor: { diameter: 410.5, centerY: 535.25 },
-  campeao: { diameter: 412.5, centerY: 534.25 },
-  coroado: { diameter: 405.9, centerY: 538.0 },
-  lenda: { diameter: 404.5, centerY: 538.25 },
-  'em-colocacao': { diameter: 448.9, centerY: 513.75 },
+  iniciado: {
+    center: [511.5, 535.5],
+    coverRadius: 246.55,
+    leakRadius: 296.3,
+    iconDiameter: 410,
+    iconCenterY: 535.5,
+  },
+  competidor: {
+    center: [511.5, 535.5],
+    coverRadius: 246.44,
+    leakRadius: 296.9,
+    iconDiameter: 410,
+    iconCenterY: 535.5,
+  },
+  campeao: {
+    center: [511.5, 534.5],
+    coverRadius: 246.47,
+    leakRadius: 297.6,
+    iconDiameter: 412,
+    iconCenterY: 534.5,
+  },
+  coroado: {
+    center: [511.5, 538.0],
+    coverRadius: 242.44,
+    leakRadius: 299.1,
+    iconDiameter: 405,
+    iconCenterY: 538.0,
+  },
+  lenda: {
+    center: [511.5, 538.5],
+    coverRadius: 242.01,
+    leakRadius: 300.6,
+    iconDiameter: 404,
+    iconCenterY: 538.5,
+  },
+  'em-colocacao': {
+    center: [511.5, 513.75],
+    // Menor distância do centro a um transparente fora do vão central (slot da
+    // asa em x≈398, y≈272): o disco não pode alcançar esse raio.
+    leakFreeRadius: 266.4,
+    outerTop: 208,
+    iconDiameter: 456,
+    iconCenterY: 496.5,
+  },
 };
 
-test('cada elo tem razão e centro do vão medidos com folga para a moldura', () => {
+test('geometria por elo cobre o vão e fica sob a moldura sem vazar', () => {
   assert.deepEqual(Object.keys(EMBLEM_AVATAR_GEOMETRY).sort(), Object.keys(EMBLEM_HOLES).sort());
   for (const [key, hole] of Object.entries(EMBLEM_HOLES)) {
     const geometry = EMBLEM_AVATAR_GEOMETRY[key];
-    const holeRatio = hole.diameter / 1024;
-    assert.ok(geometry.ratio < holeRatio, `${key}: avatar maior que o vão`);
-    // Pelo menos ~5 px (na arte 1024) de folga no diâmetro.
-    assert.ok(holeRatio - geometry.ratio >= 0.005, `${key}: sem respiro para a moldura`);
-    // Preenche o vão de verdade (o valor antigo 0,37 ficava pequeno demais).
-    assert.ok(geometry.ratio >= 0.389, `${key}: avatar pequeno no vão`);
-    assert.ok(
-      Math.abs(geometry.centerY - hole.centerY / 1024) < 0.001,
-      `${key}: centro fora do vão`,
-    );
+    assert.ok(Math.abs(geometry.centerX - hole.center[0] / 1024) < 0.0002, key);
+    assert.ok(Math.abs(geometry.centerY - hole.center[1] / 1024) < 0.0002, key);
+    assert.ok(Math.abs(geometry.iconDiameter - hole.iconDiameter / 1024) < 0.0002, key);
+    assert.ok(Math.abs(geometry.iconCenterY - hole.iconCenterY / 1024) < 0.0002, key);
+    const radius = (geometry.fill * 1024) / 2;
+    if (key === 'em-colocacao') {
+      // Aberto no topo: disco sobe o máximo sem tocar os slots transparentes
+      // das asas (limite de vazamento), preenchendo o vão circular.
+      assert.ok(radius <= hole.leakFreeRadius - 4, `em-colocacao: raio ${radius} vaza`);
+      assert.ok(radius >= 255, 'em-colocacao: disco ficou pequeno no vão');
+      const top = geometry.centerY * 1024 - radius;
+      assert.ok(top >= hole.outerTop, 'em-colocacao: teto acima da silhueta');
+      assert.ok(top <= hole.outerTop + 50, `em-colocacao: sobra gap superior (${top})`);
+    } else {
+      // Fechados: cobre todo o vão com tuck radial >= 12 px na arte 1024 e
+      // ainda fica bem longe do transparente externo.
+      assert.ok(radius >= hole.coverRadius + 12, `${key}: não cobre o vão`);
+      assert.ok(radius <= hole.leakRadius - 12, `${key}: vaza para fora da moldura`);
+    }
   }
-  // em-colocacao é aberto no topo: vão maior e centro mais alto que os fechados.
-  assert.ok(EMBLEM_AVATAR_GEOMETRY['em-colocacao'].ratio > 0.42);
-  assert.ok(EMBLEM_AVATAR_GEOMETRY['em-colocacao'].centerY < 0.51);
 });
 
-test('avatar preenche o vão de cada emblema sem cobrir a moldura e fica centralizado', () => {
+test('layout centraliza no vão medido e não perde tamanho por arredondamento', () => {
   for (const [key, hole] of Object.entries(EMBLEM_HOLES)) {
     const geometry = EMBLEM_AVATAR_GEOMETRY[key];
-    const holeRatio = hole.diameter / 1024;
-    for (const size of [12, 18, 24, 30, 36, 48, 64, 72, 90, 96, 112, 128]) {
+    for (const size of [12, 18, 24, 30, 36, 48, 64, 72, 90, 96, 112, 128, 180]) {
       const layout = emblemAvatarLayout(size, key);
-      assert.equal(layout.inner, Math.floor(size * geometry.ratio));
-      assert.ok(layout.inner >= 1);
-      // Centro horizontal no meio da caixa e vertical no centro do vão.
-      assert.ok(Math.abs(layout.left * 2 + layout.inner - size) < 1e-9);
+      assert.ok(layout.inner > 0);
+      assert.ok(Math.abs(layout.inner - size * geometry.fill) < 1e-9, `${key}@${size}`);
+      assert.ok(Math.abs(layout.left + layout.inner / 2 - size * geometry.centerX) < 1e-9);
       assert.ok(Math.abs(layout.top + layout.inner / 2 - size * geometry.centerY) < 1e-9);
-      assert.ok(layout.top >= 0 && layout.top + layout.inner <= size);
-      assert.ok(layout.left >= 0 && layout.left + layout.inner <= size);
-      // Círculo contido no maior círculo do vão com folga radial >= 2 px (arte 1024).
-      const centerY = (layout.top + layout.inner / 2) / size;
-      const radius = layout.inner / size / 2;
-      const clearance = hole.diameter / 2048 - radius - Math.abs(centerY - hole.centerY / 1024);
-      assert.ok(clearance >= 2 / 1024, `${key}@${size}: folga ${clearance}`);
-    }
-    for (const size of [24, 36, 48, 90, 112]) {
-      const layout = emblemAvatarLayout(size, key);
-      assert.ok(
-        layout.inner / size >= holeRatio - 0.06,
-        `${key}@${size}: avatar não preenche o vão (${layout.inner / size})`,
-      );
+      assert.ok(layout.left >= 0 && layout.top >= 0);
+      assert.ok(layout.left + layout.inner <= size);
+      assert.ok(layout.top + layout.inner <= size);
+      // O raio em px da arte não depende de piso/round: cobre em qualquer tamanho.
+      const radius = (layout.inner / size) * 512;
+      if (key === 'em-colocacao') {
+        assert.ok(radius <= hole.leakFreeRadius - 4, `${key}@${size}: vaza`);
+      } else {
+        assert.ok(radius >= hole.coverRadius + 12, `${key}@${size}: folga branca`);
+        assert.ok(radius <= hole.leakRadius - 12, `${key}@${size}: vaza`);
+      }
     }
   }
 });
 
-test('fallback sem elo usa a menor razão e cabe nos 6 vãos', () => {
+test('fallback sem elo usa lenda e cobre todos os vãos sem vazar', () => {
   const layout = emblemAvatarLayout(112);
-  assert.equal(layout.inner, Math.floor(112 * EMBLEM_AVATAR_RATIO));
+  assert.ok(Math.abs(layout.inner - 112 * EMBLEM_AVATAR_RATIO) < 1e-9);
+  assert.ok(Math.abs(layout.left + layout.inner / 2 - 112 * EMBLEM_AVATAR_CENTER_X_RATIO) < 1e-9);
   assert.ok(Math.abs(layout.top + layout.inner / 2 - 112 * EMBLEM_AVATAR_CENTER_Y_RATIO) < 1e-9);
+  const radius = (EMBLEM_AVATAR_RATIO * 1024) / 2;
   for (const [key, hole] of Object.entries(EMBLEM_HOLES)) {
-    const clearance =
-      hole.diameter / 2048 -
-      layout.inner / 112 / 2 -
-      Math.abs(EMBLEM_AVATAR_CENTER_Y_RATIO - hole.centerY / 1024);
-    assert.ok(clearance > 0, `${key}: fallback cobre a moldura`);
+    if (key === 'em-colocacao') {
+      assert.ok(radius < hole.leakFreeRadius, key);
+    } else {
+      assert.ok(radius > hole.coverRadius, key);
+      assert.ok(radius < hole.leakRadius, key);
+    }
   }
 });
 
 test('geometria do emblema tolera tamanho inválido e chave desconhecida', () => {
-  // O piso evita o círculo crescer e encostar na moldura em tamanhos pequenos.
-  assert.equal(emblemAvatarLayout(12, 'iniciado').inner, 4);
+  assert.ok(Math.abs(emblemAvatarLayout(12, 'iniciado').inner - 12 * 0.505) < 1e-9);
   assert.deepEqual(emblemAvatarLayout(0), emblemAvatarLayout(36));
   assert.deepEqual(emblemAvatarLayout(Number.NaN), emblemAvatarLayout(36));
   assert.deepEqual(emblemAvatarLayout(48, 'inexistente'), emblemAvatarLayout(48));
   assert.deepEqual(emblemAvatarLayout(48, 'toString'), emblemAvatarLayout(48));
   assert.deepEqual(emblemAvatarLayout(48, null), emblemAvatarLayout(48));
+});
+
+test('ícone fica centralizado no vermelho visível e proporcional ao vão', () => {
+  for (const [key, hole] of Object.entries(EMBLEM_HOLES)) {
+    const geometry = EMBLEM_AVATAR_GEOMETRY[key];
+    for (const size of [24, 36, 48, 90, 112]) {
+      const icon = emblemAvatarIconLayout(size, key);
+      const glyphHeight = (18.5 / AVATAR_PERSON_VIEWBOX) * icon.size;
+      const visibleDiameter = size * geometry.iconDiameter;
+      const ratio = glyphHeight / visibleDiameter;
+      assert.ok(ratio >= 0.65 && ratio <= 0.75, `${key}@${size}: proporção ${ratio}`);
+      assert.ok(icon.left >= 0 && icon.top >= 0);
+      assert.ok(icon.left + icon.size <= size && icon.top + icon.size <= size);
+      // O offsetY cancela o centro visual do viewBox (12,75 -> 12): o centro
+      // do desenho cai exatamente em iconCenterX/iconCenterY do elo.
+      const intrinsic = icon.size * (12.75 / AVATAR_PERSON_VIEWBOX - 0.5);
+      assert.ok(Math.abs(intrinsic + icon.offsetY) < 1e-9);
+      assert.ok(Math.abs(icon.left + icon.size / 2 - size * geometry.centerX) < 1e-9);
+      assert.ok(Math.abs(icon.top + icon.size / 2 - size * geometry.iconCenterY) < 1e-9);
+      assert.ok(
+        Math.abs(geometry.iconCenterY - hole.iconCenterY / 1024) < 0.0002,
+        `${key}: centro do ícone fora do vermelho`,
+      );
+    }
+  }
+  // Sem emblema, o fallback também é seguro e proporcional.
+  const fallback = emblemAvatarIconLayout(90);
+  assert.ok(fallback.size >= 1);
+  assert.ok(Math.abs(fallback.left + fallback.size / 2 - 90 * EMBLEM_AVATAR_CENTER_X_RATIO) < 1e-9);
+  const fallbackRatio =
+    ((18.5 / AVATAR_PERSON_VIEWBOX) * fallback.size) / (90 * EMBLEM_AVATAR_ICON_DIAMETER_RATIO);
+  assert.ok(fallbackRatio >= 0.65 && fallbackRatio <= 0.75);
+  assert.deepEqual(emblemAvatarIconLayout(0), emblemAvatarIconLayout(36));
+  assert.deepEqual(emblemAvatarIconLayout(90, 'inexistente'), emblemAvatarIconLayout(90));
 });
 
 test('ícone padrão de pessoa preenche 65-75% do disco e fica centralizado', () => {

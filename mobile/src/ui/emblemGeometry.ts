@@ -3,38 +3,102 @@
  * (`assets/emblemas/*.webp`) e ícone padrão de pessoa do avatar sem foto.
  *
  * Os WebPs têm 1024×1024 e um vão transparente quase circular, um pouco mais
- * largo que alto, com o centro abaixo do meio da caixa (coroa/placa/troféu no
- * topo). O diâmetro útil de cada arte foi medido no canal alfa (alpha <= 16
- * como transparente): os cinco elos fechados têm vão de 404,5 a 412,5 px e
- * `em-colocacao`, aberto no topo, tem 448,9 px. Cada elo usa o círculo inscrito
- * no próprio vão com uma pequena folga para não encostar na moldura.
+ * largo que alto, com o centro um pouco abaixo do meio da caixa (coroa/placa/
+ * troféu no topo). O avatar agora é desenhado ATRÁS da arte do emblema: o
+ * círculo do avatar é maior que o vão (`fill`) para a borda ficar sob a moldura
+ * (tuck/overscan), sem faixa clara entre o vermelho e o emblema e sem vazar
+ * para fora da silhueta externa. O `fill` de cada elo cobre todo o vão medido
+ * no canal alfa (alpha <= 16 como transparente) e fica abaixo do limite em que
+ * o círculo apareceria fora da silhueta; em `em-colocacao`, aberto no topo, o
+ * disco sobe o máximo que não alcança os recortes transparentes das asas.
  */
 export type EmblemAvatarGeometry = {
-  /** Diâmetro do círculo do avatar dividido pelo lado da arte (1 = caixa). */
-  ratio: number;
-  /** Centro vertical do vão dividido pela altura da arte. */
+  /** Diâmetro do disco do avatar (com tuck sob a moldura) dividido pela arte. */
+  fill: number;
+  /** Centro horizontal do vão (e do disco) dividido pela largura da arte. */
+  centerX: number;
+  /** Centro vertical do vão (e do disco) dividido pela altura da arte. */
   centerY: number;
+  /** Diâmetro visível do vermelho usado para dimensionar o ícone de pessoa. */
+  iconDiameter: number;
+  /** Centro vertical do vermelho visível onde o ícone fica centralizado. */
+  iconCenterY: number;
 };
 
-/** Medidas por elo (arte 1024×1024), ~6 px de folga no diâmetro. */
+/** Medidas por elo na arte 1024×1024 (vão real medido no alfa). */
 export const EMBLEM_AVATAR_GEOMETRY: Record<string, EmblemAvatarGeometry> = {
-  iniciado: { ratio: 0.395, centerY: 0.5229 },
-  competidor: { ratio: 0.394, centerY: 0.5227 },
-  campeao: { ratio: 0.397, centerY: 0.5217 },
-  coroado: { ratio: 0.39, centerY: 0.5254 },
-  lenda: { ratio: 0.389, centerY: 0.5256 },
-  'em-colocacao': { ratio: 0.432, centerY: 0.5017 },
+  iniciado: {
+    fill: 0.505,
+    centerX: 0.4995,
+    centerY: 0.5229,
+    iconDiameter: 0.4004,
+    iconCenterY: 0.5229,
+  },
+  competidor: {
+    fill: 0.505,
+    centerX: 0.4995,
+    centerY: 0.5229,
+    iconDiameter: 0.4004,
+    iconCenterY: 0.5229,
+  },
+  campeao: {
+    fill: 0.505,
+    centerX: 0.4995,
+    centerY: 0.522,
+    iconDiameter: 0.4023,
+    iconCenterY: 0.522,
+  },
+  coroado: {
+    fill: 0.498,
+    centerX: 0.4995,
+    centerY: 0.5254,
+    iconDiameter: 0.3955,
+    iconCenterY: 0.5254,
+  },
+  lenda: {
+    fill: 0.497,
+    centerX: 0.4995,
+    centerY: 0.5259,
+    iconDiameter: 0.3945,
+    iconCenterY: 0.5259,
+  },
+  'em-colocacao': {
+    fill: 0.51,
+    centerX: 0.4995,
+    centerY: 0.5017,
+    iconDiameter: 0.4453,
+    iconCenterY: 0.4849,
+  },
 };
 
 /**
- * Fallback para chamada sem elo/elo desconhecido: usa o menor vão (lenda),
- * que também cabe em `em-colocacao` sem cobrir a moldura.
+ * Fallback para chamada sem elo/elo desconhecido: usa as medidas de `lenda`
+ * (menor vão fechado), que também cobrem o vão de `em-colocacao` sem vazar.
  */
-export const EMBLEM_AVATAR_RATIO = 0.389;
-export const EMBLEM_AVATAR_CENTER_Y_RATIO = 0.5256;
+export const EMBLEM_AVATAR_RATIO = 0.497;
+export const EMBLEM_AVATAR_CENTER_X_RATIO = 0.4995;
+export const EMBLEM_AVATAR_CENTER_Y_RATIO = 0.5259;
+export const EMBLEM_AVATAR_ICON_DIAMETER_RATIO = 0.3945;
+
+const FALLBACK_EMBLEM_AVATAR: EmblemAvatarGeometry = {
+  fill: EMBLEM_AVATAR_RATIO,
+  centerX: EMBLEM_AVATAR_CENTER_X_RATIO,
+  centerY: EMBLEM_AVATAR_CENTER_Y_RATIO,
+  iconDiameter: EMBLEM_AVATAR_ICON_DIAMETER_RATIO,
+  iconCenterY: EMBLEM_AVATAR_CENTER_Y_RATIO,
+};
+
+function safeAvatarSize(size: number): number {
+  return Number.isFinite(size) && size > 0 ? size : 36;
+}
+
+function emblemGeometryFor(emblemKey?: string | null): EmblemAvatarGeometry {
+  const geometry = emblemKey ? EMBLEM_AVATAR_GEOMETRY[emblemKey] : undefined;
+  return geometry && typeof geometry.fill === 'number' ? geometry : FALLBACK_EMBLEM_AVATAR;
+}
 
 export type EmblemAvatarLayout = {
-  /** Lado do círculo do avatar em px. */
+  /** Lado do círculo do avatar em px (fracionário para não abrir folga). */
   inner: number;
   /** Distância do topo da caixa até o topo do círculo do avatar. */
   left: number;
@@ -42,24 +106,49 @@ export type EmblemAvatarLayout = {
 };
 
 /**
- * Retângulo (quadrado) onde o avatar deve ser desenhado dentro do emblema de
- * tamanho `size`. Com `emblemKey`, usa o vão medido do elo; sem ele, o fallback
- * conservador. `left`/`top` ficam fracionários para o centro cair exatamente
- * no eixo do vão (arredondar deslocava o círculo em meio pixel).
+ * Retângulo (quadrado) onde o avatar deve ser desenhado atrás do emblema de
+ * tamanho `size`. O centro usa `centerX`/`centerY` medidos, sem arredondar:
+ * `left/top` fracionários evitam o deslocamento de meio pixel do `round`.
  */
 export function emblemAvatarLayout(size: number, emblemKey?: string | null): EmblemAvatarLayout {
-  const safe = Number.isFinite(size) && size > 0 ? size : 36;
-  const geometry = emblemKey ? EMBLEM_AVATAR_GEOMETRY[emblemKey] : undefined;
-  const ratio = typeof geometry?.ratio === 'number' ? geometry.ratio : EMBLEM_AVATAR_RATIO;
-  const centerY =
-    typeof geometry?.centerY === 'number' ? geometry.centerY : EMBLEM_AVATAR_CENTER_Y_RATIO;
-  // Piso: em tamanhos pequenos o arredondamento para cima faria o círculo
-  // encostar na moldura (ex.: 5 px em 12 ocupam 0,42 da caixa).
-  const inner = Math.max(1, Math.floor(safe * ratio));
+  const safe = safeAvatarSize(size);
+  const geometry = emblemGeometryFor(emblemKey);
+  const inner = safe * geometry.fill;
   return {
     inner,
-    left: (safe - inner) / 2,
-    top: safe * centerY - inner / 2,
+    left: safe * geometry.centerX - inner / 2,
+    top: safe * geometry.centerY - inner / 2,
+  };
+}
+
+export type EmblemAvatarIconLayout = {
+  /** Lado da caixa do `Icon` (Svg) em px. */
+  size: number;
+  /** Distância do topo da caixa do emblema até a caixa do ícone. */
+  left: number;
+  top: number;
+  /** Deslocamento vertical do desenho dentro do viewBox (negativo = sobe). */
+  offsetY: number;
+};
+
+/**
+ * Caixa e centro do ícone de pessoa dentro do emblema. O tamanho usa o
+ * diâmetro visível do vermelho (`iconDiameter`), não o disco interno maior que
+ * fica parcialmente sob a moldura, e o centro visual usa `iconCenterY` medido
+ * no vermelho visível (em `em-colocacao`, o disco sobe no vão aberto).
+ */
+export function emblemAvatarIconLayout(
+  size: number,
+  emblemKey?: string | null,
+): EmblemAvatarIconLayout {
+  const safe = safeAvatarSize(size);
+  const geometry = emblemGeometryFor(emblemKey);
+  const icon = avatarPersonIconLayout(safe * geometry.iconDiameter);
+  return {
+    size: icon.size,
+    left: safe * geometry.centerX - icon.size / 2,
+    top: safe * geometry.iconCenterY - icon.size / 2,
+    offsetY: icon.offsetY,
   };
 }
 
