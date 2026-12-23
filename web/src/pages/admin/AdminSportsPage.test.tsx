@@ -142,6 +142,8 @@ interface StubOptions {
   sports?: AdminSport[];
   sportsError?: { status: number; code: string };
   suggestError?: { status: number; code: string };
+  unconfiguredTeamSizes?: number[];
+  activateError?: { status: number; code: string };
   visualError?: boolean;
   inUse?: boolean;
 }
@@ -217,11 +219,13 @@ function stubApi(options: StubOptions = {}): FetchMock {
           options.suggestError.status,
         );
       }
+      const teamSize = Number(url.searchParams.get("team_size") ?? "5");
       return jsonResponse({
-        team_size: Number(url.searchParams.get("team_size") ?? "5"),
+        team_size: teamSize,
         mode: url.searchParams.get("mode") ?? "standard",
         calibration_cents: 310,
         bands,
+        configured: !(options.unconfiguredTeamSizes ?? []).includes(teamSize),
       });
     }
 
@@ -245,6 +249,12 @@ function stubApi(options: StubOptions = {}): FetchMock {
     }
 
     if (path.endsWith("/activate") && method === "POST") {
+      if (options.activateError) {
+        return jsonResponse(
+          { detail: { code: options.activateError.code } },
+          options.activateError.status,
+        );
+      }
       return jsonResponse({ ...inactiveSport, active: true });
     }
 
@@ -523,6 +533,207 @@ describe("AdminSportsPage", () => {
     const call = await waitForCall(fetchMock, "POST", "/api/v1/admin/sports/volei/activate");
     expect(call.body).toEqual({ reason: "Catálogo revisado" });
   });
+
+  it("explica que o formato 1x1 está sem preço e leva para configurar com contingência", async () => {
+    const oneXOneSport: AdminSport = {
+      ...inactiveSport,
+      id: "sport-teste",
+      slug: "esporte-teste",
+      name: "Esporte teste",
+      formats: [
+        {
+          ...sport.formats[0],
+          id: "format-teste",
+          slug: "teste1x1",
+          name: "teste1x1",
+          team_size: 1,
+          players_per_team: 1,
+          total_participants: 2,
+          active: true,
+        },
+      ],
+    };
+    const fetchMock = stubApi({
+      sports: [oneXOneSport],
+      unconfiguredTeamSizes: [1],
+      activateError: { status: 409, code: "sport_not_publishable" },
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    await screen.findByText("Esporte teste");
+    await user.click(screen.getByRole("button", { name: "Publicar" }));
+    await user.type(screen.getByLabelText("Motivo"), "Catálogo revisado");
+    await user.click(screen.getByRole("button", { name: "Publicar esporte" }));
+
+    expect(
+      await screen.findByText(
+        /O formato ativo teste1x1 \(1x1\) está sem preço configurado nas seis faixas/,
+      ),
+    ).toBeInTheDocument();
+    expect(await screen.findByText(/Configure as 6 faixas de preço/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Configurar preços" }));
+
+    const teamSizeInput = screen.getByLabelText("Equipe para preço");
+    await waitFor(() => expect(teamSizeInput).toHaveValue(1));
+    expect(screen.getByLabelText("Modo de preço")).toHaveValue("contingency");
+    await waitFor(() => expect(teamSizeInput).toHaveFocus());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(
+      calls(fetchMock).some(
+        (call) =>
+          call.path === "/api/v1/admin/pricing/suggest" &&
+          call.search.get("team_size") === "1" &&
+          call.search.get("mode") === "contingency",
+      ),
+    ).toBe(true);
+  }, 15_000);
+
+  it("usa o modo padrão ao levar para configurar um formato 3x3 sem preço", async () => {
+    const threeXThreeSport: AdminSport = {
+      ...inactiveSport,
+      id: "sport-tres",
+      slug: "esporte-tres",
+      name: "Esporte 3x3",
+      formats: [
+        {
+          ...sport.formats[0],
+          id: "format-tres",
+          slug: "teste3x3",
+          name: "teste3x3",
+          team_size: 3,
+          players_per_team: 3,
+          total_participants: 6,
+          active: true,
+        },
+      ],
+    };
+    const fetchMock = stubApi({
+      sports: [threeXThreeSport],
+      unconfiguredTeamSizes: [3],
+      activateError: { status: 409, code: "sport_not_publishable" },
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    await screen.findByText("Esporte 3x3");
+    await user.click(screen.getByRole("button", { name: "Publicar" }));
+    await user.type(screen.getByLabelText("Motivo"), "Catálogo revisado");
+    await user.click(screen.getByRole("button", { name: "Publicar esporte" }));
+
+    expect(await screen.findByText(/O formato ativo teste3x3 \(3x3\)/)).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Configurar preços" }));
+
+    const teamSizeInput = screen.getByLabelText("Equipe para preço");
+    await waitFor(() => expect(teamSizeInput).toHaveValue(3));
+    expect(screen.queryByLabelText("Modo de preço")).not.toBeInTheDocument();
+    await waitFor(() => expect(teamSizeInput).toHaveFocus());
+    expect(
+      calls(fetchMock).some(
+        (call) =>
+          call.path === "/api/v1/admin/pricing/suggest" &&
+          call.search.get("team_size") === "3" &&
+          call.search.get("mode") === "standard",
+      ),
+    ).toBe(true);
+  }, 15_000);
+
+  it("lista todos os formatos sem preço e leva ao primeiro", async () => {
+    const multiMissingSport: AdminSport = {
+      ...inactiveSport,
+      id: "sport-multi",
+      slug: "esporte-multi",
+      name: "Esporte multi",
+      formats: [
+        {
+          ...sport.formats[0],
+          id: "format-um",
+          slug: "teste1x1",
+          name: "teste1x1",
+          team_size: 1,
+          players_per_team: 1,
+          total_participants: 2,
+          active: true,
+        },
+        {
+          ...sport.formats[0],
+          id: "format-dois",
+          slug: "teste2x2",
+          name: "teste2x2",
+          team_size: 2,
+          players_per_team: 2,
+          total_participants: 4,
+          active: true,
+        },
+      ],
+    };
+    stubApi({
+      sports: [multiMissingSport],
+      unconfiguredTeamSizes: [1, 2],
+      activateError: { status: 409, code: "sport_not_publishable" },
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    await screen.findByText("Esporte multi");
+    await user.click(screen.getByRole("button", { name: "Publicar" }));
+    await user.type(screen.getByLabelText("Motivo"), "Catálogo revisado");
+    await user.click(screen.getByRole("button", { name: "Publicar esporte" }));
+
+    const notice = await screen.findByText(/Os formatos ativos teste1x1 \(1x1\), teste2x2 \(2x2\)/);
+    expect(notice).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Configurar preços" }));
+    await waitFor(() => expect(screen.getByLabelText("Equipe para preço")).toHaveValue(1));
+  }, 15_000);
+
+  it("mantém a mensagem própria quando a modalidade não tem formato ativo", async () => {
+    const noActiveFormats: AdminSport = {
+      ...inactiveSport,
+      id: "sport-sem-ativo",
+      slug: "esporte-sem-ativo",
+      name: "Esporte sem ativo",
+      formats: [{ ...sport.formats[0], active: false }],
+    };
+    stubApi({
+      sports: [noActiveFormats],
+      activateError: { status: 409, code: "sport_not_publishable" },
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    await screen.findByText("Esporte sem ativo");
+    await user.click(screen.getByRole("button", { name: "Publicar" }));
+    await user.type(screen.getByLabelText("Motivo"), "Catálogo revisado");
+    await user.click(screen.getByRole("button", { name: "Publicar esporte" }));
+
+    expect(
+      await screen.findByText(
+        "A modalidade não tem formato ativo. Ative ou crie um formato antes de publicar.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Configurar preços" })).not.toBeInTheDocument();
+  }, 15_000);
+
+  it("mantém a mensagem genérica quando os formatos ativos já têm preço", async () => {
+    stubApi({
+      sports: [inactiveSport],
+      activateError: { status: 409, code: "sport_not_publishable" },
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    await screen.findByText("Vôlei");
+    await user.click(screen.getByRole("button", { name: "Publicar" }));
+    await user.type(screen.getByLabelText("Motivo"), "Catálogo revisado");
+    await user.click(screen.getByRole("button", { name: "Publicar esporte" }));
+
+    expect(
+      await screen.findByText(
+        "A modalidade precisa de formato ativo e preço configurado nas faixas para ser publicada.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Configurar preços" })).not.toBeInTheDocument();
+  }, 15_000);
 
   it("mostra as 6 faixas com k sugerido, invariante e preço por jogador", async () => {
     stubApi();

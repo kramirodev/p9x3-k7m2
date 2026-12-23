@@ -70,6 +70,13 @@ interface SportValidation {
   update: AdminSportUpdatePayload | null;
 }
 
+interface MissingPricingFormat {
+  slug: string;
+  name: string;
+  teamSize: number;
+  mode: AdminPricingMode;
+}
+
 function iconGlyph(key: string | null | undefined): string {
   if (!key) return "★";
   return ICON_PREVIEW[key] ?? "★";
@@ -77,6 +84,36 @@ function iconGlyph(key: string | null | undefined): string {
 
 function isStandardTeamSize(teamSize: number): boolean {
   return STANDARD_TEAM_SIZES.has(teamSize);
+}
+
+/**
+ * Mesmo modo canônico usado por `activate_sport`/`pricing_configured` no
+ * backend: 3x3, 5x5 e 6x6 seguem o padrão; os demais usam contingência.
+ */
+function pricingModeForTeamSize(teamSize: number): AdminPricingMode {
+  return isStandardTeamSize(teamSize) ? "standard" : "contingency";
+}
+
+function isSportNotPublishable(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "sport_not_publishable";
+}
+
+function missingPricingFormatLabel(format: MissingPricingFormat): string {
+  const size = `${format.teamSize}x${format.teamSize}`;
+  if (format.name && format.slug && format.name !== format.slug) {
+    return `${format.name} (${format.slug}, ${size})`;
+  }
+  return `${format.name || format.slug} (${size})`;
+}
+
+function missingPricingMessage(formats: MissingPricingFormat[]): string {
+  const labels = formats.map(missingPricingFormatLabel).join(", ");
+  const singular = formats.length === 1;
+  return `${singular ? "O formato ativo" : "Os formatos ativos"} ${labels} ${
+    singular ? "está" : "estão"
+  } sem preço configurado nas seis faixas. Configure as 6 faixas de preço para ${
+    singular ? "esse tamanho de equipe" : "cada tamanho de equipe"
+  } em "Preço e tickets" antes de publicar.`;
 }
 
 function makeFormatDraft(teamSize = "5"): FormatDraft {
@@ -334,6 +371,8 @@ export function AdminSportsPage() {
   const queryClient = useQueryClient();
   const toast = useToast();
   const catalogRef = useRef<HTMLElement>(null);
+  const pricingCardRef = useRef<HTMLElement>(null);
+  const statusCheckRef = useRef(0);
 
   const [formMode, setFormMode] = useState<"create" | "edit" | null>(null);
   const [editingSlug, setEditingSlug] = useState<string | null>(null);
@@ -349,6 +388,11 @@ export function AdminSportsPage() {
   const [statusReason, setStatusReason] = useState("");
   const [statusReasonError, setStatusReasonError] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<unknown>(null);
+  const [statusPricingCheck, setStatusPricingCheck] = useState<{
+    activeFormats: number;
+    missing: MissingPricingFormat[];
+  } | null>(null);
+  const [statusCheckingPricing, setStatusCheckingPricing] = useState(false);
 
   const [teamSizeInput, setTeamSizeInput] = useState("5");
   const [pricingMode, setPricingMode] = useState<AdminPricingMode | "">("standard");
@@ -431,6 +475,7 @@ export function AdminSportsPage() {
         ? api.activateAdminSport(input.sport.slug, input.reason)
         : api.deactivateAdminSport(input.sport.slug, input.reason),
     onSuccess: async (_sport, input) => {
+      resetStatusPricingCheck();
       setStatusTarget(null);
       setStatusReason("");
       setStatusReasonError(null);
@@ -446,7 +491,12 @@ export function AdminSportsPage() {
         if (document.activeElement === document.body) catalogRef.current?.focus();
       });
     },
-    onError: (caught) => setStatusError(caught),
+    onError: (caught, input) => {
+      setStatusError(caught);
+      if (input.action === "activate" && isSportNotPublishable(caught)) {
+        void detectMissingPricing(input.sport);
+      }
+    },
   });
 
   const pricingMutation = useMutation({
@@ -621,7 +671,76 @@ export function AdminSportsPage() {
     }
   }
 
+  function resetStatusPricingCheck() {
+    statusCheckRef.current += 1;
+    setStatusPricingCheck(null);
+    setStatusCheckingPricing(false);
+  }
+
+  async function detectMissingPricing(sport: AdminSport) {
+    const token = statusCheckRef.current + 1;
+    statusCheckRef.current = token;
+    setStatusPricingCheck(null);
+    const activeFormats = sport.formats.filter((format) => format.active);
+    if (activeFormats.length === 0) {
+      setStatusCheckingPricing(false);
+      setStatusPricingCheck({ activeFormats: 0, missing: [] });
+      return;
+    }
+    setStatusCheckingPricing(true);
+    try {
+      const results = await Promise.all(
+        activeFormats.map(async (format): Promise<MissingPricingFormat | null> => {
+          const mode = pricingModeForTeamSize(format.team_size);
+          const missing: MissingPricingFormat = {
+            slug: format.slug,
+            name: format.name,
+            teamSize: format.team_size,
+            mode,
+          };
+          try {
+            const suggestion = await api.getAdminPricingSuggestion(format.team_size, mode);
+            return suggestion.configured === false ? missing : null;
+          } catch (caught) {
+            if (
+              caught instanceof ApiError &&
+              (caught.code === "pricing_not_configured" || caught.code === "pricing_mode_required")
+            ) {
+              return missing;
+            }
+            throw caught;
+          }
+        }),
+      );
+      if (token !== statusCheckRef.current) return;
+      setStatusPricingCheck({
+        activeFormats: activeFormats.length,
+        missing: results.filter((item): item is MissingPricingFormat => item !== null),
+      });
+    } catch {
+      if (token !== statusCheckRef.current) return;
+      setStatusPricingCheck(null);
+    } finally {
+      if (token === statusCheckRef.current) setStatusCheckingPricing(false);
+    }
+  }
+
+  function configureMissingPricing(target: MissingPricingFormat) {
+    resetStatusPricingCheck();
+    setStatusTarget(null);
+    setStatusReason("");
+    setStatusReasonError(null);
+    setStatusError(null);
+    setTeamSizeInput(String(target.teamSize));
+    setPricingMode(target.mode);
+    window.setTimeout(() => {
+      pricingCardRef.current?.scrollIntoView?.({ block: "start" });
+      document.getElementById("admin-pricing-team-size")?.focus();
+    }, 0);
+  }
+
   function openStatus(sport: AdminSport, action: "activate" | "deactivate") {
+    resetStatusPricingCheck();
     setStatusTarget({ sport, action });
     setStatusReason("");
     setStatusReasonError(null);
@@ -696,6 +815,9 @@ export function AdminSportsPage() {
   const catalogUnavailable = visualCatalogQuery.isError;
   const selectedIconUnavailable =
     Boolean(draft.icon) && !iconOptions.some((item) => item.key === draft.icon);
+  const statusNotPublishable =
+    statusTarget?.action === "activate" && isSportNotPublishable(statusError);
+  const firstMissingPricing = statusPricingCheck?.missing[0] ?? null;
 
   return (
     <>
@@ -1186,7 +1308,7 @@ export function AdminSportsPage() {
         </section>
       ) : null}
 
-      <section className="card admin-sports">
+      <section className="card admin-sports" ref={pricingCardRef} id="admin-pricing">
         <SectionHeading
           title="Preço e tickets"
           description="Seis faixas, k sugerido, invariante e preço por jogador. O override exige motivo."
@@ -1346,6 +1468,7 @@ export function AdminSportsPage() {
         onConfirm={confirmStatus}
         onClose={() => {
           if (statusMutation.isPending) return;
+          resetStatusPricingCheck();
           setStatusTarget(null);
           setStatusReason("");
           setStatusReasonError(null);
@@ -1358,7 +1481,50 @@ export function AdminSportsPage() {
             <span className="mono">{statusTarget.sport.slug}</span>
           </div>
         ) : null}
-        {statusError ? (
+        {statusNotPublishable && statusCheckingPricing ? (
+          <InfoNotice>
+            <p>Verificando quais formatos ativos ainda estão sem preço configurado...</p>
+          </InfoNotice>
+        ) : statusNotPublishable && statusPricingCheck ? (
+          statusPricingCheck.missing.length > 0 ? (
+            <>
+              <ErrorNotice
+                message={missingPricingMessage(statusPricingCheck.missing)}
+                requestId={requestIdOf(statusError)}
+              />
+              <div className="form-actions">
+                <button
+                  type="button"
+                  className="button button--small button--primary"
+                  onClick={() => {
+                    if (firstMissingPricing) configureMissingPricing(firstMissingPricing);
+                  }}
+                >
+                  Configurar preços
+                </button>
+              </div>
+              {statusPricingCheck.missing.length > 1 ? (
+                <p className="hint">
+                  O atalho abre o primeiro formato pendente
+                  {firstMissingPricing
+                    ? ` (${missingPricingFormatLabel(firstMissingPricing)})`
+                    : ""}
+                  .
+                </p>
+              ) : null}
+            </>
+          ) : statusPricingCheck.activeFormats === 0 ? (
+            <ErrorNotice
+              message="A modalidade não tem formato ativo. Ative ou crie um formato antes de publicar."
+              requestId={requestIdOf(statusError)}
+            />
+          ) : (
+            <ErrorNotice
+              message={adminErrorMessage(statusError)}
+              requestId={requestIdOf(statusError)}
+            />
+          )
+        ) : statusError ? (
           <ErrorNotice
             message={adminErrorMessage(statusError)}
             requestId={requestIdOf(statusError)}
