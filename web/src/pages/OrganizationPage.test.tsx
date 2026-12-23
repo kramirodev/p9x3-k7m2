@@ -90,6 +90,9 @@ const booking: Booking = {
   timezone: "America/Sao_Paulo",
 };
 
+// Prazo relativo ao relógio real para o cenário de contestação não expirar com o tempo.
+const futureDisputeDeadline = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+
 const receivable: Receivable = {
   booking_id: "booking-1",
   release_id: "release-1",
@@ -105,7 +108,7 @@ const receivable: Receivable = {
   fee_cents: 8000,
   total_cents: 48000,
   receipt_reference: null,
-  dispute_deadline: "2026-12-19T19:00:00Z",
+  dispute_deadline: futureDisputeDeadline,
   reason: null,
 };
 
@@ -219,7 +222,7 @@ function stubApi(
             release_id: "release-1",
             amount_cents: 40000,
             status: "OPEN",
-            deadline_at: "2026-12-19T19:00:00Z",
+            deadline_at: futureDisputeDeadline,
             reason: "Valor divergente",
             evidence: null,
             decision_reason: null,
