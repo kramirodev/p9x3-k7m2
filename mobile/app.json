@@ -3,7 +3,7 @@
     "name": "JOGA",
     "slug": "joga",
     "scheme": "joga",
-    "version": "1.0.3",
+    "version": "1.0.4",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "backgroundColor": "#0E0E10",
@@ -52,7 +52,7 @@
       "supportsTablet": true
     },
     "android": {
-      "versionCode": 3,
+      "versionCode": 4,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#0E0E10",
