@@ -190,6 +190,10 @@ def test_publish_requires_active_format_and_pricing(
     created = api.post("/api/v1/admin/sports", headers=headers, json=sport_payload("futsal"))
     assert created.status_code == 201
 
+    before = api.get("/api/v1/admin/pricing/suggest?team_size=4&mode=contingency", headers=headers)
+    assert before.status_code == 200, before.text
+    assert before.json()["configured"] is False
+
     blocked = api.post(
         "/api/v1/admin/sports/futsal/activate",
         headers=headers,
@@ -218,6 +222,10 @@ def test_publish_requires_active_format_and_pricing(
             },
         )
         assert response.status_code == 200, response.text
+
+    after = api.get("/api/v1/admin/pricing/suggest?team_size=4&mode=contingency", headers=headers)
+    assert after.status_code == 200, after.text
+    assert after.json()["configured"] is True
 
     activated = api.post(
         "/api/v1/admin/sports/futsal/activate",

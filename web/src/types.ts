@@ -582,6 +582,8 @@ export interface AdminPricingSuggestionResponse {
   mode: string;
   calibration_cents: number;
   bands: AdminPricingBandSuggestion[];
+  /** Célula presente e invariante válido nas seis faixas ativas (critério de publicação). */
+  configured: boolean;
 }
 
 export type AdminPricingMode = "standard" | "contingency";
