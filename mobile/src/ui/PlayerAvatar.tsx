@@ -132,7 +132,7 @@ export function PlayerAvatar({
     if (emblemKey) {
       // Mesma geometria do IdentityBadge: o PNG do emblema é a moldura vazada e
       // a foto ocupa o vão central, sem cobrir a moldura.
-      const layout = emblemAvatarLayout(size);
+      const layout = emblemAvatarLayout(size, emblemKey);
       return (
         <View
           accessible

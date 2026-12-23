@@ -3,7 +3,7 @@ import { Image, View } from 'react-native';
 import type { VisualCatalog, VisualIdentity } from '../api/types';
 import { AVATAR_PERSON_BACKGROUND, AVATAR_PERSON_ICON } from '../state/avatar';
 
-import { emblemAvatarLayout } from './emblemGeometry';
+import { avatarPersonIconLayout, emblemAvatarLayout } from './emblemGeometry';
 import { Icon } from './icons';
 import { DEFAULT_IDENTITY, itemColor, LOCAL_VISUAL_CATALOG, visualItem } from './identity';
 import type { Palette } from './theme';
@@ -51,7 +51,7 @@ export function IdentityBadge({
     // O PNG do emblema é a moldura vazada: ela ocupa a caixa inteira e o disco
     // fica no vão central (geometria compartilhada com o PlayerAvatar), sem
     // cobrir a moldura em nenhum tema.
-    const layout = emblemAvatarLayout(size);
+    const layout = emblemAvatarLayout(size, emblemKey);
     return (
       <View
         accessibilityRole="image"
@@ -87,6 +87,11 @@ export function IdentityBadge({
   }
   const frameColor = identityFrameColor(identity, catalog, palette);
   const padding = Math.max(2, Math.round(size * 0.045));
+  // O ícone é dimensionado pelo disco vermelho (caixa menos o anel da
+  // moldura) e sobe o pequeno deslocamento do desenho dentro do viewBox para
+  // ficar centralizado no disco, sem encostar na borda.
+  const discSize = Math.max(1, size - padding * 2);
+  const personIcon = avatarPersonIconLayout(discSize);
   return (
     <View
       accessibilityRole="image"
@@ -103,19 +108,27 @@ export function IdentityBadge({
       <View
         style={{
           flex: 1,
-          borderRadius: size / 2,
+          borderRadius: discSize / 2,
           backgroundColor: AVATAR_PERSON_BACKGROUND,
           alignItems: 'center',
           justifyContent: 'center',
           overflow: 'hidden',
         }}
       >
-        <Icon
-          name={AVATAR_PERSON_ICON}
-          size={Math.round(size * 0.5)}
-          color={palette.brandInk}
-          strokeWidth={2}
-        />
+        <View
+          style={{
+            width: personIcon.size,
+            height: personIcon.size,
+            transform: [{ translateY: personIcon.offsetY }],
+          }}
+        >
+          <Icon
+            name={AVATAR_PERSON_ICON}
+            size={personIcon.size}
+            color={palette.brandInk}
+            strokeWidth={2}
+          />
+        </View>
       </View>
     </View>
   );
