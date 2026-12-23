@@ -6,3 +6,23 @@
 # que estouram o limite de caminho do Windows e fazem o Ninja/CMake entrar em loop
 # ("manifest 'build.ninja' still dirty after 100 tries").
 nodeLinker: hoisted
+
+# Exceção pontual autorizada pelo dono em 2026-12-22 (Q-132): versões oficiais
+# do Expo 58.1.5/58.0.25/58.0.16 e transitivas oficiais publicadas havia menos
+# de 24h quando o CI do PR #355 rodou. A política global minimumReleaseAge
+# (24h) continua ativa; só estes nome@versão exatos ficam isentos.
+minimumReleaseAgeExclude:
+  - 'expo@58.1.5'
+  - 'expo-sharing@58.0.25'
+  - 'expo-splash-screen@58.0.16'
+  - '@expo/cli@58.1.27'
+  - '@expo/config-plugins@58.0.15'
+  - '@expo/config@58.0.14'
+  - '@expo/inline-modules@0.2.12'
+  - '@expo/local-build-cache-provider@58.0.14'
+  - '@expo/metro-config@58.0.29'
+  - '@expo/plist@0.10.3'
+  - '@expo/prebuild-config@58.0.22'
+  - 'babel-preset-expo@58.0.32'
+  - 'expo-modules-autolinking@58.1.1'
+  - 'expo-modules-core@58.2.4'
