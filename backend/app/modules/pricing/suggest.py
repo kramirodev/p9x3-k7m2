@@ -61,6 +61,9 @@ class PricingSuggestion:
     mode: str
     calibration_cents: int
     bands: list[BandSuggestion]
+    # Mesmo critério de activate_sport: célula presente e invariante válido
+    # nas seis faixas ativas, no modo canônico do team_size.
+    configured: bool
 
 
 def _ceil_div(numerator: int, denominator: int) -> int:
@@ -151,6 +154,7 @@ def build_suggestion(session: Session, *, team_size: int, mode: str | None) -> P
         mode=resolved,
         calibration_cents=TICKET_CALIBRATION_CENTS,
         bands=suggestions,
+        configured=pricing_configured(session, team_size),
     )
 
 

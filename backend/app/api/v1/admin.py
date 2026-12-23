@@ -322,6 +322,7 @@ class PricingSuggestionView(BaseModel):
     mode: str
     calibration_cents: int
     bands: list[BandSuggestionView]
+    configured: bool
 
 
 class BandTicketsOverrideRequest(BaseModel):
@@ -810,6 +811,7 @@ def suggest_pricing(
             )
             for band in suggestion.bands
         ],
+        configured=suggestion.configured,
     )
 
 
