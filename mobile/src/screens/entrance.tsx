@@ -36,6 +36,7 @@ import {
   type WelcomeLayout,
 } from '../state/loginLayout';
 import { AddWindowSheet } from '../ui/AddWindowSheet';
+import { availabilityFailureMessage, formatWindowLabel, removeWindowAt } from '../ui/availability';
 import { PlayerAvatar } from '../ui/PlayerAvatar';
 import {
   Badge,
@@ -491,13 +492,17 @@ function OnboardingOne() {
 function OnboardingTwo() {
   const { onboarding, setOnboarding } = useApp();
   const { palette } = useTheme();
-  const rows: { day: string; weekday: number; label: string }[] = [
-    { day: 'Terça', weekday: 2, label: 'onb-0' },
-    { day: 'Quarta', weekday: 3, label: 'onb-1' },
-    { day: 'Sábado', weekday: 6, label: 'onb-2' },
+  const rows = [
+    { day: 'Segunda', weekday: 1 },
+    { day: 'Terça', weekday: 2 },
+    { day: 'Quarta', weekday: 3 },
+    { day: 'Quinta', weekday: 4 },
+    { day: 'Sexta', weekday: 5 },
+    { day: 'Sábado', weekday: 6 },
+    { day: 'Domingo', weekday: 7 },
   ];
-  const windowsFor = (weekday: number) =>
-    onboarding.windows.filter((window) => window.weekday === weekday);
+  const removeWindow = (index: number) =>
+    setOnboarding({ windows: removeWindowAt(onboarding.windows, index) });
   const [editorDay, setEditorDay] = useState<number | null>(null);
   return (
     <>
@@ -518,26 +523,27 @@ function OnboardingTwo() {
         <Card>
           <Txt variant="h3">Seus horários</Txt>
           <Txt variant="tiny" style={{ marginTop: 4, marginBottom: 8 }}>
-            Você pode adicionar mais de um horário no mesmo dia.
+            Um horário pode valer para vários dias, e o mesmo dia pode ter mais de um horário.
           </Txt>
           <View>
             {rows.map((row, index) => {
-              const windows = windowsFor(row.weekday);
+              const entries = onboarding.windows.flatMap((window, windowIndex) =>
+                window.weekday === row.weekday ? [{ window, windowIndex }] : [],
+              );
               return (
                 <View
-                  key={row.label}
+                  key={row.weekday}
                   style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 12,
+                    gap: 8,
                     paddingVertical: 11,
                     borderBottomWidth: index === rows.length - 1 ? 0 : 1,
                     borderBottomColor: palette.line,
                   }}
                 >
-                  <View style={{ flex: 1 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                     <Text
                       style={{
+                        flex: 1,
                         fontSize: 14,
                         lineHeight: 17,
                         fontWeight: '800',
@@ -546,24 +552,36 @@ function OnboardingTwo() {
                     >
                       {row.day}
                     </Text>
-                    <Text
-                      style={{ fontSize: 13, lineHeight: 18, color: palette.muted, marginTop: 2 }}
-                    >
-                      {windows.length === 0
-                        ? '—'
-                        : windows
-                            .map(
-                              (window) =>
-                                `${window.start_time.slice(0, 5)}–${window.end_time.slice(0, 5)}`,
-                            )
-                            .join('\n')}
-                    </Text>
+                    <IconBtn
+                      icon="plus"
+                      label={`Adicionar horário de ${row.day.toLowerCase()}`}
+                      onPress={() => setEditorDay(row.weekday)}
+                    />
                   </View>
-                  <IconBtn
-                    icon="plus"
-                    label={`Adicionar horário de ${row.day.toLowerCase()}`}
-                    onPress={() => setEditorDay(row.weekday)}
-                  />
+                  {entries.length === 0 ? (
+                    <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>—</Text>
+                  ) : (
+                    entries.map(({ window, windowIndex }) => {
+                      const label = formatWindowLabel(window);
+                      return (
+                        <View
+                          key={windowIndex}
+                          style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}
+                        >
+                          <Text
+                            style={{ flex: 1, fontSize: 13, lineHeight: 18, color: palette.ink }}
+                          >
+                            {label}
+                          </Text>
+                          <IconBtn
+                            icon="trash"
+                            label={`Remover horário ${label} de ${row.day.toLowerCase()}`}
+                            onPress={() => removeWindow(windowIndex)}
+                          />
+                        </View>
+                      );
+                    })
+                  )}
                 </View>
               );
             })}
@@ -580,8 +598,9 @@ function OnboardingTwo() {
         key={editorDay ?? 'closed'}
         visible={editorDay !== null}
         initialWeekday={editorDay ?? 1}
+        existing={onboarding.windows}
         onClose={() => setEditorDay(null)}
-        onAdd={(window) => setOnboarding({ windows: [...onboarding.windows, window] })}
+        onAdd={(added) => setOnboarding({ windows: [...onboarding.windows, ...added] })}
       />
     </>
   );
@@ -648,8 +667,8 @@ function OnboardingThree() {
         await saveVisual(onboarding.visual);
         await refreshCore();
       }
-    } catch {
-      nav.toast('Não foi possível salvar o perfil agora.');
+    } catch (cause) {
+      nav.toast(availabilityFailureMessage(cause) ?? 'Não foi possível salvar o perfil agora.');
     } finally {
       setBusy(false);
       nav.reset('home');
