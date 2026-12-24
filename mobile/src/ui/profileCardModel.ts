@@ -27,14 +27,57 @@ export function profileCardHeightForWidth(width: number): number {
   return Math.round(safe * (PROFILE_CARD_DESIGN_HEIGHT / PROFILE_CARD_DESIGN_WIDTH));
 }
 
-/** Topo direito: "TEMPORADA 4" quando o rótulo traz T4; senão usa o rótulo. */
+/**
+ * Rótulo de temporada a partir do código canônico do servidor
+ * (`progress.season.code` / `track.season.code`).
+ *
+ * - `T1` … `T12` → `T1` … `T12` (o card mostra "TEMPORADA 1").
+ * - Legado `2026-Q4` → `T4 2026` (o card mostra "TEMPORADA 4").
+ * - Vazio/ausente → `null` (o card mostra "TEMPORADA", nunca um trimestre
+ *   inventado pela data local).
+ */
+export function seasonLabelFromCode(code: string | null | undefined): string | null {
+  const clean = (code ?? '').trim();
+  if (!clean) {
+    return null;
+  }
+  const current = clean.match(/^T\s*(\d+)$/i);
+  if (current) {
+    return `T${Number(current[1])}`;
+  }
+  const legacy = clean.match(/^(\d{4})\s*[-_ ]?\s*Q\s*([1-4])$/i);
+  if (legacy) {
+    return `T${Number(legacy[2])} ${legacy[1]}`;
+  }
+  const quarterFirst = clean.match(/^Q\s*([1-4])\s*[-_/ ]?\s*(\d{4})$/i);
+  if (quarterFirst) {
+    return `T${Number(quarterFirst[1])} ${quarterFirst[2]}`;
+  }
+  return clean.toUpperCase();
+}
+
+/** Rótulo do card: prefere `progress.season.code` e cai em `track.season.code`. */
+export function profileCardSeasonLabel(input: {
+  progressCode?: string | null;
+  trackCode?: string | null;
+}): string | null {
+  return seasonLabelFromCode(input.progressCode) ?? seasonLabelFromCode(input.trackCode);
+}
+
+/**
+ * Topo direito: "TEMPORADA 1" para `T1`/`T1 2026`/`2026-Q1`; sem código
+ * válido mostra só "TEMPORADA" (nunca inventa trimestre).
+ */
 export function profileCardSeasonBadge(seasonLabel: string | null | undefined): string {
   const clean = (seasonLabel ?? '').trim();
   if (!clean) {
     return 'TEMPORADA';
   }
-  const match = clean.match(/^T\s*(\d+)/i);
-  return match ? `TEMPORADA ${match[1]}` : clean.toUpperCase();
+  const match =
+    clean.match(/^T\s*(\d+)(?:\s+\d{4})?$/i) ??
+    clean.match(/^\d{4}\s*[-_ ]?\s*Q\s*([1-4])$/i) ??
+    clean.match(/^Q\s*([1-4])(?:\s*[-_/ ]?\s*\d{4})?$/i);
+  return match ? `TEMPORADA ${Number(match[1])}` : clean.toUpperCase();
 }
 
 /** Rodapé do card: nome do card atual; o padrão aparece como "PADRÃO". */

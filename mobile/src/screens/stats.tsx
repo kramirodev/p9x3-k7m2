@@ -17,6 +17,7 @@ import { useTheme, useNav } from '../state/context';
 import { useNetworkSummary } from '../state/useNetworkSummary';
 import { useScreenFocus } from '../state/useScreenFocus';
 import { SectionTitle } from '../ui/editorial';
+import { SkeletonSwap } from '../ui/SkeletonTransition';
 import {
   Badge,
   Btn,
@@ -833,7 +834,11 @@ function NetworkPanel({ windowDays, region }: { windowDays: NetworkWindowDays; r
   const { summary, loading, failed, reload } = useNetworkSummary(windowDays, region || undefined);
   useScreenFocus('network', reload);
   if (loading && !summary) {
-    return <LoadingState label="Consultando a rede." variant="list" />;
+    return (
+      <SkeletonSwap loading skeleton={<LoadingState label="Consultando a rede." variant="list" />}>
+        {null}
+      </SkeletonSwap>
+    );
   }
   if (!summary) {
     return (
@@ -861,87 +866,92 @@ function NetworkPanel({ windowDays, region }: { windowDays: NetworkWindowDays; r
           ? 'AMOSTRA BAIXA'
           : 'INDISPONÍVEL';
   return (
-    <>
-      {failed ? (
-        <Notice tone="orange" icon="wifi-off">
-          {`Não foi possível atualizar agora. A última leitura é de ${networkDateLabel(
-            summary.updated_on,
-          )}.`}
-        </Notice>
-      ) : null}
-      <Card tone="flat">
-        <Row gap={10} style={{ justifyContent: 'flex-end' }}>
-          <Badge>ATUALIZAÇÃO DIÁRIA</Badge>
-        </Row>
-        <View style={{ marginTop: 6 }}>
-          <Kv label="Atualizado em" value={networkDateLabel(summary.updated_on)} />
-          <Kv label="Janela" value={networkWindowLabel(summary.window_days)} />
-          {summary.region ? <Kv label="Região" value={summary.region} /> : null}
-          <Kv label="Registros na amostra" value={String(summary.sample_size)} />
-          <Kv label="Mínimo por quadra" value={String(summary.minimum_sample)} />
-        </View>
-        <Txt variant="tiny" style={{ marginTop: 8 }}>
-          Atualização diária. Não é movimento em tempo real.
-        </Txt>
-      </Card>
-      <SectionTitle right={<Badge tone="green">GRÁTIS</Badge>}>Grátis na Rede</SectionTitle>
-      {summary.available ? (
-        <>
-          <NetworkCourts courts={summary.courts} />
-          {summary.movement.length ? (
-            <Card>
-              <Row between gap={10}>
-                <Txt variant="h3">Movimento</Txt>
-                <Badge tone="blue">{networkWindowLabel(summary.window_days)}</Badge>
-              </Row>
-              <NetworkMovement points={summary.movement} />
-              <Txt variant="tiny" style={{ marginTop: 6 }}>
-                Série diária, atualizada uma vez por dia.
-              </Txt>
-            </Card>
-          ) : null}
-        </>
-      ) : (
-        <Card tone="orange">
-          <Row between gap={10}>
-            <Txt variant="h3">
-              {summary.reason === 'insufficient_sample'
-                ? 'Amostra insuficiente'
-                : 'Números bloqueados'}
-            </Txt>
-            <Badge tone="orange">SEM NÚMEROS</Badge>
+    <SkeletonSwap
+      loading={false}
+      skeleton={<LoadingState label="Consultando a rede." variant="list" />}
+    >
+      <>
+        {failed ? (
+          <Notice tone="orange" icon="wifi-off">
+            {`Não foi possível atualizar agora. A última leitura é de ${networkDateLabel(
+              summary.updated_on,
+            )}.`}
+          </Notice>
+        ) : null}
+        <Card tone="flat">
+          <Row gap={10} style={{ justifyContent: 'flex-end' }}>
+            <Badge>ATUALIZAÇÃO DIÁRIA</Badge>
           </Row>
+          <View style={{ marginTop: 6 }}>
+            <Kv label="Atualizado em" value={networkDateLabel(summary.updated_on)} />
+            <Kv label="Janela" value={networkWindowLabel(summary.window_days)} />
+            {summary.region ? <Kv label="Região" value={summary.region} /> : null}
+            <Kv label="Registros na amostra" value={String(summary.sample_size)} />
+            <Kv label="Mínimo por quadra" value={String(summary.minimum_sample)} />
+          </View>
           <Txt variant="tiny" style={{ marginTop: 8 }}>
-            {networkSampleCopy(summary)}
-          </Txt>
-          <Txt variant="tiny" style={{ marginTop: 6 }}>
-            {`Motivo: ${networkReasonCopy(summary.reason)}`}
-          </Txt>
-          <Txt variant="tiny" style={{ marginTop: 6 }}>
-            A tela prefere não mostrar quadras e movimento a exibir zero como se fosse resultado.
+            Atualização diária. Não é movimento em tempo real.
           </Txt>
         </Card>
-      )}
-      <SectionTitle right={<Badge tone={passBadgeTone}>{passBadgeLabel}</Badge>}>
-        Com o Passe de Elite
-      </SectionTitle>
-      {passState === 'pass_required' ? (
-        <NetworkPassCta />
-      ) : passState === 'insufficient_sample' ? (
-        <NetworkPassSampleNotice />
-      ) : passState === 'available' ? (
-        <NetworkPassData pass={summary.pass_only} />
-      ) : (
-        <NetworkPassUnavailableNotice />
-      )}
-      <Notice tone="blue" icon="info">
-        Quadras com atividades e melhores horários são grátis. Densidade, quadras mais fortes e
-        ocupação são do Passe de Elite. Nenhum jogador é identificado.
-      </Notice>
-      <TextBtn go="network-sample" muted>
-        Como funciona a amostra mínima
-      </TextBtn>
-    </>
+        <SectionTitle right={<Badge tone="green">GRÁTIS</Badge>}>Grátis na Rede</SectionTitle>
+        {summary.available ? (
+          <>
+            <NetworkCourts courts={summary.courts} />
+            {summary.movement.length ? (
+              <Card>
+                <Row between gap={10}>
+                  <Txt variant="h3">Movimento</Txt>
+                  <Badge tone="blue">{networkWindowLabel(summary.window_days)}</Badge>
+                </Row>
+                <NetworkMovement points={summary.movement} />
+                <Txt variant="tiny" style={{ marginTop: 6 }}>
+                  Série diária, atualizada uma vez por dia.
+                </Txt>
+              </Card>
+            ) : null}
+          </>
+        ) : (
+          <Card tone="orange">
+            <Row between gap={10}>
+              <Txt variant="h3">
+                {summary.reason === 'insufficient_sample'
+                  ? 'Amostra insuficiente'
+                  : 'Números bloqueados'}
+              </Txt>
+              <Badge tone="orange">SEM NÚMEROS</Badge>
+            </Row>
+            <Txt variant="tiny" style={{ marginTop: 8 }}>
+              {networkSampleCopy(summary)}
+            </Txt>
+            <Txt variant="tiny" style={{ marginTop: 6 }}>
+              {`Motivo: ${networkReasonCopy(summary.reason)}`}
+            </Txt>
+            <Txt variant="tiny" style={{ marginTop: 6 }}>
+              A tela prefere não mostrar quadras e movimento a exibir zero como se fosse resultado.
+            </Txt>
+          </Card>
+        )}
+        <SectionTitle right={<Badge tone={passBadgeTone}>{passBadgeLabel}</Badge>}>
+          Com o Passe de Elite
+        </SectionTitle>
+        {passState === 'pass_required' ? (
+          <NetworkPassCta />
+        ) : passState === 'insufficient_sample' ? (
+          <NetworkPassSampleNotice />
+        ) : passState === 'available' ? (
+          <NetworkPassData pass={summary.pass_only} />
+        ) : (
+          <NetworkPassUnavailableNotice />
+        )}
+        <Notice tone="blue" icon="info">
+          Quadras com atividades e melhores horários são grátis. Densidade, quadras mais fortes e
+          ocupação são do Passe de Elite. Nenhum jogador é identificado.
+        </Notice>
+        <TextBtn go="network-sample" muted>
+          Como funciona a amostra mínima
+        </TextBtn>
+      </>
+    </SkeletonSwap>
   );
 }
 

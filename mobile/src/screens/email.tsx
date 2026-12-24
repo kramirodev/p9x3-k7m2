@@ -34,6 +34,7 @@ import {
   referralErrorMessage,
 } from '../ui/referral';
 import { Text } from '../ui/text';
+import { SkeletonSwap } from '../ui/SkeletonTransition';
 import type { ScreenDef } from './types';
 
 type EmailPurpose = 'registration' | 'password_reset';
@@ -1360,66 +1361,63 @@ function Credentials() {
     );
   }
 
-  if (loading) {
-    return (
-      <Page brandHeader title="Credenciais">
-        <LoadingState label="Buscando suas credenciais." variant="cards" />
-      </Page>
-    );
-  }
-
   return (
     <Page brandHeader title="Credenciais">
-      <Card>
-        <Row between>
-          <Txt variant="h3">E-mail de login</Txt>
-          <Badge tone="green">CREDENCIAL</Badge>
-        </Row>
-        <Txt variant="tiny" style={{ marginTop: 6 }}>
-          Este é o endereço que autentica sua conta. Ele é diferente do e-mail do pagador usado no
-          Pix.
-        </Txt>
-      </Card>
-      {failed ? (
-        <Notice tone="orange" icon="alert">
-          {failed}
+      <SkeletonSwap
+        loading={loading}
+        skeleton={<LoadingState label="Buscando suas credenciais." variant="cards" />}
+      >
+        <Card>
+          <Row between>
+            <Txt variant="h3">E-mail de login</Txt>
+            <Badge tone="green">CREDENCIAL</Badge>
+          </Row>
+          <Txt variant="tiny" style={{ marginTop: 6 }}>
+            Este é o endereço que autentica sua conta. Ele é diferente do e-mail do pagador usado no
+            Pix.
+          </Txt>
+        </Card>
+        {failed ? (
+          <Notice tone="orange" icon="alert">
+            {failed}
+          </Notice>
+        ) : null}
+        <CardList>
+          {emails.map((item, index) => (
+            <ListRow key={item.email} last={index === emails.length - 1}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+                  {item.email}
+                </Text>
+                <Text style={{ fontSize: 13, color: palette.muted, marginTop: 2 }}>
+                  {item.verified_at ? 'Verificado' : 'Não verificado'}
+                  {item.is_primary ? ' · principal' : ''}
+                </Text>
+              </View>
+              {item.is_primary ? <Badge tone="lime">PRINCIPAL</Badge> : null}
+            </ListRow>
+          ))}
+        </CardList>
+        {emails.length === 0 && !failed ? (
+          <Notice tone="blue" icon="info">
+            Nenhuma credencial de e-mail listada. Se você entra por passkey, o e-mail pode ser
+            adicionado depois.
+          </Notice>
+        ) : null}
+        <Btn tone="primary" go="email-change">
+          Trocar e-mail de login
+        </Btn>
+        <Notice tone="orange" icon="clock">
+          Uma troca de e-mail só pode ser feita a cada 24 h. As outras sessões são encerradas; esta
+          continua válida.
         </Notice>
-      ) : null}
-      <CardList>
-        {emails.map((item, index) => (
-          <ListRow key={item.email} last={index === emails.length - 1}>
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                {item.email}
-              </Text>
-              <Text style={{ fontSize: 13, color: palette.muted, marginTop: 2 }}>
-                {item.verified_at ? 'Verificado' : 'Não verificado'}
-                {item.is_primary ? ' · principal' : ''}
-              </Text>
-            </View>
-            {item.is_primary ? <Badge tone="lime">PRINCIPAL</Badge> : null}
-          </ListRow>
-        ))}
-      </CardList>
-      {emails.length === 0 && !failed ? (
-        <Notice tone="blue" icon="info">
-          Nenhuma credencial de e-mail listada. Se você entra por passkey, o e-mail pode ser
-          adicionado depois.
-        </Notice>
-      ) : null}
-      <Btn tone="primary" go="email-change">
-        Trocar e-mail de login
-      </Btn>
-      <Notice tone="orange" icon="clock">
-        Uma troca de e-mail só pode ser feita a cada 24 h. As outras sessões são encerradas; esta
-        continua válida.
-      </Notice>
-      <Btn tone="ghost" go="change-password">
-        Trocar senha
-      </Btn>
-      <Btn tone="ghost" onPress={() => load()}>
-        Atualizar
-      </Btn>
+        <Btn tone="ghost" go="change-password">
+          Trocar senha
+        </Btn>
+        <Btn tone="ghost" onPress={() => load()}>
+          Atualizar
+        </Btn>
+      </SkeletonSwap>
     </Page>
   );
 }

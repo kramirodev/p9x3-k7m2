@@ -247,7 +247,14 @@ function FormatPicker({
   onChange: (formatId: string) => void;
 }) {
   if (busy) {
-    return <LoadingState label="Carregando esportes." variant="generic" />;
+    return (
+      <SkeletonSwap
+        loading
+        skeleton={<LoadingState label="Carregando esportes." variant="generic" />}
+      >
+        {null}
+      </SkeletonSwap>
+    );
   }
   if (failed || formats.length === 0) {
     return (
@@ -260,21 +267,26 @@ function FormatPicker({
     );
   }
   return (
-    <ChipRow>
-      {formats.map((format) => {
-        const selected = format.id === value;
-        return (
-          <Chip
-            key={format.id}
-            on={selected}
-            onPress={() => onChange(format.id)}
-            accessibilityLabel={`${format.name}, ${selected ? 'selecionado' : 'não selecionado'}`}
-          >
-            {format.name}
-          </Chip>
-        );
-      })}
-    </ChipRow>
+    <SkeletonSwap
+      loading={false}
+      skeleton={<LoadingState label="Carregando esportes." variant="generic" />}
+    >
+      <ChipRow>
+        {formats.map((format) => {
+          const selected = format.id === value;
+          return (
+            <Chip
+              key={format.id}
+              on={selected}
+              onPress={() => onChange(format.id)}
+              accessibilityLabel={`${format.name}, ${selected ? 'selecionado' : 'não selecionado'}`}
+            >
+              {format.name}
+            </Chip>
+          );
+        })}
+      </ChipRow>
+    </SkeletonSwap>
   );
 }
 
@@ -705,280 +717,288 @@ function Friends() {
         </View>
       </View>
 
-      {loading ? (
-        <LoadingState label="Buscando seus amigos." variant="social" />
-      ) : friendsFatal ? (
-        <StateScreen
-          icon="wifi-off"
-          title="Não foi possível carregar seus amigos"
-          text="Verifique a conexão e tente novamente. Seus convites continuam salvos."
-          travel={0}
-          actions={
-            <Btn tone="primary" onPress={retry}>
-              Tentar novamente
-            </Btn>
-          }
-        />
-      ) : (
-        <>
-          {partialFailure ? (
-            <View style={{ gap: 6 }}>
-              <Notice tone="orange" icon="alert">
-                Alguns contatos não foram atualizados agora.
-              </Notice>
-              <TextBtn onPress={() => void refresh()}>Tentar novamente</TextBtn>
-            </View>
-          ) : null}
-          <TutorialAnchor id="social-tabs">
-            <Seg>
-              {tabs.map((item) => (
-                <SegBtn
-                  key={item}
-                  on={tab === item}
-                  count={countFor(item)}
-                  onPress={() => setTab(item)}
+      <SkeletonSwap
+        loading={loading}
+        skeleton={<LoadingState label="Buscando seus amigos." variant="social" />}
+      >
+        {friendsFatal ? (
+          <StateScreen
+            icon="wifi-off"
+            title="Não foi possível carregar seus amigos"
+            text="Verifique a conexão e tente novamente. Seus convites continuam salvos."
+            travel={0}
+            actions={
+              <Btn tone="primary" onPress={retry}>
+                Tentar novamente
+              </Btn>
+            }
+          />
+        ) : (
+          <>
+            {partialFailure ? (
+              <View style={{ gap: 6 }}>
+                <Notice tone="orange" icon="alert">
+                  Alguns contatos não foram atualizados agora.
+                </Notice>
+                <TextBtn onPress={() => void refresh()}>Tentar novamente</TextBtn>
+              </View>
+            ) : null}
+            <TutorialAnchor id="social-tabs">
+              <Seg>
+                {tabs.map((item) => (
+                  <SegBtn
+                    key={item}
+                    on={tab === item}
+                    count={countFor(item)}
+                    onPress={() => setTab(item)}
+                  >
+                    {item}
+                  </SegBtn>
+                ))}
+              </Seg>
+            </TutorialAnchor>
+            <SegContent value={tab}>
+              {tab === 'Conversas' ? (
+                <SkeletonSwap
+                  loading={chatsStatus === 'loading' && conversations.length === 0}
+                  skeleton={<LoadingState label="Buscando suas conversas." variant="list" />}
                 >
-                  {item}
-                </SegBtn>
-              ))}
-            </Seg>
-          </TutorialAnchor>
-          <SegContent value={tab}>
-            {tab === 'Conversas' ? (
-              chatsStatus === 'loading' && conversations.length === 0 ? (
-                <LoadingState label="Buscando suas conversas." variant="list" />
-              ) : chatsStatus === 'error' && conversations.length === 0 ? (
-                <StateScreen
-                  icon="wifi-off"
-                  title="Não foi possível carregar as conversas"
-                  text="Verifique a conexão e tente novamente."
-                  travel={0}
-                  actions={
-                    <Btn tone="primary" onPress={() => void loadChats()}>
-                      Tentar novamente
-                    </Btn>
-                  }
-                />
-              ) : conversations.length === 0 ? (
-                <EmptyState title="Nenhuma conversa ainda." travel={0} />
-              ) : (
-                <View style={{ gap: 8 }}>
-                  {chatsStatus === 'error' ? (
-                    <View style={{ gap: 6 }}>
-                      <Notice tone="orange" icon="alert">
-                        Algumas conversas não foram atualizadas agora.
-                      </Notice>
-                      <TextBtn onPress={() => void loadChats()}>Tentar novamente</TextBtn>
-                    </View>
-                  ) : null}
-                  <CardList>
-                    {conversations.map((chat, index) => (
-                      <ListRow
-                        key={chat.chat_id}
-                        last={index === conversations.length - 1}
-                        onPress={() =>
-                          nav.go('friend-chat', {
-                            friendId: chat.friend_id,
-                            chatId: chat.chat_id,
-                            name: chat.friend_name ?? 'Jogador',
-                            tag: chat.friend_tag,
-                          })
-                        }
-                      >
-                        <IdentityBadge
-                          size={34}
-                          identity={identityFromSeed(chat.friend_id)}
-                          palette={palette}
-                        />
-                        <View style={{ flex: 1, minWidth: 0 }}>
-                          <Text
-                            numberOfLines={1}
-                            style={{
-                              fontSize: 14,
-                              lineHeight: 19,
-                              fontWeight: '800',
-                              color: palette.ink,
-                            }}
-                          >
-                            {playerHandle(chat.friend_name, chat.friend_tag)}
-                          </Text>
-                          <Text
-                            numberOfLines={1}
-                            style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}
-                          >
-                            {friendChatPreview(chat.last_message, session?.userId)}
-                          </Text>
+                  {chatsStatus === 'error' && conversations.length === 0 ? (
+                    <StateScreen
+                      icon="wifi-off"
+                      title="Não foi possível carregar as conversas"
+                      text="Verifique a conexão e tente novamente."
+                      travel={0}
+                      actions={
+                        <Btn tone="primary" onPress={() => void loadChats()}>
+                          Tentar novamente
+                        </Btn>
+                      }
+                    />
+                  ) : conversations.length === 0 ? (
+                    <EmptyState title="Nenhuma conversa ainda." travel={0} />
+                  ) : (
+                    <View style={{ gap: 8 }}>
+                      {chatsStatus === 'error' ? (
+                        <View style={{ gap: 6 }}>
+                          <Notice tone="orange" icon="alert">
+                            Algumas conversas não foram atualizadas agora.
+                          </Notice>
+                          <TextBtn onPress={() => void loadChats()}>Tentar novamente</TextBtn>
                         </View>
-                        <View style={{ alignItems: 'flex-end', gap: 4 }}>
-                          {chat.unread_count > 0 ? (
-                            <Badge tone="lime">
-                              {chat.unread_count > 99 ? '99+' : String(chat.unread_count)}
-                            </Badge>
-                          ) : null}
-                          {chat.last_message ? (
-                            <Txt variant="tiny">{shortDateTime(chat.last_message.created_at)}</Txt>
-                          ) : null}
-                        </View>
-                      </ListRow>
-                    ))}
-                  </CardList>
-                </View>
-              )
-            ) : tab === 'Amigos' ? (
-              friendsList.length ? (
-                <View style={{ gap: 12 }}>
-                  {onlineFriends.length ? (
-                    <View style={{ gap: 6 }}>
-                      <Text
-                        style={{
-                          fontSize: 11,
-                          lineHeight: 15,
-                          fontWeight: '800',
-                          letterSpacing: 1.2,
-                          color: palette.muted,
-                        }}
-                      >
-                        ONLINE
-                      </Text>
-                      <CardList>{onlineFriends.map(renderFriendRow)}</CardList>
-                    </View>
-                  ) : null}
-                  {offlineFriends.length ? (
-                    <View style={{ gap: 6 }}>
-                      <Text
-                        style={{
-                          fontSize: 11,
-                          lineHeight: 15,
-                          fontWeight: '800',
-                          letterSpacing: 1.2,
-                          color: palette.muted,
-                        }}
-                      >
-                        OFFLINE
-                      </Text>
-                      <CardList>{offlineFriends.map(renderFriendRow)}</CardList>
-                    </View>
-                  ) : null}
-                </View>
-              ) : (
-                <EmptyState
-                  title="Nenhum amigo ainda"
-                  text="Adicione amigos para convidar para lobbies."
-                  travel={0}
-                />
-              )
-            ) : (
-              <>
-                <Txt variant="h3">Recebidos</Txt>
-                {incoming.length ? (
-                  <CardList>
-                    {incoming.map((request, index) => (
-                      <ListRow key={request.id} last={index === incoming.length - 1}>
-                        <IdentityBadge
-                          size={34}
-                          identity={identityFromSeed(request.counterpart_id)}
-                          palette={palette}
-                        />
-                        <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
-                          <Text
-                            numberOfLines={2}
-                            style={{
-                              fontSize: 14,
-                              lineHeight: 19,
-                              fontWeight: '800',
-                              color: palette.ink,
-                            }}
+                      ) : null}
+                      <CardList>
+                        {conversations.map((chat, index) => (
+                          <ListRow
+                            key={chat.chat_id}
+                            last={index === conversations.length - 1}
+                            onPress={() =>
+                              nav.go('friend-chat', {
+                                friendId: chat.friend_id,
+                                chatId: chat.chat_id,
+                                name: chat.friend_name ?? 'Jogador',
+                                tag: chat.friend_tag,
+                              })
+                            }
                           >
-                            {playerHandle(request.counterpart_name, request.counterpart_tag)}
-                          </Text>
-                          <Txt variant="tiny">
-                            {`Recebido em ${shortDateTime(request.created_at)}`}
-                          </Txt>
-                          {rowErrors[request.id] ? (
-                            <Txt variant="tiny" color="red">
-                              {rowErrors[request.id]}
-                            </Txt>
-                          ) : null}
-                          <BtnRow>
-                            <Btn
-                              tone="primary"
-                              small
-                              disabled={!!busy && busy.id === request.id}
-                              onPress={() => acceptRequest(request)}
+                            <IdentityBadge
+                              size={34}
+                              identity={identityFromSeed(chat.friend_id)}
+                              palette={palette}
+                            />
+                            <View style={{ flex: 1, minWidth: 0 }}>
+                              <Text
+                                numberOfLines={1}
+                                style={{
+                                  fontSize: 14,
+                                  lineHeight: 19,
+                                  fontWeight: '800',
+                                  color: palette.ink,
+                                }}
+                              >
+                                {playerHandle(chat.friend_name, chat.friend_tag)}
+                              </Text>
+                              <Text
+                                numberOfLines={1}
+                                style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}
+                              >
+                                {friendChatPreview(chat.last_message, session?.userId)}
+                              </Text>
+                            </View>
+                            <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                              {chat.unread_count > 0 ? (
+                                <Badge tone="lime">
+                                  {chat.unread_count > 99 ? '99+' : String(chat.unread_count)}
+                                </Badge>
+                              ) : null}
+                              {chat.last_message ? (
+                                <Txt variant="tiny">
+                                  {shortDateTime(chat.last_message.created_at)}
+                                </Txt>
+                              ) : null}
+                            </View>
+                          </ListRow>
+                        ))}
+                      </CardList>
+                    </View>
+                  )}
+                </SkeletonSwap>
+              ) : tab === 'Amigos' ? (
+                friendsList.length ? (
+                  <View style={{ gap: 12 }}>
+                    {onlineFriends.length ? (
+                      <View style={{ gap: 6 }}>
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            lineHeight: 15,
+                            fontWeight: '800',
+                            letterSpacing: 1.2,
+                            color: palette.muted,
+                          }}
+                        >
+                          ONLINE
+                        </Text>
+                        <CardList>{onlineFriends.map(renderFriendRow)}</CardList>
+                      </View>
+                    ) : null}
+                    {offlineFriends.length ? (
+                      <View style={{ gap: 6 }}>
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            lineHeight: 15,
+                            fontWeight: '800',
+                            letterSpacing: 1.2,
+                            color: palette.muted,
+                          }}
+                        >
+                          OFFLINE
+                        </Text>
+                        <CardList>{offlineFriends.map(renderFriendRow)}</CardList>
+                      </View>
+                    ) : null}
+                  </View>
+                ) : (
+                  <EmptyState
+                    title="Nenhum amigo ainda"
+                    text="Adicione amigos para convidar para lobbies."
+                    travel={0}
+                  />
+                )
+              ) : (
+                <>
+                  <Txt variant="h3">Recebidos</Txt>
+                  {incoming.length ? (
+                    <CardList>
+                      {incoming.map((request, index) => (
+                        <ListRow key={request.id} last={index === incoming.length - 1}>
+                          <IdentityBadge
+                            size={34}
+                            identity={identityFromSeed(request.counterpart_id)}
+                            palette={palette}
+                          />
+                          <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+                            <Text
+                              numberOfLines={2}
+                              style={{
+                                fontSize: 14,
+                                lineHeight: 19,
+                                fontWeight: '800',
+                                color: palette.ink,
+                              }}
                             >
-                              {isBusy(request.id, 'accept') ? 'Aceitando.' : 'Aceitar'}
-                            </Btn>
+                              {playerHandle(request.counterpart_name, request.counterpart_tag)}
+                            </Text>
+                            <Txt variant="tiny">
+                              {`Recebido em ${shortDateTime(request.created_at)}`}
+                            </Txt>
+                            {rowErrors[request.id] ? (
+                              <Txt variant="tiny" color="red">
+                                {rowErrors[request.id]}
+                              </Txt>
+                            ) : null}
+                            <BtnRow>
+                              <Btn
+                                tone="primary"
+                                small
+                                disabled={!!busy && busy.id === request.id}
+                                onPress={() => acceptRequest(request)}
+                              >
+                                {isBusy(request.id, 'accept') ? 'Aceitando.' : 'Aceitar'}
+                              </Btn>
+                              <Btn
+                                tone="ghost"
+                                small
+                                disabled={!!busy && busy.id === request.id}
+                                onPress={() => declineRequest(request)}
+                              >
+                                {isBusy(request.id, 'decline') ? 'Recusando.' : 'Recusar'}
+                              </Btn>
+                            </BtnRow>
+                          </View>
+                        </ListRow>
+                      ))}
+                    </CardList>
+                  ) : (
+                    <Card>
+                      <Txt variant="tiny">Nenhum pedido recebido.</Txt>
+                    </Card>
+                  )}
+                  <Txt variant="h3">Enviados</Txt>
+                  {outgoing.length ? (
+                    <CardList>
+                      {outgoing.map((request, index) => (
+                        <ListRow key={request.id} last={index === outgoing.length - 1}>
+                          <IdentityBadge
+                            size={34}
+                            identity={identityFromSeed(request.counterpart_id)}
+                            palette={palette}
+                          />
+                          <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+                            <Text
+                              numberOfLines={2}
+                              style={{
+                                fontSize: 14,
+                                lineHeight: 19,
+                                fontWeight: '800',
+                                color: palette.ink,
+                              }}
+                            >
+                              {playerHandle(request.counterpart_name, request.counterpart_tag)}
+                            </Text>
+                            <Txt variant="tiny">
+                              {`Enviado em ${shortDateTime(request.created_at)}`}
+                            </Txt>
+                            {rowErrors[request.id] ? (
+                              <Txt variant="tiny" color="red">
+                                {rowErrors[request.id]}
+                              </Txt>
+                            ) : null}
                             <Btn
                               tone="ghost"
                               small
-                              disabled={!!busy && busy.id === request.id}
-                              onPress={() => declineRequest(request)}
+                              block={false}
+                              disabled={isBusy(request.id, 'cancel')}
+                              onPress={() => cancelRequest(request)}
                             >
-                              {isBusy(request.id, 'decline') ? 'Recusando.' : 'Recusar'}
+                              {isBusy(request.id, 'cancel') ? 'Cancelando.' : 'Cancelar'}
                             </Btn>
-                          </BtnRow>
-                        </View>
-                      </ListRow>
-                    ))}
-                  </CardList>
-                ) : (
-                  <Card>
-                    <Txt variant="tiny">Nenhum pedido recebido.</Txt>
-                  </Card>
-                )}
-                <Txt variant="h3">Enviados</Txt>
-                {outgoing.length ? (
-                  <CardList>
-                    {outgoing.map((request, index) => (
-                      <ListRow key={request.id} last={index === outgoing.length - 1}>
-                        <IdentityBadge
-                          size={34}
-                          identity={identityFromSeed(request.counterpart_id)}
-                          palette={palette}
-                        />
-                        <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
-                          <Text
-                            numberOfLines={2}
-                            style={{
-                              fontSize: 14,
-                              lineHeight: 19,
-                              fontWeight: '800',
-                              color: palette.ink,
-                            }}
-                          >
-                            {playerHandle(request.counterpart_name, request.counterpart_tag)}
-                          </Text>
-                          <Txt variant="tiny">
-                            {`Enviado em ${shortDateTime(request.created_at)}`}
-                          </Txt>
-                          {rowErrors[request.id] ? (
-                            <Txt variant="tiny" color="red">
-                              {rowErrors[request.id]}
-                            </Txt>
-                          ) : null}
-                          <Btn
-                            tone="ghost"
-                            small
-                            block={false}
-                            disabled={isBusy(request.id, 'cancel')}
-                            onPress={() => cancelRequest(request)}
-                          >
-                            {isBusy(request.id, 'cancel') ? 'Cancelando.' : 'Cancelar'}
-                          </Btn>
-                        </View>
-                      </ListRow>
-                    ))}
-                  </CardList>
-                ) : (
-                  <Card>
-                    <Txt variant="tiny">Nenhum pedido enviado.</Txt>
-                  </Card>
-                )}
-              </>
-            )}
-          </SegContent>
-        </>
-      )}
+                          </View>
+                        </ListRow>
+                      ))}
+                    </CardList>
+                  ) : (
+                    <Card>
+                      <Txt variant="tiny">Nenhum pedido enviado.</Txt>
+                    </Card>
+                  )}
+                </>
+              )}
+            </SegContent>
+          </>
+        )}
+      </SkeletonSwap>
       <CardList>
         <ListRow onPress={() => nav.go('clan')} last>
           <ListIcon icon="users" />
@@ -1513,7 +1533,9 @@ function ClanProfile() {
   if (loading && !clan) {
     return (
       <Page brandHeader title="Clã">
-        <LoadingState label="Buscando seu clã." variant="clan" />
+        <SkeletonSwap loading skeleton={<LoadingState label="Buscando seu clã." variant="clan" />}>
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -1617,331 +1639,349 @@ function ClanProfile() {
         </Pressable>
       }
     >
-      {failed ? (
-        <View style={{ gap: 6 }}>
-          <Notice tone="orange" icon="alert">
-            Não foi possível atualizar o clã. Os dados abaixo podem estar desatualizados.
-          </Notice>
-          <TextBtn onPress={() => setRetryTick((value) => value + 1)}>Tentar novamente</TextBtn>
-        </View>
-      ) : null}
-
-      <View
-        style={{
-          backgroundColor: palette.surface2,
-          borderRadius: 24,
-          padding: 20,
-          gap: 18,
-        }}
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Buscando seu clã." variant="clan" />}
       >
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'flex-start',
-            justifyContent: 'space-between',
-            gap: 16,
-          }}
-        >
-          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-            <Kicker>{`Clã · ${joinPolicyLabel(clan.join_policy)}`}</Kicker>
-            <Text
-              maxFontSizeMultiplier={1.15}
-              style={{
-                fontFamily: displayFamily,
-                fontSize: 42,
-                lineHeight: 38,
-                letterSpacing: -0.8,
-                textTransform: 'uppercase',
-                color: palette.ink,
-                marginTop: 4,
-                includeFontPadding: false,
-              }}
-            >
-              {clan.name}
-            </Text>
-            <Text
-              style={{
-                fontSize: 14,
-                lineHeight: 20,
-                fontWeight: '600',
-                color: palette.muted,
-                marginTop: 2,
-              }}
-            >
-              {`${displayClanTag(clan.tag)} · ${clan.members} de ${clan.max_members} membros`}
-            </Text>
+        {failed ? (
+          <View style={{ gap: 6 }}>
+            <Notice tone="orange" icon="alert">
+              Não foi possível atualizar o clã. Os dados abaixo podem estar desatualizados.
+            </Notice>
+            <TextBtn onPress={() => setRetryTick((value) => value + 1)}>Tentar novamente</TextBtn>
           </View>
-          <View
-            style={{
-              width: 64,
-              height: 64,
-              borderRadius: 18,
-              backgroundColor: palette.ink,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Icon name="clan" size={32} color={dark ? palette.bg : palette.onInk} />
-          </View>
-        </View>
-
-        {clan.description ? (
-          <Text style={{ fontSize: 13.5, lineHeight: 19, color: palette.muted }}>
-            {clan.description}
-          </Text>
         ) : null}
 
         <View
           style={{
-            borderTopWidth: 1,
-            borderTopColor: palette.line,
-            paddingTop: 14,
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 16,
+            backgroundColor: palette.surface2,
+            borderRadius: 24,
+            padding: 20,
+            gap: 18,
           }}
         >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <Text
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'flex-start',
+              justifyContent: 'space-between',
+              gap: 16,
+            }}
+          >
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <Kicker>{`Clã · ${joinPolicyLabel(clan.join_policy)}`}</Kicker>
+              <Text
+                maxFontSizeMultiplier={1.15}
+                style={{
+                  fontFamily: displayFamily,
+                  fontSize: 42,
+                  lineHeight: 38,
+                  letterSpacing: -0.8,
+                  textTransform: 'uppercase',
+                  color: palette.ink,
+                  marginTop: 4,
+                  includeFontPadding: false,
+                }}
+              >
+                {clan.name}
+              </Text>
+              <Text
+                style={{
+                  fontSize: 14,
+                  lineHeight: 20,
+                  fontWeight: '600',
+                  color: palette.muted,
+                  marginTop: 2,
+                }}
+              >
+                {`${displayClanTag(clan.tag)} · ${clan.members} de ${clan.max_members} membros`}
+              </Text>
+            </View>
+            <View
               style={{
-                fontFamily: displayFamily,
-                fontSize: 32,
-                lineHeight: 34,
-                color: palette.ink,
-                fontVariant: ['tabular-nums'],
+                width: 64,
+                height: 64,
+                borderRadius: 18,
+                backgroundColor: palette.ink,
+                alignItems: 'center',
+                justifyContent: 'center',
               }}
             >
-              {number(clan.trophies)}
+              <Icon name="clan" size={32} color={dark ? palette.bg : palette.onInk} />
+            </View>
+          </View>
+
+          {clan.description ? (
+            <Text style={{ fontSize: 13.5, lineHeight: 19, color: palette.muted }}>
+              {clan.description}
             </Text>
-            <View>
+          ) : null}
+
+          <View
+            style={{
+              borderTopWidth: 1,
+              borderTopColor: palette.line,
+              paddingTop: 14,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 16,
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <Text
+                style={{
+                  fontFamily: displayFamily,
+                  fontSize: 32,
+                  lineHeight: 34,
+                  color: palette.ink,
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {number(clan.trophies)}
+              </Text>
+              <View>
+                <Text
+                  style={{
+                    fontSize: 11,
+                    lineHeight: 15,
+                    fontWeight: '800',
+                    letterSpacing: 0.6,
+                    textTransform: 'uppercase',
+                    color: palette.ink,
+                  }}
+                >
+                  Troféus
+                </Text>
+                <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
+                  na temporada
+                </Text>
+              </View>
+            </View>
+            <View style={{ alignItems: 'flex-end' }}>
+              <Text
+                style={{
+                  fontSize: 12.5,
+                  lineHeight: 17,
+                  fontWeight: '800',
+                  color: palette.ink,
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {`${clan.members}/${clan.max_members} membros`}
+              </Text>
+              <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
+                {`Entrada ${joinPolicyLabel(clan.join_policy).toLowerCase()}`}
+              </Text>
+            </View>
+          </View>
+
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <Icon name="shield" size={14} color={palette.ink} />
+              <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: '600', color: palette.ink }}>
+                {displayClanTag(clan.tag)}
+              </Text>
+            </View>
+            <Text style={{ fontSize: 12, color: palette.muted }}>·</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <Icon name="trophy" size={14} color={palette.ink} />
+              <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: '600', color: palette.ink }}>
+                {`${number(clan.trophies)} troféus`}
+              </Text>
+            </View>
+          </View>
+
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              paddingTop: 2,
+            }}
+          >
+            <Btn small block={false} tone="primary" go="clan-invite">
+              Convidar para o clã
+            </Btn>
+            <Pressable
+              onPress={() => nav.go('clan-chat')}
+              accessibilityRole="button"
+              style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+            >
+              <Text
+                style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: palette.ink }}
+              >
+                Abrir chat →
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+
+        <CardList>
+          {rows.map((item, index, all) => (
+            <ListRow
+              key={item.title}
+              last={index === all.length - 1}
+              onPress={() => nav.go(item.go)}
+            >
+              <ListIcon icon={item.icon} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+                  {item.title}
+                </Text>
+                <Text style={{ fontSize: 13, color: palette.muted }}>{item.sub}</Text>
+              </View>
+              <Text style={{ color: palette.muted }}>›</Text>
+            </ListRow>
+          ))}
+        </CardList>
+
+        <View style={{ gap: 12 }}>
+          <SectionTitle right={<Muted>{`${clanMembers.length} membros`}</Muted>}>
+            Vestiário
+          </SectionTitle>
+
+          <Pressable
+            onPress={() => nav.go('clan-chat')}
+            accessibilityRole="button"
+            style={({ pressed }) => ({
+              borderTopWidth: 1,
+              borderBottomWidth: 1,
+              borderColor: palette.line,
+              paddingVertical: 12,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              opacity: pressed ? 0.7 : 1,
+            })}
+          >
+            <View style={{ flex: 1, minWidth: 0 }}>
               <Text
                 style={{
                   fontSize: 11,
                   lineHeight: 15,
                   fontWeight: '800',
-                  letterSpacing: 0.6,
+                  letterSpacing: 1.2,
                   textTransform: 'uppercase',
-                  color: palette.ink,
+                  color: palette.muted,
                 }}
               >
-                Troféus
+                Última mensagem
               </Text>
-              <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
-                na temporada
-              </Text>
-            </View>
-          </View>
-          <View style={{ alignItems: 'flex-end' }}>
-            <Text
-              style={{
-                fontSize: 12.5,
-                lineHeight: 17,
-                fontWeight: '800',
-                color: palette.ink,
-                fontVariant: ['tabular-nums'],
-              }}
-            >
-              {`${clan.members}/${clan.max_members} membros`}
-            </Text>
-            <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
-              {`Entrada ${joinPolicyLabel(clan.join_policy).toLowerCase()}`}
-            </Text>
-          </View>
-        </View>
-
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-            <Icon name="shield" size={14} color={palette.ink} />
-            <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: '600', color: palette.ink }}>
-              {displayClanTag(clan.tag)}
-            </Text>
-          </View>
-          <Text style={{ fontSize: 12, color: palette.muted }}>·</Text>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-            <Icon name="trophy" size={14} color={palette.ink} />
-            <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: '600', color: palette.ink }}>
-              {`${number(clan.trophies)} troféus`}
-            </Text>
-          </View>
-        </View>
-
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-            paddingTop: 2,
-          }}
-        >
-          <Btn small block={false} tone="primary" go="clan-invite">
-            Convidar para o clã
-          </Btn>
-          <Pressable
-            onPress={() => nav.go('clan-chat')}
-            accessibilityRole="button"
-            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
-          >
-            <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: palette.ink }}>
-              Abrir chat →
-            </Text>
-          </Pressable>
-        </View>
-      </View>
-
-      <CardList>
-        {rows.map((item, index, all) => (
-          <ListRow key={item.title} last={index === all.length - 1} onPress={() => nav.go(item.go)}>
-            <ListIcon icon={item.icon} />
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                {item.title}
-              </Text>
-              <Text style={{ fontSize: 13, color: palette.muted }}>{item.sub}</Text>
-            </View>
-            <Text style={{ color: palette.muted }}>›</Text>
-          </ListRow>
-        ))}
-      </CardList>
-
-      <View style={{ gap: 12 }}>
-        <SectionTitle right={<Muted>{`${clanMembers.length} membros`}</Muted>}>
-          Vestiário
-        </SectionTitle>
-
-        <Pressable
-          onPress={() => nav.go('clan-chat')}
-          accessibilityRole="button"
-          style={({ pressed }) => ({
-            borderTopWidth: 1,
-            borderBottomWidth: 1,
-            borderColor: palette.line,
-            paddingVertical: 12,
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-            opacity: pressed ? 0.7 : 1,
-          })}
-        >
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text
-              style={{
-                fontSize: 11,
-                lineHeight: 15,
-                fontWeight: '800',
-                letterSpacing: 1.2,
-                textTransform: 'uppercase',
-                color: palette.muted,
-              }}
-            >
-              Última mensagem
-            </Text>
-            <Text
-              numberOfLines={1}
-              style={{
-                fontSize: 14.5,
-                lineHeight: 20,
-                fontWeight: '500',
-                color: palette.ink,
-                marginTop: 2,
-              }}
-            >
-              {lastMessage
-                ? `${lastMessage.display_name ?? 'Membro'}: "${emotePlainText(lastMessage.body, visualCatalog)}"`
-                : 'Nenhuma mensagem ainda.'}
-            </Text>
-          </View>
-          <Icon name="next" size={18} color={palette.muted} />
-        </Pressable>
-
-        <View style={{ borderBottomWidth: 1, borderBottomColor: palette.line }}>
-          {roster.length ? (
-            roster.map((member) => (
-              <Pressable
-                key={member.user_id}
-                onPress={() =>
-                  nav.go('profile-other', {
-                    userId: member.user_id,
-                    name: memberDisplayName(member),
-                  })
-                }
-                accessibilityRole="button"
-                style={({ pressed }) => ({
-                  paddingVertical: 12,
-                  borderTopWidth: 1,
-                  borderTopColor: palette.line,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                  opacity: pressed ? 0.7 : 1,
-                })}
+              <Text
+                numberOfLines={1}
+                style={{
+                  fontSize: 14.5,
+                  lineHeight: 20,
+                  fontWeight: '500',
+                  color: palette.ink,
+                  marginTop: 2,
+                }}
               >
-                <View style={{ flex: 1, minWidth: 0 }}>
+                {lastMessage
+                  ? `${lastMessage.display_name ?? 'Membro'}: "${emotePlainText(lastMessage.body, visualCatalog)}"`
+                  : 'Nenhuma mensagem ainda.'}
+              </Text>
+            </View>
+            <Icon name="next" size={18} color={palette.muted} />
+          </Pressable>
+
+          <View style={{ borderBottomWidth: 1, borderBottomColor: palette.line }}>
+            {roster.length ? (
+              roster.map((member) => (
+                <Pressable
+                  key={member.user_id}
+                  onPress={() =>
+                    nav.go('profile-other', {
+                      userId: member.user_id,
+                      name: memberDisplayName(member),
+                    })
+                  }
+                  accessibilityRole="button"
+                  style={({ pressed }) => ({
+                    paddingVertical: 12,
+                    borderTopWidth: 1,
+                    borderTopColor: palette.line,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    opacity: pressed ? 0.7 : 1,
+                  })}
+                >
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        fontSize: 14.5,
+                        lineHeight: 20,
+                        fontWeight: '800',
+                        color: palette.ink,
+                      }}
+                    >
+                      {memberDisplayName(member)}
+                    </Text>
+                    <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
+                      {`${myRoleLabel(member.role)} · desde ${dateOnly(member.joined_at)}`}
+                    </Text>
+                  </View>
                   <Text
-                    numberOfLines={1}
                     style={{
-                      fontSize: 14.5,
-                      lineHeight: 20,
-                      fontWeight: '800',
-                      color: palette.ink,
+                      fontSize: 12,
+                      lineHeight: 16,
+                      fontWeight: '600',
+                      color: palette.muted,
                     }}
                   >
-                    {memberDisplayName(member)}
+                    {member.role === 'owner' ? 'Capitão' : 'Membro'}
                   </Text>
-                  <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
-                    {`${myRoleLabel(member.role)} · desde ${dateOnly(member.joined_at)}`}
-                  </Text>
-                </View>
-                <Text
-                  style={{ fontSize: 12, lineHeight: 16, fontWeight: '600', color: palette.muted }}
-                >
-                  {member.role === 'owner' ? 'Capitão' : 'Membro'}
-                </Text>
-              </Pressable>
-            ))
-          ) : (
-            <Text
-              style={{ paddingVertical: 12, fontSize: 13, lineHeight: 18, color: palette.muted }}
-            >
-              Nenhum membro carregado.
-            </Text>
-          )}
-        </View>
+                </Pressable>
+              ))
+            ) : (
+              <Text
+                style={{ paddingVertical: 12, fontSize: 13, lineHeight: 18, color: palette.muted }}
+              >
+                Nenhum membro carregado.
+              </Text>
+            )}
+          </View>
 
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-            paddingTop: 2,
-          }}
-        >
-          <Pressable
-            onPress={() => nav.go('clan-members')}
-            accessibilityRole="button"
-            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              paddingTop: 2,
+            }}
           >
-            <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: palette.ink }}>
-              {`Ver todos os ${clan.members} membros →`}
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => nav.go('clan-settings')}
-            accessibilityRole="button"
-            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
-          >
-            <Text
-              style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '500', color: palette.muted }}
+            <Pressable
+              onPress={() => nav.go('clan-members')}
+              accessibilityRole="button"
+              style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
             >
-              Sair do clã
-            </Text>
-          </Pressable>
+              <Text
+                style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: palette.ink }}
+              >
+                {`Ver todos os ${clan.members} membros →`}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => nav.go('clan-settings')}
+              accessibilityRole="button"
+              style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+            >
+              <Text
+                style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '500', color: palette.muted }}
+              >
+                Sair do clã
+              </Text>
+            </Pressable>
+          </View>
         </View>
-      </View>
+      </SkeletonSwap>
     </Page>
   );
 }
@@ -2721,7 +2761,9 @@ function ClanJoin() {
   if (status === 'loading') {
     return (
       <Page brandHeader title="Entrar em clã">
-        <LoadingState label="Buscando o clã." variant="clan" />
+        <SkeletonSwap loading skeleton={<LoadingState label="Buscando o clã." variant="clan" />}>
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -2772,112 +2814,117 @@ function ClanJoin() {
 
   return (
     <Page brandHeader title={detail.name}>
-      <Card tone="ink">
-        <Row between>
-          <Badge tone={detail.join_policy === 'open' ? 'lime' : 'default'}>
-            {joinPolicyLabel(detail.join_policy)}
-          </Badge>
-          <Badge>
-            {detail.members}/{detail.max_members}
-          </Badge>
-        </Row>
-        <Txt
-          variant="display"
-          color="onInk"
-          style={{ fontSize: 28, marginTop: 10, marginBottom: 4 }}
-        >
-          {detail.name}
-        </Txt>
-        <Txt variant="tiny" color="softOnInk">
-          {displayClanTag(detail.tag)} · {detail.members} de {detail.max_members} membros
-        </Txt>
-      </Card>
-      <Card>
-        <Kv label="Membros" value={`${detail.members} de ${detail.max_members}`} />
-        <Kv label="Troféus" value={number(detail.trophies)} />
-        <Kv label="Entrada" value={joinPolicyLabel(detail.join_policy)} />
-      </Card>
-      <Notice tone="blue" icon="info">
-        {joinPolicyExplanation(detail.join_policy)}
-      </Notice>
-      {detail.description ? (
-        <Card>
-          <Txt variant="h3">Sobre</Txt>
-          <Txt variant="sub" style={{ marginTop: 5 }}>
-            {detail.description}
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Buscando o clã." variant="clan" />}
+      >
+        <Card tone="ink">
+          <Row between>
+            <Badge tone={detail.join_policy === 'open' ? 'lime' : 'default'}>
+              {joinPolicyLabel(detail.join_policy)}
+            </Badge>
+            <Badge>
+              {detail.members}/{detail.max_members}
+            </Badge>
+          </Row>
+          <Txt
+            variant="display"
+            color="onInk"
+            style={{ fontSize: 28, marginTop: 10, marginBottom: 4 }}
+          >
+            {detail.name}
+          </Txt>
+          <Txt variant="tiny" color="softOnInk">
+            {displayClanTag(detail.tag)} · {detail.members} de {detail.max_members} membros
           </Txt>
         </Card>
-      ) : null}
+        <Card>
+          <Kv label="Membros" value={`${detail.members} de ${detail.max_members}`} />
+          <Kv label="Troféus" value={number(detail.trophies)} />
+          <Kv label="Entrada" value={joinPolicyLabel(detail.join_policy)} />
+        </Card>
+        <Notice tone="blue" icon="info">
+          {joinPolicyExplanation(detail.join_policy)}
+        </Notice>
+        {detail.description ? (
+          <Card>
+            <Txt variant="h3">Sobre</Txt>
+            <Txt variant="sub" style={{ marginTop: 5 }}>
+              {detail.description}
+            </Txt>
+          </Card>
+        ) : null}
 
-      {isMine ? (
-        <>
-          <Notice tone="green" icon="check">
-            Você já participa deste clã.
-          </Notice>
-          <Btn tone="primary" onPress={() => nav.replace('clan')}>
-            Abrir meu clã
-          </Btn>
-        </>
-      ) : isFull ? (
-        <>
-          <Notice tone="orange" icon="users">
-            Clã cheio. Não há vagas agora.
-          </Notice>
-          <Btn tone="ghost" go="clan-discovery">
-            Ver outros clãs
-          </Btn>
-        </>
-      ) : isClosed ? (
-        <>
-          <Notice tone="orange" icon="lock">
-            Este clã não aceita novas entradas.
-          </Notice>
-          <Btn tone="ghost" go="clan-discovery">
-            Ver outros clãs
-          </Btn>
-        </>
-      ) : (
-        <>
-          {approval ? (
-            <>
-              <Field label="Mensagem (opcional)">
-                <Textarea
-                  value={message}
-                  onChangeText={setMessage}
-                  maxLength={200}
-                  placeholder="Conte por que você quer entrar"
-                />
-              </Field>
-              <Txt variant="tiny">{message.length}/200 · A entrada depende de aprovação.</Txt>
-            </>
-          ) : null}
-          {failure ? (
-            <View style={{ gap: 6 }}>
-              <Notice tone="orange" icon="alert">
-                {failure.text}
-              </Notice>
-              {failure.action ? (
-                <TextBtn onPress={runFailureAction}>
-                  {failure.action === 'refresh'
-                    ? 'Atualizar clã'
-                    : failure.action === 'open'
-                      ? 'Abrir meu clã'
-                      : 'Voltar à descoberta'}
-                </TextBtn>
-              ) : null}
-            </View>
-          ) : null}
-          <Btn tone="primary" onPress={submit} disabled={busy || !canAsk}>
-            {busy
-              ? 'Enviando…'
-              : approval
-                ? priorRequest
-                  ? 'Solicitar de novo'
-                  : 'Solicitar entrada'
-                : 'Entrar no clã'}
-          </Btn>
-        </>
-      )}
+        {isMine ? (
+          <>
+            <Notice tone="green" icon="check">
+              Você já participa deste clã.
+            </Notice>
+            <Btn tone="primary" onPress={() => nav.replace('clan')}>
+              Abrir meu clã
+            </Btn>
+          </>
+        ) : isFull ? (
+          <>
+            <Notice tone="orange" icon="users">
+              Clã cheio. Não há vagas agora.
+            </Notice>
+            <Btn tone="ghost" go="clan-discovery">
+              Ver outros clãs
+            </Btn>
+          </>
+        ) : isClosed ? (
+          <>
+            <Notice tone="orange" icon="lock">
+              Este clã não aceita novas entradas.
+            </Notice>
+            <Btn tone="ghost" go="clan-discovery">
+              Ver outros clãs
+            </Btn>
+          </>
+        ) : (
+          <>
+            {approval ? (
+              <>
+                <Field label="Mensagem (opcional)">
+                  <Textarea
+                    value={message}
+                    onChangeText={setMessage}
+                    maxLength={200}
+                    placeholder="Conte por que você quer entrar"
+                  />
+                </Field>
+                <Txt variant="tiny">{message.length}/200 · A entrada depende de aprovação.</Txt>
+              </>
+            ) : null}
+            {failure ? (
+              <View style={{ gap: 6 }}>
+                <Notice tone="orange" icon="alert">
+                  {failure.text}
+                </Notice>
+                {failure.action ? (
+                  <TextBtn onPress={runFailureAction}>
+                    {failure.action === 'refresh'
+                      ? 'Atualizar clã'
+                      : failure.action === 'open'
+                        ? 'Abrir meu clã'
+                        : 'Voltar à descoberta'}
+                  </TextBtn>
+                ) : null}
+              </View>
+            ) : null}
+            <Btn tone="primary" onPress={submit} disabled={busy || !canAsk}>
+              {busy
+                ? 'Enviando…'
+                : approval
+                  ? priorRequest
+                    ? 'Solicitar de novo'
+                    : 'Solicitar entrada'
+                  : 'Entrar no clã'}
+            </Btn>
+          </>
+        )}
+      </SkeletonSwap>
     </Page>
   );
 }
@@ -3082,135 +3129,138 @@ function ClanRequests() {
           </Notice>
         ) : null}
 
-        {status === 'loading' ? (
-          <LoadingState label="Buscando pedidos." variant="list" />
-        ) : status === 'error' ? (
-          <StateScreen
-            icon="wifi-off"
-            title="Não foi possível carregar os pedidos"
-            text="Verifique a conexão e tente novamente."
-            actions={
-              <Btn tone="primary" onPress={() => setRetryTick((value) => value + 1)}>
-                Tentar novamente
-              </Btn>
-            }
-          />
-        ) : rows.length === 0 ? (
-          <EmptyState
-            title={tab === 'pending' ? 'Nenhum pedido pendente' : 'Nenhum pedido no histórico'}
-            text={
-              tab === 'pending'
-                ? 'Quando alguém pedir entrada, o pedido aparece aqui.'
-                : 'Aprovações e recusas aparecem aqui.'
-            }
-          />
-        ) : (
-          <CardList>
-            {rows.map((request, index) => {
-              const requestBusy = busy?.id === request.id;
-              const note = notes[request.id] ?? '';
-              const showNote = !!noteOpen[request.id] || note.length > 0;
-              const rowError = rowErrors[request.id];
-              return (
-                <ListRow key={request.id} last={index === rows.length - 1}>
-                  <IdentityBadge
-                    size={34}
-                    identity={identityFromSeed(request.user_id)}
-                    palette={palette}
-                  />
-                  <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
-                    <Text
-                      numberOfLines={2}
-                      style={{
-                        fontSize: 14,
-                        lineHeight: 19,
-                        fontWeight: '800',
-                        color: palette.ink,
-                      }}
-                    >
-                      {playerHandle(request.display_name, request.tag)}
-                    </Text>
-                    <Txt variant="tiny">{`Pedido em ${shortDateTime(request.created_at)}`}</Txt>
-                    {request.message ? <Txt variant="sub">{request.message}</Txt> : null}
-                    {tab === 'history' ? (
-                      <>
-                        <Badge
-                          tone={
-                            request.status === 'approved'
-                              ? 'green'
-                              : request.status === 'rejected'
-                                ? 'red'
-                                : request.status === 'cancelled'
-                                  ? 'orange'
-                                  : 'blue'
-                          }
-                        >
-                          {clanRequestStatusLabel(request.status)}
-                        </Badge>
-                        <Txt variant="tiny">
-                          {request.decided_at
-                            ? `Decidido em ${shortDateTime(request.decided_at)}`
-                            : 'Decisão sem data registrada'}
-                        </Txt>
-                        <Txt variant="tiny">{`Por ${deciderLabel(request)}`}</Txt>
-                        {request.decision_note ? (
-                          <Txt variant="sub">{`Nota: ${request.decision_note}`}</Txt>
-                        ) : null}
-                      </>
-                    ) : (
-                      <>
-                        {showNote ? (
-                          <Input
-                            value={note}
-                            onChangeText={(value) =>
-                              setNotes((current) => ({ ...current, [request.id]: value }))
+        <SkeletonSwap
+          loading={status === 'loading'}
+          skeleton={<LoadingState label="Buscando pedidos." variant="list" />}
+        >
+          {status === 'error' ? (
+            <StateScreen
+              icon="wifi-off"
+              title="Não foi possível carregar os pedidos"
+              text="Verifique a conexão e tente novamente."
+              actions={
+                <Btn tone="primary" onPress={() => setRetryTick((value) => value + 1)}>
+                  Tentar novamente
+                </Btn>
+              }
+            />
+          ) : rows.length === 0 ? (
+            <EmptyState
+              title={tab === 'pending' ? 'Nenhum pedido pendente' : 'Nenhum pedido no histórico'}
+              text={
+                tab === 'pending'
+                  ? 'Quando alguém pedir entrada, o pedido aparece aqui.'
+                  : 'Aprovações e recusas aparecem aqui.'
+              }
+            />
+          ) : (
+            <CardList>
+              {rows.map((request, index) => {
+                const requestBusy = busy?.id === request.id;
+                const note = notes[request.id] ?? '';
+                const showNote = !!noteOpen[request.id] || note.length > 0;
+                const rowError = rowErrors[request.id];
+                return (
+                  <ListRow key={request.id} last={index === rows.length - 1}>
+                    <IdentityBadge
+                      size={34}
+                      identity={identityFromSeed(request.user_id)}
+                      palette={palette}
+                    />
+                    <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+                      <Text
+                        numberOfLines={2}
+                        style={{
+                          fontSize: 14,
+                          lineHeight: 19,
+                          fontWeight: '800',
+                          color: palette.ink,
+                        }}
+                      >
+                        {playerHandle(request.display_name, request.tag)}
+                      </Text>
+                      <Txt variant="tiny">{`Pedido em ${shortDateTime(request.created_at)}`}</Txt>
+                      {request.message ? <Txt variant="sub">{request.message}</Txt> : null}
+                      {tab === 'history' ? (
+                        <>
+                          <Badge
+                            tone={
+                              request.status === 'approved'
+                                ? 'green'
+                                : request.status === 'rejected'
+                                  ? 'red'
+                                  : request.status === 'cancelled'
+                                    ? 'orange'
+                                    : 'blue'
                             }
-                            placeholder="Nota (opcional)"
-                            maxLength={200}
-                          />
-                        ) : null}
-                        <TextBtn
-                          muted
-                          onPress={() =>
-                            setNoteOpen((current) => ({
-                              ...current,
-                              [request.id]: !current[request.id],
-                            }))
-                          }
-                        >
-                          {showNote ? 'Ocultar nota' : 'Incluir nota'}
-                        </TextBtn>
-                        {rowError ? (
-                          <Txt variant="tiny" color="red">
-                            {rowError}
+                          >
+                            {clanRequestStatusLabel(request.status)}
+                          </Badge>
+                          <Txt variant="tiny">
+                            {request.decided_at
+                              ? `Decidido em ${shortDateTime(request.decided_at)}`
+                              : 'Decisão sem data registrada'}
                           </Txt>
-                        ) : null}
-                        <BtnRow>
-                          <Btn
-                            tone="primary"
-                            small
-                            disabled={!!busy}
-                            onPress={() => void decide(request, true)}
+                          <Txt variant="tiny">{`Por ${deciderLabel(request)}`}</Txt>
+                          {request.decision_note ? (
+                            <Txt variant="sub">{`Nota: ${request.decision_note}`}</Txt>
+                          ) : null}
+                        </>
+                      ) : (
+                        <>
+                          {showNote ? (
+                            <Input
+                              value={note}
+                              onChangeText={(value) =>
+                                setNotes((current) => ({ ...current, [request.id]: value }))
+                              }
+                              placeholder="Nota (opcional)"
+                              maxLength={200}
+                            />
+                          ) : null}
+                          <TextBtn
+                            muted
+                            onPress={() =>
+                              setNoteOpen((current) => ({
+                                ...current,
+                                [request.id]: !current[request.id],
+                              }))
+                            }
                           >
-                            {requestBusy && busy?.approve ? 'Aprovando.' : 'Aprovar'}
-                          </Btn>
-                          <Btn
-                            tone="ghost"
-                            small
-                            disabled={!!busy}
-                            onPress={() => void decide(request, false)}
-                          >
-                            {requestBusy && busy && !busy.approve ? 'Recusando.' : 'Recusar'}
-                          </Btn>
-                        </BtnRow>
-                      </>
-                    )}
-                  </View>
-                </ListRow>
-              );
-            })}
-          </CardList>
-        )}
+                            {showNote ? 'Ocultar nota' : 'Incluir nota'}
+                          </TextBtn>
+                          {rowError ? (
+                            <Txt variant="tiny" color="red">
+                              {rowError}
+                            </Txt>
+                          ) : null}
+                          <BtnRow>
+                            <Btn
+                              tone="primary"
+                              small
+                              disabled={!!busy}
+                              onPress={() => void decide(request, true)}
+                            >
+                              {requestBusy && busy?.approve ? 'Aprovando.' : 'Aprovar'}
+                            </Btn>
+                            <Btn
+                              tone="ghost"
+                              small
+                              disabled={!!busy}
+                              onPress={() => void decide(request, false)}
+                            >
+                              {requestBusy && busy && !busy.approve ? 'Recusando.' : 'Recusar'}
+                            </Btn>
+                          </BtnRow>
+                        </>
+                      )}
+                    </View>
+                  </ListRow>
+                );
+              })}
+            </CardList>
+          )}
+        </SkeletonSwap>
       </SegContent>
     </Page>
   );
@@ -3368,7 +3418,9 @@ function ClanMembers() {
   if (status === 'loading' && members.length === 0) {
     return (
       <Page brandHeader title="Membros">
-        <LoadingState label="Buscando membros." variant="list" />
+        <SkeletonSwap loading skeleton={<LoadingState label="Buscando membros." variant="list" />}>
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -3398,170 +3450,181 @@ function ClanMembers() {
 
   return (
     <Page brandHeader title="Membros">
-      <Row between>
-        <Txt variant="h3">
-          {clan?.members ?? members.length} {members.length === 1 ? 'membro' : 'membros'}
-        </Txt>
-        <Badge>{officers} oficiais</Badge>
-      </Row>
-      {status === 'error' ? (
-        <View style={{ gap: 6 }}>
-          <Notice tone="orange" icon="alert">
-            A lista pode estar desatualizada.
-          </Notice>
-          <TextBtn onPress={() => void reload()}>Tentar novamente</TextBtn>
-        </View>
-      ) : null}
-      {error ? (
-        <View style={{ gap: 6 }}>
-          <Notice tone="orange" icon="alert">
-            {error}
-          </Notice>
-          <TextBtn onPress={() => void reload()}>Atualizar lista</TextBtn>
-        </View>
-      ) : null}
-      {members.length === 0 ? (
-        <Card>
-          <Txt variant="tiny">Nenhum membro para mostrar.</Txt>
-        </Card>
-      ) : null}
-      <CardList>
-        {members.map((member, index) => {
-          const expanded = openFor === member.user_id;
-          const last = index === members.length - 1;
-          const manageable = amOwner || canRemove(member);
-          const isPendingThis = pending?.member.user_id === member.user_id;
-          const busyRemove = busyKey === `${member.user_id}:remove`;
-          const busyTransfer = busyKey === `${member.user_id}:transfer`;
-          const busyRole = busyKey === `${member.user_id}:role`;
-          return (
-            <View key={member.user_id}>
-              <ListRow last={!expanded && last}>
-                <PlayerAvatar
-                  size={34}
-                  avatarUrl={avatarUrlForUser({
-                    userId: member.user_id,
-                    avatarUrl: member.avatar_url,
-                    selfUserId: session?.userId,
-                    selfAvatarUrl: avatar?.avatar_url,
-                  })}
-                  identity={identityFromSeed(member.user_id)}
-                  catalog={visualCatalog}
-                />
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                    {nameOf(member)}
-                  </Text>
-                  <Text style={{ fontSize: 13, color: palette.muted }}>
-                    {member.user_id === session?.userId
-                      ? `Você · ${myRoleLabel(member.role)}`
-                      : myRoleLabel(member.role)}
-                  </Text>
-                </View>
-                <Badge
-                  tone={
-                    member.role === 'owner' ? 'lime' : member.role === 'admin' ? 'blue' : 'default'
-                  }
-                >
-                  {myRoleLabel(member.role).toUpperCase()}
-                </Badge>
-                {manageable ? (
-                  <IconBtn
-                    icon="more"
-                    label={`Ações de ${nameOf(member)}`}
-                    plain
-                    onPress={() => {
-                      setError(null);
-                      setPending(null);
-                      setOpenFor((current) => (current === member.user_id ? null : member.user_id));
-                    }}
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Buscando membros." variant="list" />}
+      >
+        <Row between>
+          <Txt variant="h3">
+            {clan?.members ?? members.length} {members.length === 1 ? 'membro' : 'membros'}
+          </Txt>
+          <Badge>{officers} oficiais</Badge>
+        </Row>
+        {status === 'error' ? (
+          <View style={{ gap: 6 }}>
+            <Notice tone="orange" icon="alert">
+              A lista pode estar desatualizada.
+            </Notice>
+            <TextBtn onPress={() => void reload()}>Tentar novamente</TextBtn>
+          </View>
+        ) : null}
+        {error ? (
+          <View style={{ gap: 6 }}>
+            <Notice tone="orange" icon="alert">
+              {error}
+            </Notice>
+            <TextBtn onPress={() => void reload()}>Atualizar lista</TextBtn>
+          </View>
+        ) : null}
+        {members.length === 0 ? (
+          <Card>
+            <Txt variant="tiny">Nenhum membro para mostrar.</Txt>
+          </Card>
+        ) : null}
+        <CardList>
+          {members.map((member, index) => {
+            const expanded = openFor === member.user_id;
+            const last = index === members.length - 1;
+            const manageable = amOwner || canRemove(member);
+            const isPendingThis = pending?.member.user_id === member.user_id;
+            const busyRemove = busyKey === `${member.user_id}:remove`;
+            const busyTransfer = busyKey === `${member.user_id}:transfer`;
+            const busyRole = busyKey === `${member.user_id}:role`;
+            return (
+              <View key={member.user_id}>
+                <ListRow last={!expanded && last}>
+                  <PlayerAvatar
+                    size={34}
+                    avatarUrl={avatarUrlForUser({
+                      userId: member.user_id,
+                      avatarUrl: member.avatar_url,
+                      selfUserId: session?.userId,
+                      selfAvatarUrl: avatar?.avatar_url,
+                    })}
+                    identity={identityFromSeed(member.user_id)}
+                    catalog={visualCatalog}
                   />
-                ) : null}
-              </ListRow>
-              {expanded ? (
-                <View
-                  style={{
-                    paddingHorizontal: 18,
-                    paddingBottom: 14,
-                    gap: 8,
-                    borderBottomWidth: last ? 0 : 1,
-                    borderBottomColor: palette.line,
-                  }}
-                >
-                  {isPendingThis ? (
-                    <>
-                      <Notice tone="orange" icon="alert">
-                        {pending?.kind === 'transfer'
-                          ? `Você deixará de ser Dono. ${nameOf(member)} passará a ser Dono.`
-                          : `Remover ${nameOf(member)} do clã? A pessoa perde o acesso ao chat e às ações do clã.`}
-                      </Notice>
-                      <BtnRow>
-                        <Btn tone="ghost" onPress={() => setPending(null)}>
-                          Cancelar
-                        </Btn>
-                        <Btn
-                          tone="danger"
-                          disabled={busyRemove || busyTransfer}
-                          onPress={() =>
-                            pending?.kind === 'transfer' ? transfer(member) : remove(member)
-                          }
-                        >
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+                      {nameOf(member)}
+                    </Text>
+                    <Text style={{ fontSize: 13, color: palette.muted }}>
+                      {member.user_id === session?.userId
+                        ? `Você · ${myRoleLabel(member.role)}`
+                        : myRoleLabel(member.role)}
+                    </Text>
+                  </View>
+                  <Badge
+                    tone={
+                      member.role === 'owner'
+                        ? 'lime'
+                        : member.role === 'admin'
+                          ? 'blue'
+                          : 'default'
+                    }
+                  >
+                    {myRoleLabel(member.role).toUpperCase()}
+                  </Badge>
+                  {manageable ? (
+                    <IconBtn
+                      icon="more"
+                      label={`Ações de ${nameOf(member)}`}
+                      plain
+                      onPress={() => {
+                        setError(null);
+                        setPending(null);
+                        setOpenFor((current) =>
+                          current === member.user_id ? null : member.user_id,
+                        );
+                      }}
+                    />
+                  ) : null}
+                </ListRow>
+                {expanded ? (
+                  <View
+                    style={{
+                      paddingHorizontal: 18,
+                      paddingBottom: 14,
+                      gap: 8,
+                      borderBottomWidth: last ? 0 : 1,
+                      borderBottomColor: palette.line,
+                    }}
+                  >
+                    {isPendingThis ? (
+                      <>
+                        <Notice tone="orange" icon="alert">
                           {pending?.kind === 'transfer'
-                            ? busyTransfer
-                              ? 'Transferindo…'
-                              : 'Transferir'
-                            : busyRemove
-                              ? 'Removendo…'
-                              : 'Remover'}
-                        </Btn>
-                      </BtnRow>
-                    </>
-                  ) : (
-                    <>
-                      {amOwner && member.role !== 'owner' ? (
-                        <Btn tone="soft" disabled={busyRole} onPress={() => changeRole(member)}>
-                          {member.role === 'admin'
-                            ? busyRole
-                              ? 'Rebaixando…'
-                              : 'Rebaixar para Membro'
-                            : busyRole
-                              ? 'Promovendo…'
-                              : 'Promover a Oficial'}
-                        </Btn>
-                      ) : null}
-                      {amOwner && member.user_id !== session?.userId ? (
-                        <Btn
-                          tone="soft"
-                          disabled={busyRole}
-                          onPress={() => setPending({ kind: 'transfer', member })}
-                        >
-                          Transferir dono para {nameOf(member)}
-                        </Btn>
-                      ) : null}
-                      {canRemove(member) ? (
-                        <Btn tone="danger" onPress={() => setPending({ kind: 'remove', member })}>
-                          Remover do clã
-                        </Btn>
-                      ) : null}
-                    </>
-                  )}
-                </View>
-              ) : null}
-            </View>
-          );
-        })}
-      </CardList>
-      {canInvite ? (
-        <Btn tone="primary" icon="plus" go="clan-invite">
-          Convidar membros
-        </Btn>
-      ) : null}
-      <Notice tone="blue" icon="info">
-        Dono e oficiais podem remover membros. O dono pode transferir a liderança.
-      </Notice>
-      <TextBtn muted onPress={() => nav.back()}>
-        Voltar
-      </TextBtn>
+                            ? `Você deixará de ser Dono. ${nameOf(member)} passará a ser Dono.`
+                            : `Remover ${nameOf(member)} do clã? A pessoa perde o acesso ao chat e às ações do clã.`}
+                        </Notice>
+                        <BtnRow>
+                          <Btn tone="ghost" onPress={() => setPending(null)}>
+                            Cancelar
+                          </Btn>
+                          <Btn
+                            tone="danger"
+                            disabled={busyRemove || busyTransfer}
+                            onPress={() =>
+                              pending?.kind === 'transfer' ? transfer(member) : remove(member)
+                            }
+                          >
+                            {pending?.kind === 'transfer'
+                              ? busyTransfer
+                                ? 'Transferindo…'
+                                : 'Transferir'
+                              : busyRemove
+                                ? 'Removendo…'
+                                : 'Remover'}
+                          </Btn>
+                        </BtnRow>
+                      </>
+                    ) : (
+                      <>
+                        {amOwner && member.role !== 'owner' ? (
+                          <Btn tone="soft" disabled={busyRole} onPress={() => changeRole(member)}>
+                            {member.role === 'admin'
+                              ? busyRole
+                                ? 'Rebaixando…'
+                                : 'Rebaixar para Membro'
+                              : busyRole
+                                ? 'Promovendo…'
+                                : 'Promover a Oficial'}
+                          </Btn>
+                        ) : null}
+                        {amOwner && member.user_id !== session?.userId ? (
+                          <Btn
+                            tone="soft"
+                            disabled={busyRole}
+                            onPress={() => setPending({ kind: 'transfer', member })}
+                          >
+                            Transferir dono para {nameOf(member)}
+                          </Btn>
+                        ) : null}
+                        {canRemove(member) ? (
+                          <Btn tone="danger" onPress={() => setPending({ kind: 'remove', member })}>
+                            Remover do clã
+                          </Btn>
+                        ) : null}
+                      </>
+                    )}
+                  </View>
+                ) : null}
+              </View>
+            );
+          })}
+        </CardList>
+        {canInvite ? (
+          <Btn tone="primary" icon="plus" go="clan-invite">
+            Convidar membros
+          </Btn>
+        ) : null}
+        <Notice tone="blue" icon="info">
+          Dono e oficiais podem remover membros. O dono pode transferir a liderança.
+        </Notice>
+        <TextBtn muted onPress={() => nav.back()}>
+          Voltar
+        </TextBtn>
+      </SkeletonSwap>
     </Page>
   );
 }
@@ -3931,192 +3994,199 @@ function ClanSettings() {
     }
     return (
       <Page brandHeader title="Configurações do clã">
-        <LoadingState label="Buscando seu clã." variant="clan" />
+        <SkeletonSwap loading skeleton={<LoadingState label="Buscando seu clã." variant="clan" />}>
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
 
   return (
     <Page brandHeader title="Configurações do clã" onBack={requestExit}>
-      <Card>
-        <Row between>
-          <Txt variant="h2" numberOfLines={2} style={{ flex: 1 }}>
-            {clan.name}
-          </Txt>
-          <Badge tone={clan.join_policy === 'open' ? 'lime' : 'default'}>
-            {joinPolicyLabel(clan.join_policy)}
-          </Badge>
-        </Row>
-        <Txt variant="tiny" style={{ marginTop: 4 }}>
-          {clan.members}/{clan.max_members} membros · {number(clan.trophies)} troféus
-        </Txt>
-        <Txt variant="sub" style={{ marginTop: 8 }}>
-          {joinPolicyExplanation(clan.join_policy)}
-        </Txt>
-      </Card>
-
-      <Card>
-        <View accessible accessibilityLabel="Tag do clã, não editável">
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Buscando seu clã." variant="clan" />}
+      >
+        <Card>
           <Row between>
-            <Txt variant="tiny">Tag</Txt>
-            <Txt variant="h3">{displayClanTag(clan.tag)}</Txt>
+            <Txt variant="h2" numberOfLines={2} style={{ flex: 1 }}>
+              {clan.name}
+            </Txt>
+            <Badge tone={clan.join_policy === 'open' ? 'lime' : 'default'}>
+              {joinPolicyLabel(clan.join_policy)}
+            </Badge>
           </Row>
           <Txt variant="tiny" style={{ marginTop: 4 }}>
-            A tag não pode ser alterada.
+            {clan.members}/{clan.max_members} membros · {number(clan.trophies)} troféus
           </Txt>
-        </View>
-      </Card>
+          <Txt variant="sub" style={{ marginTop: 8 }}>
+            {joinPolicyExplanation(clan.join_policy)}
+          </Txt>
+        </Card>
 
-      {canEdit ? (
-        <>
-          <Field label="Nome do clã">
-            <Input
-              value={name}
-              onChangeText={(value) => {
-                setName(value);
-                setNameError(null);
-                setError(null);
-              }}
-              maxLength={40}
-              placeholder="Nome do clã"
-              autoCorrect={false}
-              accessibilityLabel="Nome do clã"
-            />
-          </Field>
-          <Row between>
-            <Txt variant="tiny">{`${name.length}/40`}</Txt>
-            {shownNameError ? (
-              <Txt variant="tiny" color="red" align="right" style={{ flexShrink: 1 }}>
-                {shownNameError}
-              </Txt>
+        <Card>
+          <View accessible accessibilityLabel="Tag do clã, não editável">
+            <Row between>
+              <Txt variant="tiny">Tag</Txt>
+              <Txt variant="h3">{displayClanTag(clan.tag)}</Txt>
+            </Row>
+            <Txt variant="tiny" style={{ marginTop: 4 }}>
+              A tag não pode ser alterada.
+            </Txt>
+          </View>
+        </Card>
+
+        {canEdit ? (
+          <>
+            <Field label="Nome do clã">
+              <Input
+                value={name}
+                onChangeText={(value) => {
+                  setName(value);
+                  setNameError(null);
+                  setError(null);
+                }}
+                maxLength={40}
+                placeholder="Nome do clã"
+                autoCorrect={false}
+                accessibilityLabel="Nome do clã"
+              />
+            </Field>
+            <Row between>
+              <Txt variant="tiny">{`${name.length}/40`}</Txt>
+              {shownNameError ? (
+                <Txt variant="tiny" color="red" align="right" style={{ flexShrink: 1 }}>
+                  {shownNameError}
+                </Txt>
+              ) : null}
+            </Row>
+            <Field label="Descrição">
+              <Textarea
+                value={description}
+                onChangeText={(value) => {
+                  setDescription(value);
+                  setError(null);
+                }}
+                maxLength={280}
+                placeholder="O que o clã joga e onde"
+                accessibilityLabel="Descrição do clã"
+              />
+            </Field>
+            <Txt variant="tiny">{`${description.length}/280`}</Txt>
+            <Field label="Entrada no clã">
+              <View style={{ gap: 8 }}>
+                <ClanPolicyOption
+                  label="Aberto"
+                  explanation="Qualquer pessoa entra na hora."
+                  selected={policy === 'open'}
+                  disabled={saving}
+                  onPress={() => {
+                    setPolicy('open');
+                    setError(null);
+                  }}
+                />
+                <ClanPolicyOption
+                  label="Aprovação"
+                  explanation="Você aprova cada pedido de entrada."
+                  selected={policy === 'approval'}
+                  disabled={saving}
+                  onPress={() => {
+                    setPolicy('approval');
+                    setError(null);
+                  }}
+                />
+                <ClanPolicyOption
+                  label="Fechado"
+                  explanation="Só entra quem recebe convite."
+                  selected={policy === 'closed'}
+                  disabled={saving}
+                  onPress={() => {
+                    setPolicy('closed');
+                    setError(null);
+                  }}
+                />
+              </View>
+            </Field>
+            {error ? (
+              <Notice tone="orange" icon="alert">
+                {error}
+              </Notice>
             ) : null}
-          </Row>
-          <Field label="Descrição">
-            <Textarea
-              value={description}
-              onChangeText={(value) => {
-                setDescription(value);
-                setError(null);
-              }}
-              maxLength={280}
-              placeholder="O que o clã joga e onde"
-              accessibilityLabel="Descrição do clã"
-            />
-          </Field>
-          <Txt variant="tiny">{`${description.length}/280`}</Txt>
-          <Field label="Entrada no clã">
-            <View style={{ gap: 8 }}>
-              <ClanPolicyOption
-                label="Aberto"
-                explanation="Qualquer pessoa entra na hora."
-                selected={policy === 'open'}
-                disabled={saving}
-                onPress={() => {
-                  setPolicy('open');
-                  setError(null);
-                }}
-              />
-              <ClanPolicyOption
-                label="Aprovação"
-                explanation="Você aprova cada pedido de entrada."
-                selected={policy === 'approval'}
-                disabled={saving}
-                onPress={() => {
-                  setPolicy('approval');
-                  setError(null);
-                }}
-              />
-              <ClanPolicyOption
-                label="Fechado"
-                explanation="Só entra quem recebe convite."
-                selected={policy === 'closed'}
-                disabled={saving}
-                onPress={() => {
-                  setPolicy('closed');
-                  setError(null);
-                }}
-              />
-            </View>
-          </Field>
-          {error ? (
-            <Notice tone="orange" icon="alert">
-              {error}
+            <Btn tone="primary" onPress={() => void save()} disabled={!canSave}>
+              {saving ? 'Salvando.' : 'Salvar alterações'}
+            </Btn>
+          </>
+        ) : (
+          <>
+            <Notice tone="blue" icon="shield">
+              Só o Dono e os Oficiais podem editar o clã.
             </Notice>
-          ) : null}
-          <Btn tone="primary" onPress={() => void save()} disabled={!canSave}>
-            {saving ? 'Salvando.' : 'Salvar alterações'}
-          </Btn>
-        </>
-      ) : (
-        <>
-          <Notice tone="blue" icon="shield">
-            Só o Dono e os Oficiais podem editar o clã.
-          </Notice>
-          <Card>
-            <Kv label="Nome" value={clan.name} />
-            <Kv label="Descrição" value={clan.description ?? 'Sem descrição.'} />
-            <Kv label="Entrada" value={joinPolicyLabel(clan.join_policy)} />
-          </Card>
-        </>
-      )}
+            <Card>
+              <Kv label="Nome" value={clan.name} />
+              <Kv label="Descrição" value={clan.description ?? 'Sem descrição.'} />
+              <Kv label="Entrada" value={joinPolicyLabel(clan.join_policy)} />
+            </Card>
+          </>
+        )}
 
-      <Btn tone="primary" go="clan-members">
-        Membros e cargos
-      </Btn>
-      {leaveError ? (
-        <Notice tone="orange" icon="alert">
-          {leaveError}
-        </Notice>
-      ) : null}
-      {isOwner ? (
-        <>
-          <Notice tone="orange" icon="shield">
-            Você é Dono. Transfira a liderança antes de sair do clã.
+        <Btn tone="primary" go="clan-members">
+          Membros e cargos
+        </Btn>
+        {leaveError ? (
+          <Notice tone="orange" icon="alert">
+            {leaveError}
           </Notice>
-          <Btn tone="ghost" go="clan-members">
-            Transferir dono
-          </Btn>
-          <Btn tone="ghost" disabled>
+        ) : null}
+        {isOwner ? (
+          <>
+            <Notice tone="orange" icon="shield">
+              Você é Dono. Transfira a liderança antes de sair do clã.
+            </Notice>
+            <Btn tone="ghost" go="clan-members">
+              Transferir dono
+            </Btn>
+            <Btn tone="ghost" disabled>
+              Sair do clã
+            </Btn>
+          </>
+        ) : confirmLeave ? (
+          <>
+            <Notice tone="orange" icon="alert">
+              Você sairá do clã {clan.name} e não verá mais o chat.
+            </Notice>
+            <BtnRow>
+              <Btn tone="ghost" onPress={() => setConfirmLeave(false)}>
+                Ficar no clã
+              </Btn>
+              <Btn tone="danger" onPress={leave} disabled={leaveBusy}>
+                {leaveBusy ? 'Saindo…' : 'Sair do clã'}
+              </Btn>
+            </BtnRow>
+          </>
+        ) : (
+          <Btn tone="ghost" onPress={() => setConfirmLeave(true)}>
             Sair do clã
           </Btn>
-        </>
-      ) : confirmLeave ? (
-        <>
-          <Notice tone="orange" icon="alert">
-            Você sairá do clã {clan.name} e não verá mais o chat.
-          </Notice>
-          <BtnRow>
-            <Btn tone="ghost" onPress={() => setConfirmLeave(false)}>
-              Ficar no clã
-            </Btn>
-            <Btn tone="danger" onPress={leave} disabled={leaveBusy}>
-              {leaveBusy ? 'Saindo…' : 'Sair do clã'}
-            </Btn>
-          </BtnRow>
-        </>
-      ) : (
-        <Btn tone="ghost" onPress={() => setConfirmLeave(true)}>
-          Sair do clã
-        </Btn>
-      )}
+        )}
 
-      <BottomSheetFrame
-        visible={discardOpen}
-        onClose={() => setDiscardOpen(false)}
-        title="Descartar alterações?"
-        subtitle="Você alterou o clã e ainda não salvou."
-        accessibilityLabel="Descartar alterações"
-        footer={
-          <BtnRow>
-            <Btn tone="primary" onPress={() => setDiscardOpen(false)}>
-              Continuar editando
-            </Btn>
-            <Btn tone="danger" onPress={discard}>
-              Descartar
-            </Btn>
-          </BtnRow>
-        }
-      />
+        <BottomSheetFrame
+          visible={discardOpen}
+          onClose={() => setDiscardOpen(false)}
+          title="Descartar alterações?"
+          subtitle="Você alterou o clã e ainda não salvou."
+          accessibilityLabel="Descartar alterações"
+          footer={
+            <BtnRow>
+              <Btn tone="primary" onPress={() => setDiscardOpen(false)}>
+                Continuar editando
+              </Btn>
+              <Btn tone="danger" onPress={discard}>
+                Descartar
+              </Btn>
+            </BtnRow>
+          }
+        />
+      </SkeletonSwap>
     </Page>
   );
 }
@@ -4604,8 +4674,15 @@ function ClanChat() {
 
   if (status === 'loading') {
     return (
-      <Page brandHeader title="Chat do clã">
-        <LoadingState label="Buscando mensagens." variant="social" />
+      <Page brandHeader title="Chat do clã" scroll={false}>
+        <SkeletonSwap
+          loading
+          skeleton={<LoadingState label="Buscando mensagens." variant="social" />}
+          style={{ flex: 1 }}
+          contentStyle={{ flex: 1 }}
+        >
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -4645,163 +4722,171 @@ function ClanChat() {
 
   return (
     <Page brandHeader title={clan.name} scroll={false}>
-      {refreshError ? (
-        <View style={{ gap: 4 }}>
-          <Notice tone="orange" icon="alert">
-            Não foi possível atualizar as mensagens.
-          </Notice>
-          <TextBtn muted onPress={() => void refresh()}>
-            Tentar novamente
-          </TextBtn>
-        </View>
-      ) : null}
-      {selecting ? (
-        <Card tone="flat" padding={10}>
-          <Text
-            accessibilityLiveRegion="polite"
-            style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}
-          >
-            {selectedMessages.length === 0
-              ? 'Nenhuma mensagem selecionada'
-              : selectedMessages.length === 1
-                ? '1 mensagem selecionada'
-                : `${selectedMessages.length} mensagens selecionadas`}
-          </Text>
-          <Txt variant="tiny" style={{ marginTop: 2 }}>
-            Toque nas mensagens para marcar ou desmarcar.
-          </Txt>
-          <View style={{ marginTop: 8 }}>
-            <BtnRow>
-              <Btn tone="ghost" disabled={reporting} onPress={cancelSelection}>
-                Cancelar
-              </Btn>
-              <Btn
-                tone="primary"
-                disabled={selectedMessages.length === 0 || reporting}
-                onPress={openReport}
-              >
-                {`Denunciar (${selectedMessages.length})`}
-              </Btn>
-            </BtnRow>
-          </View>
-        </Card>
-      ) : null}
-      {reportNotice ? (
-        <View style={{ gap: 6 }}>
-          <Notice tone="orange" icon="alert">
-            {reportNotice}
-          </Notice>
-          <TextBtn onPress={openReport}>Tentar de novo</TextBtn>
-        </View>
-      ) : null}
-      <FlatList
-        ref={listRef}
-        data={rows}
-        extraData={`${selecting}:${selectedIds.join(',')}:${catalogVersionOf(visualCatalog)}`}
-        keyExtractor={(item) => item.key}
-        renderItem={renderRow}
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Buscando mensagens." variant="social" />}
         style={{ flex: 1 }}
-        contentContainerStyle={{ gap: 10, paddingBottom: 6 }}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        onScroll={(event) => {
-          const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-          atBottom.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 56;
-        }}
-        scrollEventThrottle={32}
-        onContentSizeChange={() => {
-          if (!atBottom.current) {
-            return;
-          }
-          scrollToEnd(didInitialScroll.current);
-          didInitialScroll.current = true;
-        }}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => void refresh()}
-            tintColor={palette.ink}
-            colors={[palette.ink]}
-          />
-        }
-        ListHeaderComponent={
-          <Card tone="flat" padding={9}>
-            <Row between wrap gap={6}>
-              <Txt variant="tiny" style={{ flexShrink: 1, minWidth: 0 }}>
-                {clan.members} membros · chat permanente
-              </Txt>
-              <Badge tone="green">SÓ MEMBROS</Badge>
-            </Row>
-            {selecting ? null : (
-              <Txt variant="tiny" style={{ marginTop: 6 }}>
-                Pressione e segure uma mensagem para denunciar.
-              </Txt>
-            )}
-          </Card>
-        }
-        ListEmptyComponent={
-          <Notice tone="blue" icon="chat">
-            Nenhuma mensagem ainda. Comece a conversa com o clã.
-          </Notice>
-        }
-      />
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <Input
-          value={draft}
-          onChangeText={(value) => {
-            draftRef.current = value;
-            setDraft(value);
-          }}
-          placeholder="Mensagem para o clã"
-          maxLength={2000}
-          style={{ flex: 1 }}
-          returnKeyType="send"
-          blurOnSubmit={false}
-          onSubmitEditing={send}
-        />
-        <IconBtn
-          icon="send"
-          label="Enviar mensagem"
-          ink
-          disabled={draft.trim().length === 0}
-          onPress={send}
-        />
-      </View>
-      <BottomSheetFrame
-        visible={reportOpen}
-        onClose={() => setReportOpen(false)}
-        title="Denunciar mensagens"
-        subtitle={`${selectedMessages.length === 1 ? '1 mensagem selecionada' : `${selectedMessages.length} mensagens selecionadas`}. A denúncia é privada; o autor não vê quem denunciou.`}
-        accessibilityLabel="Denunciar mensagens"
-        footer={
-          <ClanReportFooter
-            count={selectedMessages.length}
-            busy={reporting}
-            disabled={reason.trim().length === 0}
-            onConfirm={() => void submitReport()}
-          />
-        }
+        contentStyle={{ flex: 1 }}
       >
-        <Field label="Motivo">
-          <Textarea
-            value={reason}
-            onChangeText={(value) => {
-              setReason(value);
-              setReportError(null);
-            }}
-            maxLength={300}
-            placeholder="Descreva o motivo da denúncia"
-            autoFocus
-          />
-        </Field>
-        <Txt variant="tiny">{reason.trim().length}/300</Txt>
-        {reportError ? (
-          <Notice tone="orange" icon="alert">
-            {reportError}
-          </Notice>
+        {refreshError ? (
+          <View style={{ gap: 4 }}>
+            <Notice tone="orange" icon="alert">
+              Não foi possível atualizar as mensagens.
+            </Notice>
+            <TextBtn muted onPress={() => void refresh()}>
+              Tentar novamente
+            </TextBtn>
+          </View>
         ) : null}
-      </BottomSheetFrame>
+        {selecting ? (
+          <Card tone="flat" padding={10}>
+            <Text
+              accessibilityLiveRegion="polite"
+              style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}
+            >
+              {selectedMessages.length === 0
+                ? 'Nenhuma mensagem selecionada'
+                : selectedMessages.length === 1
+                  ? '1 mensagem selecionada'
+                  : `${selectedMessages.length} mensagens selecionadas`}
+            </Text>
+            <Txt variant="tiny" style={{ marginTop: 2 }}>
+              Toque nas mensagens para marcar ou desmarcar.
+            </Txt>
+            <View style={{ marginTop: 8 }}>
+              <BtnRow>
+                <Btn tone="ghost" disabled={reporting} onPress={cancelSelection}>
+                  Cancelar
+                </Btn>
+                <Btn
+                  tone="primary"
+                  disabled={selectedMessages.length === 0 || reporting}
+                  onPress={openReport}
+                >
+                  {`Denunciar (${selectedMessages.length})`}
+                </Btn>
+              </BtnRow>
+            </View>
+          </Card>
+        ) : null}
+        {reportNotice ? (
+          <View style={{ gap: 6 }}>
+            <Notice tone="orange" icon="alert">
+              {reportNotice}
+            </Notice>
+            <TextBtn onPress={openReport}>Tentar de novo</TextBtn>
+          </View>
+        ) : null}
+        <FlatList
+          ref={listRef}
+          data={rows}
+          extraData={`${selecting}:${selectedIds.join(',')}:${catalogVersionOf(visualCatalog)}`}
+          keyExtractor={(item) => item.key}
+          renderItem={renderRow}
+          style={{ flex: 1 }}
+          contentContainerStyle={{ gap: 10, paddingBottom: 6 }}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          onScroll={(event) => {
+            const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+            atBottom.current =
+              contentOffset.y + layoutMeasurement.height >= contentSize.height - 56;
+          }}
+          scrollEventThrottle={32}
+          onContentSizeChange={() => {
+            if (!atBottom.current) {
+              return;
+            }
+            scrollToEnd(didInitialScroll.current);
+            didInitialScroll.current = true;
+          }}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => void refresh()}
+              tintColor={palette.ink}
+              colors={[palette.ink]}
+            />
+          }
+          ListHeaderComponent={
+            <Card tone="flat" padding={9}>
+              <Row between wrap gap={6}>
+                <Txt variant="tiny" style={{ flexShrink: 1, minWidth: 0 }}>
+                  {clan.members} membros · chat permanente
+                </Txt>
+                <Badge tone="green">SÓ MEMBROS</Badge>
+              </Row>
+              {selecting ? null : (
+                <Txt variant="tiny" style={{ marginTop: 6 }}>
+                  Pressione e segure uma mensagem para denunciar.
+                </Txt>
+              )}
+            </Card>
+          }
+          ListEmptyComponent={
+            <Notice tone="blue" icon="chat">
+              Nenhuma mensagem ainda. Comece a conversa com o clã.
+            </Notice>
+          }
+        />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Input
+            value={draft}
+            onChangeText={(value) => {
+              draftRef.current = value;
+              setDraft(value);
+            }}
+            placeholder="Mensagem para o clã"
+            maxLength={2000}
+            style={{ flex: 1 }}
+            returnKeyType="send"
+            blurOnSubmit={false}
+            onSubmitEditing={send}
+          />
+          <IconBtn
+            icon="send"
+            label="Enviar mensagem"
+            ink
+            disabled={draft.trim().length === 0}
+            onPress={send}
+          />
+        </View>
+        <BottomSheetFrame
+          visible={reportOpen}
+          onClose={() => setReportOpen(false)}
+          title="Denunciar mensagens"
+          subtitle={`${selectedMessages.length === 1 ? '1 mensagem selecionada' : `${selectedMessages.length} mensagens selecionadas`}. A denúncia é privada; o autor não vê quem denunciou.`}
+          accessibilityLabel="Denunciar mensagens"
+          footer={
+            <ClanReportFooter
+              count={selectedMessages.length}
+              busy={reporting}
+              disabled={reason.trim().length === 0}
+              onConfirm={() => void submitReport()}
+            />
+          }
+        >
+          <Field label="Motivo">
+            <Textarea
+              value={reason}
+              onChangeText={(value) => {
+                setReason(value);
+                setReportError(null);
+              }}
+              maxLength={300}
+              placeholder="Descreva o motivo da denúncia"
+              autoFocus
+            />
+          </Field>
+          <Txt variant="tiny">{reason.trim().length}/300</Txt>
+          {reportError ? (
+            <Notice tone="orange" icon="alert">
+              {reportError}
+            </Notice>
+          ) : null}
+        </BottomSheetFrame>
+      </SkeletonSwap>
     </Page>
   );
 }
@@ -4875,65 +4960,70 @@ function ClanRanking() {
           onChange={setSelected}
         />
       </Field>
-      {status === 'loading' ? (
-        <LoadingState label="Carregando ranking de clãs." variant="list" />
-      ) : null}
-      {status === 'error' ? (
-        <StateScreen
-          icon="wifi-off"
-          title="Ranking indisponível"
-          text="Não foi possível buscar o ranking deste formato."
-          actions={
-            <Btn tone="primary" onPress={() => setRetryTick((value) => value + 1)}>
-              Tentar novamente
-            </Btn>
-          }
-        />
-      ) : null}
-      {status === 'ready' ? (
-        <>
-          <Row between>
-            <Txt variant="tiny">
-              {formatName} · Temporada {data?.season_code ?? '—'}
-            </Txt>
-            <Badge>TOP 20</Badge>
-          </Row>
-          {list.length === 0 ? (
-            <EmptyState
-              title="Ranking vazio"
-              text="Aparece quando os clãs tiverem partidas neste formato."
-            />
-          ) : (
-            <CardList>
-              {list.map((item, index) => (
-                <ListRow key={`${item.position}-${item.clan_id}`} last={index === list.length - 1}>
-                  <Text
-                    style={{
-                      width: 28,
-                      fontWeight: '900',
-                      fontVariant: ['tabular-nums'],
-                      color: palette.ink,
-                    }}
+      <SkeletonSwap
+        loading={status === 'loading'}
+        skeleton={<LoadingState label="Carregando ranking de clãs." variant="list" />}
+      >
+        {status === 'error' ? (
+          <StateScreen
+            icon="wifi-off"
+            title="Ranking indisponível"
+            text="Não foi possível buscar o ranking deste formato."
+            actions={
+              <Btn tone="primary" onPress={() => setRetryTick((value) => value + 1)}>
+                Tentar novamente
+              </Btn>
+            }
+          />
+        ) : null}
+        {status === 'ready' ? (
+          <>
+            <Row between>
+              <Txt variant="tiny">
+                {formatName} · Temporada {data?.season_code ?? '—'}
+              </Txt>
+              <Badge>TOP 20</Badge>
+            </Row>
+            {list.length === 0 ? (
+              <EmptyState
+                title="Ranking vazio"
+                text="Aparece quando os clãs tiverem partidas neste formato."
+              />
+            ) : (
+              <CardList>
+                {list.map((item, index) => (
+                  <ListRow
+                    key={`${item.position}-${item.clan_id}`}
+                    last={index === list.length - 1}
                   >
-                    #{item.position}
-                  </Text>
-                  <View style={{ flex: 1 }}>
-                    <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                      {item.name}
+                    <Text
+                      style={{
+                        width: 28,
+                        fontWeight: '900',
+                        fontVariant: ['tabular-nums'],
+                        color: palette.ink,
+                      }}
+                    >
+                      #{item.position}
                     </Text>
-                    <Text style={{ fontSize: 13, color: palette.muted }}>
-                      {item.clan_id === clan?.id ? 'seu clã' : displayClanTag(item.tag)}
-                    </Text>
-                  </View>
-                  <Txt variant="num" style={{ fontSize: 16 }}>
-                    {number(item.trophies)}
-                  </Txt>
-                </ListRow>
-              ))}
-            </CardList>
-          )}
-        </>
-      ) : null}
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+                        {item.name}
+                      </Text>
+                      <Text style={{ fontSize: 13, color: palette.muted }}>
+                        {item.clan_id === clan?.id ? 'seu clã' : displayClanTag(item.tag)}
+                      </Text>
+                    </View>
+                    <Txt variant="num" style={{ fontSize: 16 }}>
+                      {number(item.trophies)}
+                    </Txt>
+                  </ListRow>
+                ))}
+              </CardList>
+            )}
+          </>
+        ) : null}
+      </SkeletonSwap>
       <Notice tone="blue" icon="info">
         O ranking de clãs soma os troféus do formato escolhido na temporada.
       </Notice>
@@ -6256,7 +6346,14 @@ export function NotificationsPanel({ closeOverlay }: ScreenProps) {
   };
 
   if (loading) {
-    return <LoadingState label="Buscando notificações." variant="list" />;
+    return (
+      <SkeletonSwap
+        loading
+        skeleton={<LoadingState label="Buscando notificações." variant="list" />}
+      >
+        {null}
+      </SkeletonSwap>
+    );
   }
 
   if (failed && invitesFailed) {
@@ -6284,180 +6381,191 @@ export function NotificationsPanel({ closeOverlay }: ScreenProps) {
   }
 
   return (
-    <>
-      <Txt variant="tiny">
-        {unreadNotifications > 0 ? `${unreadNotifications} não lidas` : 'Tudo em dia'}
-      </Txt>
-      <Row between>
-        <Txt variant="h3">Convites de clã{invites.length > 0 ? ` (${invites.length})` : ''}</Txt>
-        {invitesFailed ? (
-          <TextBtn muted onPress={() => void loadInvites()}>
-            Tentar novamente
-          </TextBtn>
-        ) : null}
-      </Row>
-      {invitesFailed ? (
-        <Notice tone="orange" icon="alert">
-          Não foi possível carregar os convites de clã.
-        </Notice>
-      ) : null}
-      {!invitesFailed && invites.length === 0 && joined.length === 0 ? (
-        <Card>
-          <Txt variant="tiny">Nenhum convite de clã no momento.</Txt>
-        </Card>
-      ) : null}
-      {joined.map((item) => (
-        <Card key={`joined-${item.id}`}>
-          <Txt variant="sub">Você entrou no clã {item.clanName}.</Txt>
-          <Row style={{ marginTop: 8 }}>
-            <Btn tone="primary" small block={false} onPress={() => navigate('clan')}>
-              Abrir clã
-            </Btn>
-          </Row>
-        </Card>
-      ))}
-      {invites.length > 0 ? (
-        <CardList>
-          {invites.map((invite, index) => {
-            const inviter = invite.inviter_display_name ?? 'Jogador';
-            const expiry = inviteExpiryLabel(invite.expires_at);
-            const blocked = inviteBlocks[invite.id];
-            const rowError = inviteErrors[invite.id];
-            const busy = inviteBusy === invite.id;
-            return (
-              <ListRow key={invite.id} last={index === invites.length - 1}>
-                <IdentityBadge
-                  size={34}
-                  identity={identityFromSeed(invite.inviter_id)}
-                  palette={palette}
-                />
-                <View style={{ flex: 1, gap: 6 }}>
-                  <Text
-                    numberOfLines={3}
-                    style={{ fontSize: 14, lineHeight: 19, fontWeight: '800', color: palette.ink }}
-                  >
-                    {`${inviter} convidou você para o clã ${invite.clan_name}`}
-                  </Text>
-                  <Txt variant="tiny">{expiry ?? 'Convite válido por 7 dias.'}</Txt>
-                  {blocked ? (
-                    <Txt variant="tiny" color="red">
-                      {blocked.text}
-                    </Txt>
-                  ) : null}
-                  {rowError ? (
-                    <Txt variant="tiny" color="red">
-                      {rowError}
-                    </Txt>
-                  ) : null}
-                  {blocked?.showClan ? (
-                    <TextBtn onPress={() => navigate('clan')}>Ver meu clã</TextBtn>
-                  ) : null}
-                  {!blocked || !blocked.hideActions ? (
-                    <BtnRow>
-                      <Btn
-                        tone="primary"
-                        small
-                        disabled={actionsLocked || (!!blocked && !blocked.retryable)}
-                        onPress={() => void accept(invite)}
-                      >
-                        {busy && inviteBusyAction === 'accept' ? 'Aceitando.' : 'Aceitar'}
-                      </Btn>
-                      <Btn
-                        tone="ghost"
-                        small
-                        disabled={actionsLocked}
-                        onPress={() => void decline(invite)}
-                      >
-                        {busy && inviteBusyAction === 'decline' ? 'Recusando.' : 'Recusar'}
-                      </Btn>
-                    </BtnRow>
-                  ) : null}
-                </View>
-              </ListRow>
-            );
-          })}
-        </CardList>
-      ) : null}
-
-      {failed && notifications.length === 0 ? (
-        <View style={{ gap: 6 }}>
-          <Notice tone="orange" icon="alert">
-            Não foi possível carregar o restante das notificações.
-          </Notice>
-          <TextBtn onPress={retry}>Tentar novamente</TextBtn>
-        </View>
-      ) : null}
-
-      {notifications.length > 0 ? (
-        <>
-          <Row between>
-            <Txt variant="tiny">Recentes</Txt>
-            {unreadNotifications > 0 ? (
-              <TextBtn onPress={() => markAllNotificationsRead().catch(() => undefined)}>
-                Marcar lidas
-              </TextBtn>
-            ) : (
-              <Txt variant="tiny">Sem pendências</Txt>
-            )}
-          </Row>
-          {failed ? (
-            <Notice tone="orange" icon="alert">
-              Algumas notificações não carregaram.
-            </Notice>
+    <SkeletonSwap
+      loading={false}
+      skeleton={<LoadingState label="Buscando notificações." variant="list" />}
+    >
+      <>
+        <Txt variant="tiny">
+          {unreadNotifications > 0 ? `${unreadNotifications} não lidas` : 'Tudo em dia'}
+        </Txt>
+        <Row between>
+          <Txt variant="h3">Convites de clã{invites.length > 0 ? ` (${invites.length})` : ''}</Txt>
+          {invitesFailed ? (
+            <TextBtn muted onPress={() => void loadInvites()}>
+              Tentar novamente
+            </TextBtn>
           ) : null}
+        </Row>
+        {invitesFailed ? (
+          <Notice tone="orange" icon="alert">
+            Não foi possível carregar os convites de clã.
+          </Notice>
+        ) : null}
+        {!invitesFailed && invites.length === 0 && joined.length === 0 ? (
+          <Card>
+            <Txt variant="tiny">Nenhum convite de clã no momento.</Txt>
+          </Card>
+        ) : null}
+        {joined.map((item) => (
+          <Card key={`joined-${item.id}`}>
+            <Txt variant="sub">Você entrou no clã {item.clanName}.</Txt>
+            <Row style={{ marginTop: 8 }}>
+              <Btn tone="primary" small block={false} onPress={() => navigate('clan')}>
+                Abrir clã
+              </Btn>
+            </Row>
+          </Card>
+        ))}
+        {invites.length > 0 ? (
           <CardList>
-            {notifications.map((item, index) => {
-              const unread = !item.read_at;
-              const decision =
-                item.kind === 'moderation_appeal_result' && typeof item.data?.decision === 'string'
-                  ? item.data.decision
-                  : null;
-              const decisionLabel = appealDecisionLabel(decision);
+            {invites.map((invite, index) => {
+              const inviter = invite.inviter_display_name ?? 'Jogador';
+              const expiry = inviteExpiryLabel(invite.expires_at);
+              const blocked = inviteBlocks[invite.id];
+              const rowError = inviteErrors[invite.id];
+              const busy = inviteBusy === invite.id;
               return (
-                <ListRow
-                  key={item.id}
-                  last={index === notifications.length - 1}
-                  onPress={() => open(item)}
-                >
-                  <View
-                    style={{
-                      width: 8,
-                      height: 8,
-                      borderRadius: 4,
-                      backgroundColor: unread ? palette.lime : palette.lineStrong,
-                    }}
+                <ListRow key={invite.id} last={index === invites.length - 1}>
+                  <IdentityBadge
+                    size={34}
+                    identity={identityFromSeed(invite.inviter_id)}
+                    palette={palette}
                   />
-                  <View style={{ flex: 1 }}>
-                    <Row between>
-                      <Text
-                        style={{ flex: 1, fontSize: 14, fontWeight: '800', color: palette.ink }}
-                      >
-                        {item.title}
-                      </Text>
-                      <Txt variant="tiny">{shortDateTime(item.created_at)}</Txt>
-                    </Row>
+                  <View style={{ flex: 1, gap: 6 }}>
                     <Text
                       numberOfLines={3}
-                      style={{ fontSize: 13, color: palette.muted, marginTop: 2 }}
+                      style={{
+                        fontSize: 14,
+                        lineHeight: 19,
+                        fontWeight: '800',
+                        color: palette.ink,
+                      }}
                     >
-                      {item.body}
+                      {`${inviter} convidou você para o clã ${invite.clan_name}`}
                     </Text>
-                    {decisionLabel ? (
-                      <View style={{ marginTop: 6 }}>
-                        <Badge tone={decision === 'ACCEPTED' ? 'green' : 'red'}>
-                          {decisionLabel}
-                        </Badge>
-                      </View>
+                    <Txt variant="tiny">{expiry ?? 'Convite válido por 7 dias.'}</Txt>
+                    {blocked ? (
+                      <Txt variant="tiny" color="red">
+                        {blocked.text}
+                      </Txt>
+                    ) : null}
+                    {rowError ? (
+                      <Txt variant="tiny" color="red">
+                        {rowError}
+                      </Txt>
+                    ) : null}
+                    {blocked?.showClan ? (
+                      <TextBtn onPress={() => navigate('clan')}>Ver meu clã</TextBtn>
+                    ) : null}
+                    {!blocked || !blocked.hideActions ? (
+                      <BtnRow>
+                        <Btn
+                          tone="primary"
+                          small
+                          disabled={actionsLocked || (!!blocked && !blocked.retryable)}
+                          onPress={() => void accept(invite)}
+                        >
+                          {busy && inviteBusyAction === 'accept' ? 'Aceitando.' : 'Aceitar'}
+                        </Btn>
+                        <Btn
+                          tone="ghost"
+                          small
+                          disabled={actionsLocked}
+                          onPress={() => void decline(invite)}
+                        >
+                          {busy && inviteBusyAction === 'decline' ? 'Recusando.' : 'Recusar'}
+                        </Btn>
+                      </BtnRow>
                     ) : null}
                   </View>
-                  {unread ? <Badge tone="lime">NOVA</Badge> : null}
                 </ListRow>
               );
             })}
           </CardList>
-        </>
-      ) : null}
-    </>
+        ) : null}
+
+        {failed && notifications.length === 0 ? (
+          <View style={{ gap: 6 }}>
+            <Notice tone="orange" icon="alert">
+              Não foi possível carregar o restante das notificações.
+            </Notice>
+            <TextBtn onPress={retry}>Tentar novamente</TextBtn>
+          </View>
+        ) : null}
+
+        {notifications.length > 0 ? (
+          <>
+            <Row between>
+              <Txt variant="tiny">Recentes</Txt>
+              {unreadNotifications > 0 ? (
+                <TextBtn onPress={() => markAllNotificationsRead().catch(() => undefined)}>
+                  Marcar lidas
+                </TextBtn>
+              ) : (
+                <Txt variant="tiny">Sem pendências</Txt>
+              )}
+            </Row>
+            {failed ? (
+              <Notice tone="orange" icon="alert">
+                Algumas notificações não carregaram.
+              </Notice>
+            ) : null}
+            <CardList>
+              {notifications.map((item, index) => {
+                const unread = !item.read_at;
+                const decision =
+                  item.kind === 'moderation_appeal_result' &&
+                  typeof item.data?.decision === 'string'
+                    ? item.data.decision
+                    : null;
+                const decisionLabel = appealDecisionLabel(decision);
+                return (
+                  <ListRow
+                    key={item.id}
+                    last={index === notifications.length - 1}
+                    onPress={() => open(item)}
+                  >
+                    <View
+                      style={{
+                        width: 8,
+                        height: 8,
+                        borderRadius: 4,
+                        backgroundColor: unread ? palette.lime : palette.lineStrong,
+                      }}
+                    />
+                    <View style={{ flex: 1 }}>
+                      <Row between>
+                        <Text
+                          style={{ flex: 1, fontSize: 14, fontWeight: '800', color: palette.ink }}
+                        >
+                          {item.title}
+                        </Text>
+                        <Txt variant="tiny">{shortDateTime(item.created_at)}</Txt>
+                      </Row>
+                      <Text
+                        numberOfLines={3}
+                        style={{ fontSize: 13, color: palette.muted, marginTop: 2 }}
+                      >
+                        {item.body}
+                      </Text>
+                      {decisionLabel ? (
+                        <View style={{ marginTop: 6 }}>
+                          <Badge tone={decision === 'ACCEPTED' ? 'green' : 'red'}>
+                            {decisionLabel}
+                          </Badge>
+                        </View>
+                      ) : null}
+                    </View>
+                    {unread ? <Badge tone="lime">NOVA</Badge> : null}
+                  </ListRow>
+                );
+              })}
+            </CardList>
+          </>
+        ) : null}
+      </>
+    </SkeletonSwap>
   );
 }
 
@@ -6769,7 +6877,12 @@ function ReportMessage() {
   if (loading) {
     return (
       <Page brandHeader title="Selecionar mensagens">
-        <LoadingState label="Buscando mensagens do lobby." variant="list" />
+        <SkeletonSwap
+          loading
+          skeleton={<LoadingState label="Buscando mensagens do lobby." variant="list" />}
+        >
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -6809,63 +6922,76 @@ function ReportMessage() {
 
   return (
     <Page brandHeader title="Selecionar mensagens">
-      <Txt variant="lead">
-        Escolha até 5 mensagens. A triagem é interna e usa apenas o contexto selecionado; não há
-        upload de mídia.
-      </Txt>
-      <CardList>
-        {messages.map((message, index) => {
-          const checked = selected.includes(message.id);
-          const mine = message.sender_id === session?.userId;
-          return (
-            <ListRow
-              key={message.id}
-              last={index === messages.length - 1}
-              onPress={() => toggle(message.id)}
-            >
-              <View
-                style={{
-                  width: 22,
-                  height: 22,
-                  borderRadius: 3,
-                  borderWidth: 2,
-                  borderColor: checked ? (dark ? palette.brand : palette.ink) : palette.lineStrong,
-                  backgroundColor: checked ? (dark ? palette.brand : palette.ink) : palette.surface,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Buscando mensagens do lobby." variant="list" />}
+      >
+        <Txt variant="lead">
+          Escolha até 5 mensagens. A triagem é interna e usa apenas o contexto selecionado; não há
+          upload de mídia.
+        </Txt>
+        <CardList>
+          {messages.map((message, index) => {
+            const checked = selected.includes(message.id);
+            const mine = message.sender_id === session?.userId;
+            return (
+              <ListRow
+                key={message.id}
+                last={index === messages.length - 1}
+                onPress={() => toggle(message.id)}
               >
-                {checked ? (
-                  <Text
-                    style={{
-                      color: dark ? palette.brandInk : palette.onInk,
-                      fontSize: 12,
-                      fontWeight: '900',
-                    }}
-                  >
-                    ✓
+                <View
+                  style={{
+                    width: 22,
+                    height: 22,
+                    borderRadius: 3,
+                    borderWidth: 2,
+                    borderColor: checked
+                      ? dark
+                        ? palette.brand
+                        : palette.ink
+                      : palette.lineStrong,
+                    backgroundColor: checked
+                      ? dark
+                        ? palette.brand
+                        : palette.ink
+                      : palette.surface,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  {checked ? (
+                    <Text
+                      style={{
+                        color: dark ? palette.brandInk : palette.onInk,
+                        fontSize: 12,
+                        fontWeight: '900',
+                      }}
+                    >
+                      ✓
+                    </Text>
+                  ) : null}
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+                    {mine ? 'Você' : 'Jogador'}
                   </Text>
-                ) : null}
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                  {mine ? 'Você' : 'Jogador'}
-                </Text>
-                <Text style={{ fontSize: 13, color: palette.muted, marginTop: 2 }}>
-                  {shortDateTime(message.created_at)} · {message.body}
-                </Text>
-              </View>
-            </ListRow>
-          );
-        })}
-      </CardList>
-      <Row between>
-        <Txt variant="tiny">{selected.length} de 5 selecionadas</Txt>
-        <Badge tone="blue">CONTEXTO DO LOBBY</Badge>
-      </Row>
-      <Btn tone="primary" onPress={attach} disabled={selected.length === 0}>
-        Anexar à denúncia
-      </Btn>
+                  <Text style={{ fontSize: 13, color: palette.muted, marginTop: 2 }}>
+                    {shortDateTime(message.created_at)} · {message.body}
+                  </Text>
+                </View>
+              </ListRow>
+            );
+          })}
+        </CardList>
+        <Row between>
+          <Txt variant="tiny">{selected.length} de 5 selecionadas</Txt>
+          <Badge tone="blue">CONTEXTO DO LOBBY</Badge>
+        </Row>
+        <Btn tone="primary" onPress={attach} disabled={selected.length === 0}>
+          Anexar à denúncia
+        </Btn>
+      </SkeletonSwap>
     </Page>
   );
 }
@@ -6956,7 +7082,12 @@ function ModerationStatus() {
   if (loading) {
     return (
       <Page brandHeader title="Moderação">
-        <LoadingState label="Buscando suas denúncias e medidas." variant="list" />
+        <SkeletonSwap
+          loading
+          skeleton={<LoadingState label="Buscando suas denúncias e medidas." variant="list" />}
+        >
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -6981,10 +7112,15 @@ function ModerationStatus() {
   if (!reports.length && !actions.length) {
     return (
       <Page brandHeader title="Moderação">
-        <EmptyState
-          title="Nenhuma denúncia ou medida"
-          text="Suas denúncias e medidas aparecem aqui. A triagem não é exposta."
-        />
+        <SkeletonSwap
+          loading={false}
+          skeleton={<LoadingState label="Buscando suas denúncias e medidas." variant="list" />}
+        >
+          <EmptyState
+            title="Nenhuma denúncia ou medida"
+            text="Suas denúncias e medidas aparecem aqui. A triagem não é exposta."
+          />
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -6993,120 +7129,125 @@ function ModerationStatus() {
 
   return (
     <Page brandHeader title="Moderação">
-      <Txt variant="lead">
-        Acompanhe apenas status, categoria, data e decisão. Prioridade, severidade e quem denunciou
-        não são expostos.
-      </Txt>
-      {actions.length ? (
-        <>
-          <Row between>
-            <Txt variant="h3">Medidas</Txt>
-            <Badge tone="blue">{actions.length}</Badge>
-          </Row>
-          <CardList>
-            {actions.map((action, index) => {
-              const canAppeal =
-                action.status !== 'REVOKED' && action.status !== 'EXPIRED' && !action.revoked_at;
-              return (
-                <ListRow key={action.id} last={index === actions.length - 1}>
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Buscando suas denúncias e medidas." variant="list" />}
+      >
+        <Txt variant="lead">
+          Acompanhe apenas status, categoria, data e decisão. Prioridade, severidade e quem
+          denunciou não são expostos.
+        </Txt>
+        {actions.length ? (
+          <>
+            <Row between>
+              <Txt variant="h3">Medidas</Txt>
+              <Badge tone="blue">{actions.length}</Badge>
+            </Row>
+            <CardList>
+              {actions.map((action, index) => {
+                const canAppeal =
+                  action.status !== 'REVOKED' && action.status !== 'EXPIRED' && !action.revoked_at;
+                return (
+                  <ListRow key={action.id} last={index === actions.length - 1}>
+                    <View style={{ flex: 1 }}>
+                      <Row between>
+                        <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+                          {moderationActionLabel(action.action_type)}
+                        </Text>
+                        <Badge tone={action.status === 'ACTIVE' ? 'orange' : 'default'}>
+                          {moderationStatusLabel(action.status)}
+                        </Badge>
+                      </Row>
+                      <Text style={{ fontSize: 13, color: palette.muted, marginTop: 2 }}>
+                        {shortDateTime(action.starts_at)}
+                        {action.ends_at ? ` · até ${shortDateTime(action.ends_at)}` : ''}
+                      </Text>
+                      {action.reason ? (
+                        <Text style={{ fontSize: 13, color: palette.muted, marginTop: 2 }}>
+                          Decisão: {action.reason}
+                        </Text>
+                      ) : null}
+                      {canAppeal ? (
+                        <View style={{ marginTop: 4 }}>
+                          <TextBtn onPress={() => setAppealActionId(action.id)}>Recorrer</TextBtn>
+                        </View>
+                      ) : null}
+                    </View>
+                  </ListRow>
+                );
+              })}
+            </CardList>
+          </>
+        ) : null}
+
+        {appealAction ? (
+          <Card>
+            <Txt variant="h3">Recurso · {moderationActionLabel(appealAction.action_type)}</Txt>
+            <Txt variant="tiny" style={{ marginTop: 4, marginBottom: 10 }}>
+              Explique por que a medida deve ser revista. Até 1.000 caracteres.
+            </Txt>
+            <Textarea
+              value={appealText}
+              onChangeText={setAppealText}
+              maxLength={1000}
+              placeholder="Motivo do recurso"
+            />
+            <View style={{ marginTop: 10 }}>
+              <BtnRow>
+                <Btn tone="ghost" onPress={() => setAppealActionId(null)}>
+                  Cancelar
+                </Btn>
+                <Btn tone="primary" onPress={submitAppeal} disabled={busy}>
+                  {busy ? 'Enviando…' : 'Enviar recurso'}
+                </Btn>
+              </BtnRow>
+            </View>
+          </Card>
+        ) : null}
+
+        {reports.length ? (
+          <>
+            <Row between>
+              <Txt variant="h3">Denúncias</Txt>
+              <Badge tone="blue">{reports.length}</Badge>
+            </Row>
+            <CardList>
+              {reports.map((report, index) => (
+                <ListRow key={report.id} last={index === reports.length - 1}>
                   <View style={{ flex: 1 }}>
                     <Row between>
                       <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                        {moderationActionLabel(action.action_type)}
+                        {reportCategoryLabel(report.category)}
                       </Text>
-                      <Badge tone={action.status === 'ACTIVE' ? 'orange' : 'default'}>
-                        {moderationStatusLabel(action.status)}
+                      <Badge tone={report.status === 'RESOLVED' ? 'green' : 'orange'}>
+                        {moderationStatusLabel(report.status)}
                       </Badge>
                     </Row>
                     <Text style={{ fontSize: 13, color: palette.muted, marginTop: 2 }}>
-                      {shortDateTime(action.starts_at)}
-                      {action.ends_at ? ` · até ${shortDateTime(action.ends_at)}` : ''}
+                      {shortDateTime(report.created_at)}
+                      {report.reviewed_at
+                        ? ` · revisada em ${shortDateTime(report.reviewed_at)}`
+                        : ''}
                     </Text>
-                    {action.reason ? (
+                    {report.decision_reason ? (
                       <Text style={{ fontSize: 13, color: palette.muted, marginTop: 2 }}>
-                        Decisão: {action.reason}
+                        Decisão: {report.decision_reason}
                       </Text>
-                    ) : null}
-                    {canAppeal ? (
-                      <View style={{ marginTop: 4 }}>
-                        <TextBtn onPress={() => setAppealActionId(action.id)}>Recorrer</TextBtn>
-                      </View>
-                    ) : null}
+                    ) : (
+                      <Text style={{ fontSize: 13, color: palette.muted, marginTop: 2 }}>
+                        Sem decisão publicada.
+                      </Text>
+                    )}
                   </View>
                 </ListRow>
-              );
-            })}
-          </CardList>
-        </>
-      ) : null}
-
-      {appealAction ? (
-        <Card>
-          <Txt variant="h3">Recurso · {moderationActionLabel(appealAction.action_type)}</Txt>
-          <Txt variant="tiny" style={{ marginTop: 4, marginBottom: 10 }}>
-            Explique por que a medida deve ser revista. Até 1.000 caracteres.
-          </Txt>
-          <Textarea
-            value={appealText}
-            onChangeText={setAppealText}
-            maxLength={1000}
-            placeholder="Motivo do recurso"
-          />
-          <View style={{ marginTop: 10 }}>
-            <BtnRow>
-              <Btn tone="ghost" onPress={() => setAppealActionId(null)}>
-                Cancelar
-              </Btn>
-              <Btn tone="primary" onPress={submitAppeal} disabled={busy}>
-                {busy ? 'Enviando…' : 'Enviar recurso'}
-              </Btn>
-            </BtnRow>
-          </View>
-        </Card>
-      ) : null}
-
-      {reports.length ? (
-        <>
-          <Row between>
-            <Txt variant="h3">Denúncias</Txt>
-            <Badge tone="blue">{reports.length}</Badge>
-          </Row>
-          <CardList>
-            {reports.map((report, index) => (
-              <ListRow key={report.id} last={index === reports.length - 1}>
-                <View style={{ flex: 1 }}>
-                  <Row between>
-                    <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                      {reportCategoryLabel(report.category)}
-                    </Text>
-                    <Badge tone={report.status === 'RESOLVED' ? 'green' : 'orange'}>
-                      {moderationStatusLabel(report.status)}
-                    </Badge>
-                  </Row>
-                  <Text style={{ fontSize: 13, color: palette.muted, marginTop: 2 }}>
-                    {shortDateTime(report.created_at)}
-                    {report.reviewed_at
-                      ? ` · revisada em ${shortDateTime(report.reviewed_at)}`
-                      : ''}
-                  </Text>
-                  {report.decision_reason ? (
-                    <Text style={{ fontSize: 13, color: palette.muted, marginTop: 2 }}>
-                      Decisão: {report.decision_reason}
-                    </Text>
-                  ) : (
-                    <Text style={{ fontSize: 13, color: palette.muted, marginTop: 2 }}>
-                      Sem decisão publicada.
-                    </Text>
-                  )}
-                </View>
-              </ListRow>
-            ))}
-          </CardList>
-        </>
-      ) : null}
-      <Notice tone="blue" icon="shield">
-        A triagem é interna. Uma denúncia isolada não gera punição automática.
-      </Notice>
+              ))}
+            </CardList>
+          </>
+        ) : null}
+        <Notice tone="blue" icon="shield">
+          A triagem é interna. Uma denúncia isolada não gera punição automática.
+        </Notice>
+      </SkeletonSwap>
     </Page>
   );
 }

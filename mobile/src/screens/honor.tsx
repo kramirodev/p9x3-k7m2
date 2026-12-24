@@ -28,6 +28,7 @@ import {
   Txt,
 } from '../ui/kit';
 import { Text } from '../ui/text';
+import { SkeletonSwap } from '../ui/SkeletonTransition';
 import { displayFamily } from '../ui/theme';
 
 type SubmitState = 'idle' | 'sending' | 'sent' | 'unavailable' | 'error';
@@ -138,7 +139,9 @@ export function HonorScreen() {
   if (loading) {
     return (
       <Page brandHeader title="Honrar jogadores">
-        <LoadingState label="Abrindo a partida." variant="list" />
+        <SkeletonSwap loading skeleton={<LoadingState label="Abrindo a partida." variant="list" />}>
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -221,140 +224,150 @@ export function HonorScreen() {
         )
       }
     >
-      <View style={{ gap: 4 }}>
-        <Text
-          style={{
-            fontFamily: displayFamily,
-            fontSize: 40,
-            lineHeight: 38,
-            letterSpacing: -0.6,
-            textTransform: 'uppercase',
-            color: palette.ink,
-          }}
-        >
-          Honre quem jogou bem
-        </Text>
-        <Text style={{ fontSize: 14, lineHeight: 20, color: palette.muted }}>
-          Escolha até 2 jogadores. Pode honrar colegas e adversários.
-        </Text>
-      </View>
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Abrindo a partida." variant="list" />}
+      >
+        <View style={{ gap: 4 }}>
+          <Text
+            style={{
+              fontFamily: displayFamily,
+              fontSize: 40,
+              lineHeight: 38,
+              letterSpacing: -0.6,
+              textTransform: 'uppercase',
+              color: palette.ink,
+            }}
+          >
+            Honre quem jogou bem
+          </Text>
+          <Text style={{ fontSize: 14, lineHeight: 20, color: palette.muted }}>
+            Escolha até 2 jogadores. Pode honrar colegas e adversários.
+          </Text>
+        </View>
 
-      {readOnly ? (
-        <Notice tone="lime" icon="check">
-          Honras enviadas. Você pode fechar esta tela; a lista fica somente leitura.
-          {selectedNames.length ? ` ${selectedNames.join(' · ')}.` : ''}
-        </Notice>
-      ) : null}
-      {skipped ? (
-        <Notice tone="blue" icon="info">
-          Você pulou a honra desta partida. Nada foi enviado.
-        </Notice>
-      ) : null}
-      {submitState === 'unavailable' ? (
-        <Notice tone="orange" icon="clock">
-          Honras em breve. Nenhuma honra foi registrada.
-        </Notice>
-      ) : null}
-      {error ? (
-        <Notice tone="orange" icon="alert">
-          {error}
-        </Notice>
-      ) : null}
-
-      <Row between gap={8}>
-        <Txt variant="label">Participantes</Txt>
-        <Badge>{`${selected.length} de ${HONOR_MAX}`}</Badge>
-      </Row>
-
-      <View style={{ gap: 8 }}>
-        {participants.length === 0 ? (
-          <Card tone="flat" padding={14}>
-            <Txt variant="tiny">Os participantes aparecem quando a partida carregar.</Txt>
-          </Card>
+        {readOnly ? (
+          <Notice tone="lime" icon="check">
+            Honras enviadas. Você pode fechar esta tela; a lista fica somente leitura.
+            {selectedNames.length ? ` ${selectedNames.join(' · ')}.` : ''}
+          </Notice>
         ) : null}
-        {participants.map((player) => {
-          const isSelf =
-            player.user_id === (profile?.user_id ?? session?.userId) ||
-            player.user_id === session?.userId;
-          const isSelected = selected.includes(player.user_id);
-          const disabled =
-            readOnly || isSelf || (!isSelected && atLimit) || submitState === 'sending';
-          const teamLabel =
-            myTeam == null ? 'Participante' : player.team === myTeam ? 'Seu time' : 'Adversário';
-          const tag = profileTagLabel(player.tag);
-          return (
-            <Pressable
-              key={player.user_id}
-              onPress={() =>
-                setSelected((current) =>
-                  toggleHonorSelection(
-                    current,
-                    player.user_id,
-                    profile?.user_id ?? session?.userId,
-                  ),
-                )
-              }
-              disabled={disabled}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: isSelected, disabled }}
-              accessibilityLabel={`${player.display_name ?? 'Jogador'}${isSelf ? ', você' : ''}, ${teamLabel}${isSelected ? ', selecionado' : ''}`}
-              style={({ pressed }) => ({
-                borderRadius: 16,
-                borderWidth: isSelected ? 2 : 1,
-                borderColor: isSelected ? palette.ink : palette.line,
-                backgroundColor: palette.surface,
-                padding: 12,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 10,
-                opacity: disabled && !isSelected ? 0.5 : pressed ? 0.9 : 1,
-              })}
-            >
-              <PlayerAvatar
-                size={40}
-                avatarUrl={player.avatar_url}
-                identity={identityFromSeed(player.user_id)}
-              />
-              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                <Text
-                  numberOfLines={1}
-                  style={{ fontSize: 14.5, lineHeight: 19, fontWeight: '800', color: palette.ink }}
-                >
-                  {player.display_name ?? 'Jogador'}
-                  {isSelf ? ' (Você)' : ''}
-                </Text>
-                <Text
-                  numberOfLines={1}
-                  style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}
-                >
-                  {tag} · {teamLabel}
-                  {player.level ? ` · ${player.level}` : ''}
-                </Text>
-              </View>
-              <View
-                style={{
-                  width: 24,
-                  height: 24,
-                  borderRadius: 12,
-                  borderWidth: 2,
-                  borderColor: isSelected ? palette.ink : palette.lineStrong,
-                  backgroundColor: isSelected ? palette.ink : 'transparent',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                {isSelected ? (
-                  <Text style={{ color: palette.onInk, fontSize: 13, fontWeight: '900' }}>✓</Text>
-                ) : null}
-              </View>
-            </Pressable>
-          );
-        })}
-      </View>
+        {skipped ? (
+          <Notice tone="blue" icon="info">
+            Você pulou a honra desta partida. Nada foi enviado.
+          </Notice>
+        ) : null}
+        {submitState === 'unavailable' ? (
+          <Notice tone="orange" icon="clock">
+            Honras em breve. Nenhuma honra foi registrada.
+          </Notice>
+        ) : null}
+        {error ? (
+          <Notice tone="orange" icon="alert">
+            {error}
+          </Notice>
+        ) : null}
 
-      <Txt variant="tiny">
-        Um único tipo de honra, sem contagem pública, sem MMR e sem honra negativa.
-      </Txt>
+        <Row between gap={8}>
+          <Txt variant="label">Participantes</Txt>
+          <Badge>{`${selected.length} de ${HONOR_MAX}`}</Badge>
+        </Row>
+
+        <View style={{ gap: 8 }}>
+          {participants.length === 0 ? (
+            <Card tone="flat" padding={14}>
+              <Txt variant="tiny">Os participantes aparecem quando a partida carregar.</Txt>
+            </Card>
+          ) : null}
+          {participants.map((player) => {
+            const isSelf =
+              player.user_id === (profile?.user_id ?? session?.userId) ||
+              player.user_id === session?.userId;
+            const isSelected = selected.includes(player.user_id);
+            const disabled =
+              readOnly || isSelf || (!isSelected && atLimit) || submitState === 'sending';
+            const teamLabel =
+              myTeam == null ? 'Participante' : player.team === myTeam ? 'Seu time' : 'Adversário';
+            const tag = profileTagLabel(player.tag);
+            return (
+              <Pressable
+                key={player.user_id}
+                onPress={() =>
+                  setSelected((current) =>
+                    toggleHonorSelection(
+                      current,
+                      player.user_id,
+                      profile?.user_id ?? session?.userId,
+                    ),
+                  )
+                }
+                disabled={disabled}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: isSelected, disabled }}
+                accessibilityLabel={`${player.display_name ?? 'Jogador'}${isSelf ? ', você' : ''}, ${teamLabel}${isSelected ? ', selecionado' : ''}`}
+                style={({ pressed }) => ({
+                  borderRadius: 16,
+                  borderWidth: isSelected ? 2 : 1,
+                  borderColor: isSelected ? palette.ink : palette.line,
+                  backgroundColor: palette.surface,
+                  padding: 12,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 10,
+                  opacity: disabled && !isSelected ? 0.5 : pressed ? 0.9 : 1,
+                })}
+              >
+                <PlayerAvatar
+                  size={40}
+                  avatarUrl={player.avatar_url}
+                  identity={identityFromSeed(player.user_id)}
+                />
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      fontSize: 14.5,
+                      lineHeight: 19,
+                      fontWeight: '800',
+                      color: palette.ink,
+                    }}
+                  >
+                    {player.display_name ?? 'Jogador'}
+                    {isSelf ? ' (Você)' : ''}
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}
+                  >
+                    {tag} · {teamLabel}
+                    {player.level ? ` · ${player.level}` : ''}
+                  </Text>
+                </View>
+                <View
+                  style={{
+                    width: 24,
+                    height: 24,
+                    borderRadius: 12,
+                    borderWidth: 2,
+                    borderColor: isSelected ? palette.ink : palette.lineStrong,
+                    backgroundColor: isSelected ? palette.ink : 'transparent',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  {isSelected ? (
+                    <Text style={{ color: palette.onInk, fontSize: 13, fontWeight: '900' }}>✓</Text>
+                  ) : null}
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <Txt variant="tiny">
+          Um único tipo de honra, sem contagem pública, sem MMR e sem honra negativa.
+        </Txt>
+      </SkeletonSwap>
     </Page>
   );
 }

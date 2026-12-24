@@ -51,6 +51,7 @@ import type { ScreenDef } from './types';
 import { shortDateTime } from '../ui/datetime';
 import { DateField } from '../ui/DateField';
 import { SectionTitle } from '../ui/editorial';
+import { SkeletonSwap } from '../ui/SkeletonTransition';
 import { Icon } from '../ui/icons';
 import {
   Badge,
@@ -836,7 +837,12 @@ export function LobbiesScreen({
   if (status === 'loading') {
     return (
       <Page brandHeader title="Lobbies">
-        <LoadingState label="Buscando lobbies abertos." variant="list" />
+        <SkeletonSwap
+          loading
+          skeleton={<LoadingState label="Buscando lobbies abertos." variant="list" />}
+        >
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -860,419 +866,437 @@ export function LobbiesScreen({
 
   return (
     <Page brandHeader title="Lobbies">
-      {stale ? (
-        <View style={{ gap: 8 }}>
-          <Notice tone="orange" icon="wifi-off">
-            Mostrando a última lista salva neste aparelho. A atualização falhou.
-          </Notice>
-          <Btn
-            small
-            block={false}
-            tone="ghost"
-            onPress={() => {
-              void fetchList(true, true);
-              void fetchOverview(true);
-            }}
-          >
-            Tentar atualizar
-          </Btn>
-        </View>
-      ) : null}
-      <Row between wrap gap={8}>
-        <Badge tone="lime">{`${totalOnAir} no ar`}</Badge>
-        <Txt variant="tiny" style={{ fontVariant: ['tabular-nums'] }}>
-          {`${plural(discoverable.length, 'lobby aberto', 'lobbies abertos')}`}
-        </Txt>
-      </Row>
-
-      {actionError ? (
-        <Notice tone="orange" icon="alert">
-          {actionError}
-        </Notice>
-      ) : null}
-
-      {filters.time.mode === 'profile' && availability.length === 0 ? (
-        <Notice tone="orange" icon="alert">
-          Seu perfil está sem janelas de disponibilidade. Limpe o horário do perfil ou cadastre uma
-          janela em Perfil.
-        </Notice>
-      ) : null}
-
-      <Card tone="flat" padding={14}>
-        <Pressable
-          onPress={() => setFiltersExpanded(!filtersExpanded)}
-          accessibilityRole="button"
-          accessibilityState={{ expanded: filtersExpanded }}
-          accessibilityLabel={`Filtros. ${
-            activeFilterCount === 0
-              ? 'Nenhum filtro ativo'
-              : `${activeFilterCount} ${activeFilterCount === 1 ? 'ativo' : 'ativos'}`
-          }. Toque para ${filtersExpanded ? 'recolher' : 'abrir'}.`}
-          style={({ pressed }) => ({
-            minHeight: 44,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 10,
-            opacity: pressed ? 0.8 : 1,
-          })}
-        >
-          <Icon name="filter" size={18} color={palette.ink} />
-          <Text
-            style={{ flex: 1, fontSize: 14, lineHeight: 19, fontWeight: '800', color: palette.ink }}
-          >
-            Filtros
-          </Text>
-          {activeFilterCount > 0 ? (
-            <Badge tone="lime">
-              {`${activeFilterCount} ${activeFilterCount === 1 ? 'ativo' : 'ativos'}`}
-            </Badge>
-          ) : (
-            <Txt variant="tiny">Nenhum ativo</Txt>
-          )}
-          <Text style={{ fontSize: 14, lineHeight: 19, color: palette.muted }}>
-            {filtersExpanded ? '▾' : '▸'}
-          </Text>
-        </Pressable>
-
-        {filtersExpanded ? (
-          <View style={{ gap: 12, marginTop: 10 }}>
-            <Field label="Esporte">
-              <ChipRow>
-                <Chip
-                  on={filters.sportId === null}
-                  onPress={() => setFilters({ ...filters, sportId: null })}
-                >
-                  Todos
-                </Chip>
-                {catalog.map((sport: Sport) => (
-                  <Chip
-                    key={sport.id}
-                    on={filters.sportId === sport.id}
-                    onPress={() => setFilters({ ...filters, sportId: sport.id })}
-                  >
-                    {sport.name}
-                  </Chip>
-                ))}
-              </ChipRow>
-            </Field>
-            <Field label="Horário">
-              <View style={{ gap: 10 }}>
-                <ChipRow>
-                  {LOBBY_TIME_FILTERS.map((option) => {
-                    const profileBlocked = option.id === 'profile' && availability.length === 0;
-                    return (
-                      <Chip
-                        key={option.id}
-                        on={filters.time.mode === option.id}
-                        disabled={profileBlocked}
-                        icon={profileBlocked ? 'lock' : undefined}
-                        onPress={() => {
-                          if (option.id === 'custom') {
-                            updateCustomTime({});
-                          } else if (filters.time.mode !== 'profile') {
-                            setFilters({ ...filters, time: { mode: 'profile' } });
-                          }
-                        }}
-                      >
-                        {option.label}
-                      </Chip>
-                    );
-                  })}
-                </ChipRow>
-                {customTime ? (
-                  <>
-                    <DateField
-                      label="Dia"
-                      value={customTime.date}
-                      onChange={(date) => updateCustomTime({ date })}
-                    />
-                    <Row gap={10} wrap>
-                      <View style={{ flexGrow: 1, flexBasis: 130, minWidth: 0 }}>
-                        <TimeField
-                          label="Início"
-                          value={customTime.start}
-                          onChange={(start) => updateCustomTime({ start })}
-                          accessibilityLabel="Horário de início do filtro"
-                        />
-                      </View>
-                      <View style={{ flexGrow: 1, flexBasis: 130, minWidth: 0 }}>
-                        <TimeField
-                          label="Fim"
-                          value={customTime.end}
-                          onChange={(end) => updateCustomTime({ end })}
-                          returnKeyType="done"
-                          accessibilityLabel="Horário de fim do filtro"
-                        />
-                      </View>
-                    </Row>
-                    <Txt variant="tiny">
-                      {customTimeComplete
-                        ? `Ativo: ${timeFilterLabel}. Fim antes do início vale para o dia seguinte.`
-                        : 'Informe início e fim no formato HH:MM para aplicar o filtro.'}
-                    </Txt>
-                  </>
-                ) : null}
-                {filters.time.mode === 'profile' && availability.length > 0 ? (
-                  <Txt variant="tiny">
-                    {`Usando ${plural(profileRangeCount, 'janela', 'janelas')} do seu perfil nos próximos ${LOBBY_PROFILE_HORIZON_DAYS} dias.`}
-                  </Txt>
-                ) : null}
-                {availability.length === 0 ? (
-                  <Txt variant="tiny">
-                    O horário do perfil usa as janelas da sua disponibilidade; cadastre uma em
-                    Perfil para habilitar.
-                  </Txt>
-                ) : null}
-                {filters.time.mode !== 'off' ? (
-                  <TextBtn onPress={() => setFilters({ ...filters, time: { mode: 'off' } })}>
-                    Limpar horário
-                  </TextBtn>
-                ) : (
-                  <Txt variant="tiny">Sem filtro de horário; mostra qualquer data.</Txt>
-                )}
-                <Txt variant="tiny">Fuso {LOBBY_TIME_ZONE}.</Txt>
-              </View>
-            </Field>
-            <Field label="Quadra">
-              <ChipRow>
-                {[
-                  { id: 'any' as const, label: 'Todas' },
-                  { id: 'PUBLIC' as const, label: 'Pública' },
-                  { id: 'PRIVATE' as const, label: 'Privada' },
-                ].map((option) => (
-                  <Chip
-                    key={option.id}
-                    on={filters.courtType === option.id}
-                    onPress={() => setFilters({ ...filters, courtType: option.id })}
-                  >
-                    {option.label}
-                  </Chip>
-                ))}
-              </ChipRow>
-            </Field>
-            <Field label="Nível">
-              <ChipRow>
-                {[
-                  { id: 'any' as const, label: 'Todos' },
-                  { id: 'beginner' as const, label: 'Iniciante' },
-                  { id: 'intermediate' as const, label: 'Intermediário' },
-                  { id: 'advanced' as const, label: 'Avançado' },
-                ].map((option) => (
-                  <Chip
-                    key={option.id}
-                    on={filters.level === option.id}
-                    onPress={() => setFilters({ ...filters, level: option.id })}
-                  >
-                    {option.label}
-                  </Chip>
-                ))}
-              </ChipRow>
-            </Field>
-            <Field label="Modo">
-              <Seg>
-                {[
-                  { id: 'all' as const, label: 'Todos' },
-                  { id: 'AUTO' as const, label: 'Entrar direto' },
-                  { id: 'APPROVAL' as const, label: 'Pedir entrada' },
-                ].map((option) => (
-                  <SegBtn
-                    key={option.id}
-                    on={filters.mode === option.id}
-                    onPress={() => setFilters({ ...filters, mode: option.id })}
-                  >
-                    {option.label}
-                  </SegBtn>
-                ))}
-              </Seg>
-            </Field>
-            <Txt variant="tiny">
-              Cidade e região não entram nos filtros dos lobbies; a lista mostra o que está aberto.
-            </Txt>
-            {filtersActive ? (
-              <TextBtn onPress={() => setFilters(DEFAULT_LOBBY_FILTERS)}>Limpar filtros</TextBtn>
-            ) : null}
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Buscando lobbies abertos." variant="list" />}
+      >
+        {stale ? (
+          <View style={{ gap: 8 }}>
+            <Notice tone="orange" icon="wifi-off">
+              Mostrando a última lista salva neste aparelho. A atualização falhou.
+            </Notice>
+            <Btn
+              small
+              block={false}
+              tone="ghost"
+              onPress={() => {
+                void fetchList(true, true);
+                void fetchOverview(true);
+              }}
+            >
+              Tentar atualizar
+            </Btn>
           </View>
         ) : null}
-      </Card>
+        <Row between wrap gap={8}>
+          <Badge tone="lime">{`${totalOnAir} no ar`}</Badge>
+          <Txt variant="tiny" style={{ fontVariant: ['tabular-nums'] }}>
+            {`${plural(discoverable.length, 'lobby aberto', 'lobbies abertos')}`}
+          </Txt>
+        </Row>
 
-      {mine.length || ownerPending.length || visibleRequests.length ? (
-        <View style={{ gap: 12 }}>
-          {mine.length ? (
-            <View style={{ gap: 10 }}>
-              <SectionTitle right={<Badge>{mine.length}</Badge>}>Seus lobbies</SectionTitle>
-              {mine.map((lobby) => (
-                <Card key={lobby.id} tone="flat" padding={14}>
-                  <View style={{ gap: 8 }}>
-                    <Row between gap={8} wrap>
-                      <Row gap={6} wrap>
-                        <Badge tone="blue">{lobbyModeLabel(lobby.queue_join_mode)}</Badge>
-                        <Badge tone={lobbyStatusTone(lobby.status)}>
-                          {lobbyStatusLabel(lobby.status)}
-                        </Badge>
-                        {lobby.viewer.is_owner ? <Badge>Dono</Badge> : <Badge>Participante</Badge>}
-                      </Row>
-                      <Txt variant="tiny" style={{ fontVariant: ['tabular-nums'] }}>
-                        {`${lobby.participant_count}/${lobby.max_players}`}
-                      </Txt>
-                    </Row>
-                    <Text
-                      style={{
-                        fontSize: 15,
-                        lineHeight: 20,
-                        fontWeight: '800',
-                        color: palette.ink,
-                      }}
+        {actionError ? (
+          <Notice tone="orange" icon="alert">
+            {actionError}
+          </Notice>
+        ) : null}
+
+        {filters.time.mode === 'profile' && availability.length === 0 ? (
+          <Notice tone="orange" icon="alert">
+            Seu perfil está sem janelas de disponibilidade. Limpe o horário do perfil ou cadastre
+            uma janela em Perfil.
+          </Notice>
+        ) : null}
+
+        <Card tone="flat" padding={14}>
+          <Pressable
+            onPress={() => setFiltersExpanded(!filtersExpanded)}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: filtersExpanded }}
+            accessibilityLabel={`Filtros. ${
+              activeFilterCount === 0
+                ? 'Nenhum filtro ativo'
+                : `${activeFilterCount} ${activeFilterCount === 1 ? 'ativo' : 'ativos'}`
+            }. Toque para ${filtersExpanded ? 'recolher' : 'abrir'}.`}
+            style={({ pressed }) => ({
+              minHeight: 44,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 10,
+              opacity: pressed ? 0.8 : 1,
+            })}
+          >
+            <Icon name="filter" size={18} color={palette.ink} />
+            <Text
+              style={{
+                flex: 1,
+                fontSize: 14,
+                lineHeight: 19,
+                fontWeight: '800',
+                color: palette.ink,
+              }}
+            >
+              Filtros
+            </Text>
+            {activeFilterCount > 0 ? (
+              <Badge tone="lime">
+                {`${activeFilterCount} ${activeFilterCount === 1 ? 'ativo' : 'ativos'}`}
+              </Badge>
+            ) : (
+              <Txt variant="tiny">Nenhum ativo</Txt>
+            )}
+            <Text style={{ fontSize: 14, lineHeight: 19, color: palette.muted }}>
+              {filtersExpanded ? '▾' : '▸'}
+            </Text>
+          </Pressable>
+
+          {filtersExpanded ? (
+            <View style={{ gap: 12, marginTop: 10 }}>
+              <Field label="Esporte">
+                <ChipRow>
+                  <Chip
+                    on={filters.sportId === null}
+                    onPress={() => setFilters({ ...filters, sportId: null })}
+                  >
+                    Todos
+                  </Chip>
+                  {catalog.map((sport: Sport) => (
+                    <Chip
+                      key={sport.id}
+                      on={filters.sportId === sport.id}
+                      onPress={() => setFilters({ ...filters, sportId: sport.id })}
                     >
-                      {`${lobby.sport.name} · ${lobby.format.name}`}
-                    </Text>
-                    <LobbyFacts lobby={lobby} />
-                    <BtnRow>
-                      <Btn
-                        small
-                        tone="ghost"
-                        onPress={() => nav.go('lobby-view', { lobbyId: lobby.id })}
-                      >
-                        Abrir
-                      </Btn>
-                      {lobby.viewer.is_owner ? (
-                        <Btn
-                          small
-                          tone="danger"
-                          disabled={action === `${lobby.id}:cancel` || lobby.status === 'CONFIRMED'}
-                          onPress={() => cancel(lobby)}
+                      {sport.name}
+                    </Chip>
+                  ))}
+                </ChipRow>
+              </Field>
+              <Field label="Horário">
+                <View style={{ gap: 10 }}>
+                  <ChipRow>
+                    {LOBBY_TIME_FILTERS.map((option) => {
+                      const profileBlocked = option.id === 'profile' && availability.length === 0;
+                      return (
+                        <Chip
+                          key={option.id}
+                          on={filters.time.mode === option.id}
+                          disabled={profileBlocked}
+                          icon={profileBlocked ? 'lock' : undefined}
+                          onPress={() => {
+                            if (option.id === 'custom') {
+                              updateCustomTime({});
+                            } else if (filters.time.mode !== 'profile') {
+                              setFilters({ ...filters, time: { mode: 'profile' } });
+                            }
+                          }}
                         >
-                          {action === `${lobby.id}:cancel` ? 'Cancelando…' : 'Cancelar'}
-                        </Btn>
-                      ) : lobby.status === 'OPEN' || lobby.status === 'FULL' ? (
+                          {option.label}
+                        </Chip>
+                      );
+                    })}
+                  </ChipRow>
+                  {customTime ? (
+                    <>
+                      <DateField
+                        label="Dia"
+                        value={customTime.date}
+                        onChange={(date) => updateCustomTime({ date })}
+                      />
+                      <Row gap={10} wrap>
+                        <View style={{ flexGrow: 1, flexBasis: 130, minWidth: 0 }}>
+                          <TimeField
+                            label="Início"
+                            value={customTime.start}
+                            onChange={(start) => updateCustomTime({ start })}
+                            accessibilityLabel="Horário de início do filtro"
+                          />
+                        </View>
+                        <View style={{ flexGrow: 1, flexBasis: 130, minWidth: 0 }}>
+                          <TimeField
+                            label="Fim"
+                            value={customTime.end}
+                            onChange={(end) => updateCustomTime({ end })}
+                            returnKeyType="done"
+                            accessibilityLabel="Horário de fim do filtro"
+                          />
+                        </View>
+                      </Row>
+                      <Txt variant="tiny">
+                        {customTimeComplete
+                          ? `Ativo: ${timeFilterLabel}. Fim antes do início vale para o dia seguinte.`
+                          : 'Informe início e fim no formato HH:MM para aplicar o filtro.'}
+                      </Txt>
+                    </>
+                  ) : null}
+                  {filters.time.mode === 'profile' && availability.length > 0 ? (
+                    <Txt variant="tiny">
+                      {`Usando ${plural(profileRangeCount, 'janela', 'janelas')} do seu perfil nos próximos ${LOBBY_PROFILE_HORIZON_DAYS} dias.`}
+                    </Txt>
+                  ) : null}
+                  {availability.length === 0 ? (
+                    <Txt variant="tiny">
+                      O horário do perfil usa as janelas da sua disponibilidade; cadastre uma em
+                      Perfil para habilitar.
+                    </Txt>
+                  ) : null}
+                  {filters.time.mode !== 'off' ? (
+                    <TextBtn onPress={() => setFilters({ ...filters, time: { mode: 'off' } })}>
+                      Limpar horário
+                    </TextBtn>
+                  ) : (
+                    <Txt variant="tiny">Sem filtro de horário; mostra qualquer data.</Txt>
+                  )}
+                  <Txt variant="tiny">Fuso {LOBBY_TIME_ZONE}.</Txt>
+                </View>
+              </Field>
+              <Field label="Quadra">
+                <ChipRow>
+                  {[
+                    { id: 'any' as const, label: 'Todas' },
+                    { id: 'PUBLIC' as const, label: 'Pública' },
+                    { id: 'PRIVATE' as const, label: 'Privada' },
+                  ].map((option) => (
+                    <Chip
+                      key={option.id}
+                      on={filters.courtType === option.id}
+                      onPress={() => setFilters({ ...filters, courtType: option.id })}
+                    >
+                      {option.label}
+                    </Chip>
+                  ))}
+                </ChipRow>
+              </Field>
+              <Field label="Nível">
+                <ChipRow>
+                  {[
+                    { id: 'any' as const, label: 'Todos' },
+                    { id: 'beginner' as const, label: 'Iniciante' },
+                    { id: 'intermediate' as const, label: 'Intermediário' },
+                    { id: 'advanced' as const, label: 'Avançado' },
+                  ].map((option) => (
+                    <Chip
+                      key={option.id}
+                      on={filters.level === option.id}
+                      onPress={() => setFilters({ ...filters, level: option.id })}
+                    >
+                      {option.label}
+                    </Chip>
+                  ))}
+                </ChipRow>
+              </Field>
+              <Field label="Modo">
+                <Seg>
+                  {[
+                    { id: 'all' as const, label: 'Todos' },
+                    { id: 'AUTO' as const, label: 'Entrar direto' },
+                    { id: 'APPROVAL' as const, label: 'Pedir entrada' },
+                  ].map((option) => (
+                    <SegBtn
+                      key={option.id}
+                      on={filters.mode === option.id}
+                      onPress={() => setFilters({ ...filters, mode: option.id })}
+                    >
+                      {option.label}
+                    </SegBtn>
+                  ))}
+                </Seg>
+              </Field>
+              <Txt variant="tiny">
+                Cidade e região não entram nos filtros dos lobbies; a lista mostra o que está
+                aberto.
+              </Txt>
+              {filtersActive ? (
+                <TextBtn onPress={() => setFilters(DEFAULT_LOBBY_FILTERS)}>Limpar filtros</TextBtn>
+              ) : null}
+            </View>
+          ) : null}
+        </Card>
+
+        {mine.length || ownerPending.length || visibleRequests.length ? (
+          <View style={{ gap: 12 }}>
+            {mine.length ? (
+              <View style={{ gap: 10 }}>
+                <SectionTitle right={<Badge>{mine.length}</Badge>}>Seus lobbies</SectionTitle>
+                {mine.map((lobby) => (
+                  <Card key={lobby.id} tone="flat" padding={14}>
+                    <View style={{ gap: 8 }}>
+                      <Row between gap={8} wrap>
+                        <Row gap={6} wrap>
+                          <Badge tone="blue">{lobbyModeLabel(lobby.queue_join_mode)}</Badge>
+                          <Badge tone={lobbyStatusTone(lobby.status)}>
+                            {lobbyStatusLabel(lobby.status)}
+                          </Badge>
+                          {lobby.viewer.is_owner ? (
+                            <Badge>Dono</Badge>
+                          ) : (
+                            <Badge>Participante</Badge>
+                          )}
+                        </Row>
+                        <Txt variant="tiny" style={{ fontVariant: ['tabular-nums'] }}>
+                          {`${lobby.participant_count}/${lobby.max_players}`}
+                        </Txt>
+                      </Row>
+                      <Text
+                        style={{
+                          fontSize: 15,
+                          lineHeight: 20,
+                          fontWeight: '800',
+                          color: palette.ink,
+                        }}
+                      >
+                        {`${lobby.sport.name} · ${lobby.format.name}`}
+                      </Text>
+                      <LobbyFacts lobby={lobby} />
+                      <BtnRow>
                         <Btn
                           small
                           tone="ghost"
-                          disabled={action === `${lobby.id}:leave`}
-                          onPress={() => leave(lobby)}
+                          onPress={() => nav.go('lobby-view', { lobbyId: lobby.id })}
                         >
-                          {action === `${lobby.id}:leave` ? 'Saindo…' : 'Sair'}
+                          Abrir
                         </Btn>
-                      ) : null}
-                    </BtnRow>
-                  </View>
+                        {lobby.viewer.is_owner ? (
+                          <Btn
+                            small
+                            tone="danger"
+                            disabled={
+                              action === `${lobby.id}:cancel` || lobby.status === 'CONFIRMED'
+                            }
+                            onPress={() => cancel(lobby)}
+                          >
+                            {action === `${lobby.id}:cancel` ? 'Cancelando…' : 'Cancelar'}
+                          </Btn>
+                        ) : lobby.status === 'OPEN' || lobby.status === 'FULL' ? (
+                          <Btn
+                            small
+                            tone="ghost"
+                            disabled={action === `${lobby.id}:leave`}
+                            onPress={() => leave(lobby)}
+                          >
+                            {action === `${lobby.id}:leave` ? 'Saindo…' : 'Sair'}
+                          </Btn>
+                        ) : null}
+                      </BtnRow>
+                    </View>
+                  </Card>
+                ))}
+              </View>
+            ) : null}
+
+            {ownerPending.length ? (
+              <View style={{ gap: 10 }}>
+                <SectionTitle right={<Badge tone="orange">{ownerPending.length}</Badge>}>
+                  Pedidos para você
+                </SectionTitle>
+                <Card tone="flat" padding={0}>
+                  {ownerPending.map(({ lobbyId, request }, index) => (
+                    <View
+                      key={request.id}
+                      style={{
+                        paddingHorizontal: 14,
+                        paddingVertical: 12,
+                        borderBottomWidth: index === ownerPending.length - 1 ? 0 : 1,
+                        borderBottomColor: palette.line,
+                      }}
+                    >
+                      <RequestRow
+                        request={request}
+                        lobby={lobbyById.get(lobbyId)}
+                        busy={
+                          action === `${request.id}:approve` || action === `${request.id}:decline`
+                        }
+                        onApprove={() => decideRequest(lobbyId, request, 'approve')}
+                        onDecline={() => decideRequest(lobbyId, request, 'decline')}
+                      />
+                    </View>
+                  ))}
                 </Card>
+              </View>
+            ) : null}
+
+            {visibleRequests.length ? (
+              <View style={{ gap: 10 }}>
+                <SectionTitle right={<Badge>{visibleRequests.length}</Badge>}>
+                  Seus pedidos
+                </SectionTitle>
+                <Card tone="flat" padding={0}>
+                  {visibleRequests.map((request, index) => (
+                    <View
+                      key={request.id}
+                      style={{
+                        paddingHorizontal: 14,
+                        paddingVertical: 12,
+                        borderBottomWidth: index === visibleRequests.length - 1 ? 0 : 1,
+                        borderBottomColor: palette.line,
+                      }}
+                    >
+                      <RequestRow
+                        request={request}
+                        lobby={lobbyById.get(request.lobby_id)}
+                        busy={action === `${request.id}:withdraw`}
+                        onWithdraw={
+                          request.status === 'PENDING' ? () => withdraw(request) : undefined
+                        }
+                      />
+                    </View>
+                  ))}
+                </Card>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+
+        <View style={{ gap: 12 }}>
+          <SectionTitle
+            right={
+              listRefreshing ? (
+                <Badge>Atualizando…</Badge>
+              ) : (
+                <Badge tone="lime">{discoverable.length}</Badge>
+              )
+            }
+          >
+            Abertos agora
+          </SectionTitle>
+          {discoverable.length === 0 ? (
+            <EmptyState
+              title={filtersActive ? 'Nenhum lobby com esses filtros' : 'Nenhum lobby aberto agora'}
+              text={
+                filtersActive
+                  ? 'Tire um filtro ou crie o seu lobby para abrir uma vaga.'
+                  : 'Assim que alguém abrir um lobby, ele aparece aqui.'
+              }
+            />
+          ) : (
+            <View style={{ gap: 10 }}>
+              {discoverable.map((lobby) => (
+                <LobbyRowCard
+                  key={lobby.id}
+                  lobby={lobby}
+                  suggestion={suggestions[lobby.id]}
+                  busy={action === `${lobby.id}:join` || action === `${lobby.id}:request`}
+                  onOpen={() => nav.go('lobby-view', { lobbyId: lobby.id })}
+                  onJoin={() => join(lobby)}
+                  onRequest={() => requestJoin(lobby)}
+                />
               ))}
             </View>
-          ) : null}
-
-          {ownerPending.length ? (
-            <View style={{ gap: 10 }}>
-              <SectionTitle right={<Badge tone="orange">{ownerPending.length}</Badge>}>
-                Pedidos para você
-              </SectionTitle>
-              <Card tone="flat" padding={0}>
-                {ownerPending.map(({ lobbyId, request }, index) => (
-                  <View
-                    key={request.id}
-                    style={{
-                      paddingHorizontal: 14,
-                      paddingVertical: 12,
-                      borderBottomWidth: index === ownerPending.length - 1 ? 0 : 1,
-                      borderBottomColor: palette.line,
-                    }}
-                  >
-                    <RequestRow
-                      request={request}
-                      lobby={lobbyById.get(lobbyId)}
-                      busy={
-                        action === `${request.id}:approve` || action === `${request.id}:decline`
-                      }
-                      onApprove={() => decideRequest(lobbyId, request, 'approve')}
-                      onDecline={() => decideRequest(lobbyId, request, 'decline')}
-                    />
-                  </View>
-                ))}
-              </Card>
-            </View>
-          ) : null}
-
-          {visibleRequests.length ? (
-            <View style={{ gap: 10 }}>
-              <SectionTitle right={<Badge>{visibleRequests.length}</Badge>}>
-                Seus pedidos
-              </SectionTitle>
-              <Card tone="flat" padding={0}>
-                {visibleRequests.map((request, index) => (
-                  <View
-                    key={request.id}
-                    style={{
-                      paddingHorizontal: 14,
-                      paddingVertical: 12,
-                      borderBottomWidth: index === visibleRequests.length - 1 ? 0 : 1,
-                      borderBottomColor: palette.line,
-                    }}
-                  >
-                    <RequestRow
-                      request={request}
-                      lobby={lobbyById.get(request.lobby_id)}
-                      busy={action === `${request.id}:withdraw`}
-                      onWithdraw={
-                        request.status === 'PENDING' ? () => withdraw(request) : undefined
-                      }
-                    />
-                  </View>
-                ))}
-              </Card>
-            </View>
+          )}
+          {hasMore ? (
+            <Btn tone="ghost" onPress={() => void loadMore()} disabled={loadingMore}>
+              {loadingMore ? 'Carregando…' : 'Carregar mais'}
+            </Btn>
           ) : null}
         </View>
-      ) : null}
 
-      <View style={{ gap: 12 }}>
-        <SectionTitle
-          right={
-            listRefreshing ? (
-              <Badge>Atualizando…</Badge>
-            ) : (
-              <Badge tone="lime">{discoverable.length}</Badge>
-            )
-          }
-        >
-          Abertos agora
-        </SectionTitle>
-        {discoverable.length === 0 ? (
-          <EmptyState
-            title={filtersActive ? 'Nenhum lobby com esses filtros' : 'Nenhum lobby aberto agora'}
-            text={
-              filtersActive
-                ? 'Tire um filtro ou crie o seu lobby para abrir uma vaga.'
-                : 'Assim que alguém abrir um lobby, ele aparece aqui.'
-            }
-          />
-        ) : (
-          <View style={{ gap: 10 }}>
-            {discoverable.map((lobby) => (
-              <LobbyRowCard
-                key={lobby.id}
-                lobby={lobby}
-                suggestion={suggestions[lobby.id]}
-                busy={action === `${lobby.id}:join` || action === `${lobby.id}:request`}
-                onOpen={() => nav.go('lobby-view', { lobbyId: lobby.id })}
-                onJoin={() => join(lobby)}
-                onRequest={() => requestJoin(lobby)}
-              />
-            ))}
-          </View>
-        )}
-        {hasMore ? (
-          <Btn tone="ghost" onPress={() => void loadMore()} disabled={loadingMore}>
-            {loadingMore ? 'Carregando…' : 'Carregar mais'}
-          </Btn>
-        ) : null}
-      </View>
-
-      <Btn tone="primary" icon="plus" onPress={() => nav.go('lobby-create')}>
-        Criar lobby
-      </Btn>
-      <Txt variant="tiny">
-        Lobby só de convidados é grátis. Abrir à fila casual usa 1 Chave de Lobby; a chave volta se
-        o lobby for cancelado antes de confirmar.
-      </Txt>
+        <Btn tone="primary" icon="plus" onPress={() => nav.go('lobby-create')}>
+          Criar lobby
+        </Btn>
+        <Txt variant="tiny">
+          Lobby só de convidados é grátis. Abrir à fila casual usa 1 Chave de Lobby; a chave volta
+          se o lobby for cancelado antes de confirmar.
+        </Txt>
+      </SkeletonSwap>
     </Page>
   );
 }
@@ -1372,7 +1396,9 @@ export function LobbyViewScreen() {
   if (status === 'loading') {
     return (
       <Page brandHeader title="Lobby">
-        <LoadingState label="Buscando o lobby." variant="list" />
+        <SkeletonSwap loading skeleton={<LoadingState label="Buscando o lobby." variant="list" />}>
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -1420,298 +1446,303 @@ export function LobbyViewScreen() {
 
   return (
     <Page brandHeader title="Lobby">
-      {actionError ? (
-        <Notice tone="orange" icon="alert">
-          {actionError}
-        </Notice>
-      ) : null}
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Buscando o lobby." variant="list" />}
+      >
+        {actionError ? (
+          <Notice tone="orange" icon="alert">
+            {actionError}
+          </Notice>
+        ) : null}
 
-      <View style={{ gap: 8 }}>
-        <Row between wrap gap={8}>
-          <Row gap={6} wrap>
-            <Badge tone={detail.queue_join_mode === 'AUTO' ? 'blue' : 'orange'}>
-              {lobbyModeLabel(detail.queue_join_mode)}
-            </Badge>
-            <Badge tone={lobbyStatusTone(detail.status)}>{lobbyStatusLabel(detail.status)}</Badge>
+        <View style={{ gap: 8 }}>
+          <Row between wrap gap={8}>
+            <Row gap={6} wrap>
+              <Badge tone={detail.queue_join_mode === 'AUTO' ? 'blue' : 'orange'}>
+                {lobbyModeLabel(detail.queue_join_mode)}
+              </Badge>
+              <Badge tone={lobbyStatusTone(detail.status)}>{lobbyStatusLabel(detail.status)}</Badge>
+            </Row>
+            <Txt variant="tiny" style={{ fontVariant: ['tabular-nums'] }}>
+              {`${detail.participant_count}/${detail.max_players}`}
+            </Txt>
           </Row>
-          <Txt variant="tiny" style={{ fontVariant: ['tabular-nums'] }}>
-            {`${detail.participant_count}/${detail.max_players}`}
+          <Text
+            style={{
+              fontFamily: displayFamily,
+              fontSize: 34,
+              lineHeight: 34,
+              letterSpacing: -0.4,
+              textTransform: 'uppercase',
+              color: palette.ink,
+              includeFontPadding: false,
+            }}
+          >
+            {`${detail.sport.name} ${detail.format.name}`}
+          </Text>
+          <Txt variant="tiny">
+            {`${shortDateTime(detail.scheduled_start_at)} · ${detail.duration_minutes} min · ${lobbySpotsLabel(
+              detail,
+            )}`}
           </Txt>
-        </Row>
-        <Text
-          style={{
-            fontFamily: displayFamily,
-            fontSize: 34,
-            lineHeight: 34,
-            letterSpacing: -0.4,
-            textTransform: 'uppercase',
-            color: palette.ink,
-            includeFontPadding: false,
-          }}
-        >
-          {`${detail.sport.name} ${detail.format.name}`}
-        </Text>
-        <Txt variant="tiny">
-          {`${shortDateTime(detail.scheduled_start_at)} · ${detail.duration_minutes} min · ${lobbySpotsLabel(
-            detail,
-          )}`}
-        </Txt>
-      </View>
+        </View>
 
-      <Card tone="flat" padding={14}>
-        <Kv label="Quadra" value={lobbyCourtLabel(detail.court_type)} />
-        <Kv label="Nível" value={lobbyLevelLabel(detail.level)} />
-        <Kv label="Jogadores" value={`${detail.participant_count} de ${detail.max_players}`} />
-        <Kv label="Mínimo" value={`${detail.min_players} jogadores`} />
-        <Kv label="Dono" value={playerHandle(detail.owner.display_name, detail.owner.tag)} />
-        <Kv label="Ingressos" value={tickets} />
-        <Kv label="Fim" value={shortDateTime(detail.scheduled_end_at)} />
-      </Card>
+        <Card tone="flat" padding={14}>
+          <Kv label="Quadra" value={lobbyCourtLabel(detail.court_type)} />
+          <Kv label="Nível" value={lobbyLevelLabel(detail.level)} />
+          <Kv label="Jogadores" value={`${detail.participant_count} de ${detail.max_players}`} />
+          <Kv label="Mínimo" value={`${detail.min_players} jogadores`} />
+          <Kv label="Dono" value={playerHandle(detail.owner.display_name, detail.owner.tag)} />
+          <Kv label="Ingressos" value={tickets} />
+          <Kv label="Fim" value={shortDateTime(detail.scheduled_end_at)} />
+        </Card>
 
-      {isOwner && pendingRequests.length ? (
+        {isOwner && pendingRequests.length ? (
+          <View style={{ gap: 10 }}>
+            <SectionTitle right={<Badge tone="orange">{pendingRequests.length}</Badge>}>
+              Pedidos pendentes
+            </SectionTitle>
+            <Card tone="flat" padding={0}>
+              {pendingRequests.map((request, index) => (
+                <View
+                  key={request.id}
+                  style={{
+                    paddingHorizontal: 14,
+                    paddingVertical: 12,
+                    borderBottomWidth: index === pendingRequests.length - 1 ? 0 : 1,
+                    borderBottomColor: palette.line,
+                  }}
+                >
+                  <RequestRow
+                    request={request}
+                    lobby={detail}
+                    busy={action === `${request.id}:approve` || action === `${request.id}:decline`}
+                    onApprove={() =>
+                      void runAction(
+                        `${request.id}:approve`,
+                        () =>
+                          api.closedLobbies.approveJoinRequest(
+                            session.accessToken,
+                            detail.id,
+                            request.id,
+                          ),
+                        'Pedido aprovado.',
+                      )
+                    }
+                    onDecline={() =>
+                      void runAction(
+                        `${request.id}:decline`,
+                        () =>
+                          api.closedLobbies.declineJoinRequest(
+                            session.accessToken,
+                            detail.id,
+                            request.id,
+                          ),
+                        'Pedido recusado.',
+                      )
+                    }
+                  />
+                </View>
+              ))}
+            </Card>
+          </View>
+        ) : null}
+
+        {ownPending ? (
+          <Notice tone="blue" icon="info">
+            Seu pedido está pendente com o dono.
+          </Notice>
+        ) : null}
+
+        {showInviteSection ? (
+          <View style={{ gap: 10 }}>
+            <SectionTitle
+              right={
+                pendingLobbyInvites.length ? (
+                  <Badge tone="orange">{pendingLobbyInvites.length}</Badge>
+                ) : undefined
+              }
+            >
+              {canInviteFriends ? 'Convidar amigos' : 'Convites do lobby'}
+            </SectionTitle>
+            {canInviteFriends ? (
+              <>
+                <Btn
+                  tone="primary"
+                  icon="plus"
+                  onPress={() => nav.go('lobby-invite', { lobbyId: detail.id })}
+                >
+                  Convidar amigos
+                </Btn>
+                <Txt variant="tiny">
+                  Só amigos aceitos podem ser convidados. O convite não garante vaga.
+                </Txt>
+              </>
+            ) : null}
+            {lobbyInvites.length ? (
+              <Card tone="flat" padding={0}>
+                {lobbyInvites.map((invite, index) => {
+                  const mine = invite.invitee_id === session.userId;
+                  const pending = isLobbyInvitePending(invite);
+                  return (
+                    <View
+                      key={invite.id}
+                      style={{
+                        paddingHorizontal: 14,
+                        paddingVertical: 12,
+                        borderBottomWidth: index === lobbyInvites.length - 1 ? 0 : 1,
+                        borderBottomColor: palette.line,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                      }}
+                    >
+                      <View style={{ flex: 1, gap: 3 }}>
+                        <Text
+                          numberOfLines={1}
+                          style={{ fontSize: 13.5, fontWeight: '700', color: palette.ink }}
+                        >
+                          {mine ? 'Seu convite' : 'Convite do lobby'}
+                        </Text>
+                        <Txt variant="tiny">
+                          {`Enviado ${shortDateTime(invite.created_at)} · expira ${shortDateTime(
+                            invite.expires_at,
+                          )}`}
+                        </Txt>
+                      </View>
+                      <View style={{ alignItems: 'flex-end', gap: 6 }}>
+                        <Badge tone={pending ? 'orange' : 'green'}>
+                          {lobbyInviteStatusLabel(invite.status)}
+                        </Badge>
+                        {mine && pending ? (
+                          <Btn
+                            small
+                            block={false}
+                            tone="primary"
+                            onPress={() => nav.go('lobby-invite-received', { inviteId: invite.id })}
+                          >
+                            Responder
+                          </Btn>
+                        ) : null}
+                      </View>
+                    </View>
+                  );
+                })}
+              </Card>
+            ) : null}
+          </View>
+        ) : null}
+
         <View style={{ gap: 10 }}>
-          <SectionTitle right={<Badge tone="orange">{pendingRequests.length}</Badge>}>
-            Pedidos pendentes
+          <SectionTitle right={<Badge>{detail.participants.length}</Badge>}>
+            Participantes
           </SectionTitle>
           <Card tone="flat" padding={0}>
-            {pendingRequests.map((request, index) => (
+            {detail.participants.map((person, index) => (
               <View
-                key={request.id}
+                key={person.user_id}
                 style={{
                   paddingHorizontal: 14,
-                  paddingVertical: 12,
-                  borderBottomWidth: index === pendingRequests.length - 1 ? 0 : 1,
+                  paddingVertical: 11,
+                  borderBottomWidth: index === detail.participants.length - 1 ? 0 : 1,
                   borderBottomColor: palette.line,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
                 }}
               >
-                <RequestRow
-                  request={request}
-                  lobby={detail}
-                  busy={action === `${request.id}:approve` || action === `${request.id}:decline`}
-                  onApprove={() =>
-                    void runAction(
-                      `${request.id}:approve`,
-                      () =>
-                        api.closedLobbies.approveJoinRequest(
-                          session.accessToken,
-                          detail.id,
-                          request.id,
-                        ),
-                      'Pedido aprovado.',
-                    )
-                  }
-                  onDecline={() =>
-                    void runAction(
-                      `${request.id}:decline`,
-                      () =>
-                        api.closedLobbies.declineJoinRequest(
-                          session.accessToken,
-                          detail.id,
-                          request.id,
-                        ),
-                      'Pedido recusado.',
-                    )
-                  }
-                />
+                <Text
+                  numberOfLines={1}
+                  style={{ flex: 1, fontSize: 13.5, fontWeight: '700', color: palette.ink }}
+                >
+                  {playerHandle(person.display_name, person.tag)}
+                </Text>
+                {person.user_id === detail.owner.user_id ? <Badge>Dono</Badge> : null}
               </View>
             ))}
           </Card>
         </View>
-      ) : null}
 
-      {ownPending ? (
-        <Notice tone="blue" icon="info">
-          Seu pedido está pendente com o dono.
-        </Notice>
-      ) : null}
-
-      {showInviteSection ? (
-        <View style={{ gap: 10 }}>
-          <SectionTitle
-            right={
-              pendingLobbyInvites.length ? (
-                <Badge tone="orange">{pendingLobbyInvites.length}</Badge>
-              ) : undefined
+        {isOwner ? (
+          <Btn
+            tone="danger"
+            disabled={
+              action === 'cancel' || detail.status === 'CONFIRMED' || detail.status === 'CANCELLED'
+            }
+            onPress={() =>
+              void runAction(
+                'cancel',
+                async () => {
+                  await api.closedLobbies.cancel(session.accessToken, detail.id);
+                  // Cancelou: relê o saldo confirmado; se subiu 1 emite `+1 chave devolvida`.
+                  void refreshLobbyKeys();
+                },
+                'Lobby cancelado.',
+              )
             }
           >
-            {canInviteFriends ? 'Convidar amigos' : 'Convites do lobby'}
-          </SectionTitle>
-          {canInviteFriends ? (
-            <>
-              <Btn
-                tone="primary"
-                icon="plus"
-                onPress={() => nav.go('lobby-invite', { lobbyId: detail.id })}
-              >
-                Convidar amigos
-              </Btn>
-              <Txt variant="tiny">
-                Só amigos aceitos podem ser convidados. O convite não garante vaga.
-              </Txt>
-            </>
-          ) : null}
-          {lobbyInvites.length ? (
-            <Card tone="flat" padding={0}>
-              {lobbyInvites.map((invite, index) => {
-                const mine = invite.invitee_id === session.userId;
-                const pending = isLobbyInvitePending(invite);
-                return (
-                  <View
-                    key={invite.id}
-                    style={{
-                      paddingHorizontal: 14,
-                      paddingVertical: 12,
-                      borderBottomWidth: index === lobbyInvites.length - 1 ? 0 : 1,
-                      borderBottomColor: palette.line,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 10,
-                    }}
-                  >
-                    <View style={{ flex: 1, gap: 3 }}>
-                      <Text
-                        numberOfLines={1}
-                        style={{ fontSize: 13.5, fontWeight: '700', color: palette.ink }}
-                      >
-                        {mine ? 'Seu convite' : 'Convite do lobby'}
-                      </Text>
-                      <Txt variant="tiny">
-                        {`Enviado ${shortDateTime(invite.created_at)} · expira ${shortDateTime(
-                          invite.expires_at,
-                        )}`}
-                      </Txt>
-                    </View>
-                    <View style={{ alignItems: 'flex-end', gap: 6 }}>
-                      <Badge tone={pending ? 'orange' : 'green'}>
-                        {lobbyInviteStatusLabel(invite.status)}
-                      </Badge>
-                      {mine && pending ? (
-                        <Btn
-                          small
-                          block={false}
-                          tone="primary"
-                          onPress={() => nav.go('lobby-invite-received', { inviteId: invite.id })}
-                        >
-                          Responder
-                        </Btn>
-                      ) : null}
-                    </View>
-                  </View>
-                );
-              })}
-            </Card>
-          ) : null}
-        </View>
-      ) : null}
+            {action === 'cancel' ? 'Cancelando…' : 'Cancelar lobby'}
+          </Btn>
+        ) : isMember ? (
+          <Btn
+            tone="ghost"
+            disabled={action === 'leave' || !(detail.status === 'OPEN' || detail.status === 'FULL')}
+            onPress={() =>
+              void runAction(
+                'leave',
+                () => api.closedLobbies.leave(session.accessToken, detail.id),
+                'Você saiu do lobby.',
+              )
+            }
+          >
+            {action === 'leave' ? 'Saindo…' : 'Sair do lobby'}
+          </Btn>
+        ) : detail.queue_join_mode === 'CLOSED' ? (
+          <Notice tone="blue" icon="lock">
+            Lobby só de convidados. A entrada é pelo convite do dono.
+          </Notice>
+        ) : detail.queue_join_mode === 'APPROVAL' ? (
+          <Btn
+            tone="primary"
+            disabled={!canJoin || !!ownPending || action === 'request'}
+            onPress={() =>
+              void runAction(
+                'request',
+                () => api.closedLobbies.requestJoin(session.accessToken, detail.id),
+                'Pedido enviado. O dono decide.',
+              )
+            }
+          >
+            {action === 'request' ? 'Enviando…' : 'Pedir entrada'}
+          </Btn>
+        ) : (
+          <Btn
+            tone="primary"
+            disabled={!canJoin || action === 'join'}
+            onPress={() =>
+              void runAction(
+                'join',
+                () => api.closedLobbies.join(session.accessToken, detail.id),
+                'Você entrou no lobby.',
+              )
+            }
+          >
+            {action === 'join' ? 'Entrando…' : 'Entrar'}
+          </Btn>
+        )}
 
-      <View style={{ gap: 10 }}>
-        <SectionTitle right={<Badge>{detail.participants.length}</Badge>}>
-          Participantes
-        </SectionTitle>
-        <Card tone="flat" padding={0}>
-          {detail.participants.map((person, index) => (
-            <View
-              key={person.user_id}
-              style={{
-                paddingHorizontal: 14,
-                paddingVertical: 11,
-                borderBottomWidth: index === detail.participants.length - 1 ? 0 : 1,
-                borderBottomColor: palette.line,
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 10,
-              }}
-            >
-              <Text
-                numberOfLines={1}
-                style={{ flex: 1, fontSize: 13.5, fontWeight: '700', color: palette.ink }}
-              >
-                {playerHandle(person.display_name, person.tag)}
-              </Text>
-              {person.user_id === detail.owner.user_id ? <Badge>Dono</Badge> : null}
-            </View>
-          ))}
-        </Card>
-      </View>
-
-      {isOwner ? (
-        <Btn
-          tone="danger"
-          disabled={
-            action === 'cancel' || detail.status === 'CONFIRMED' || detail.status === 'CANCELLED'
-          }
-          onPress={() =>
-            void runAction(
-              'cancel',
-              async () => {
-                await api.closedLobbies.cancel(session.accessToken, detail.id);
-                // Cancelou: relê o saldo confirmado; se subiu 1 emite `+1 chave devolvida`.
-                void refreshLobbyKeys();
-              },
-              'Lobby cancelado.',
-            )
-          }
-        >
-          {action === 'cancel' ? 'Cancelando…' : 'Cancelar lobby'}
-        </Btn>
-      ) : isMember ? (
-        <Btn
-          tone="ghost"
-          disabled={action === 'leave' || !(detail.status === 'OPEN' || detail.status === 'FULL')}
-          onPress={() =>
-            void runAction(
-              'leave',
-              () => api.closedLobbies.leave(session.accessToken, detail.id),
-              'Você saiu do lobby.',
-            )
-          }
-        >
-          {action === 'leave' ? 'Saindo…' : 'Sair do lobby'}
-        </Btn>
-      ) : detail.queue_join_mode === 'CLOSED' ? (
-        <Notice tone="blue" icon="lock">
-          Lobby só de convidados. A entrada é pelo convite do dono.
-        </Notice>
-      ) : detail.queue_join_mode === 'APPROVAL' ? (
-        <Btn
-          tone="primary"
-          disabled={!canJoin || !!ownPending || action === 'request'}
-          onPress={() =>
-            void runAction(
-              'request',
-              () => api.closedLobbies.requestJoin(session.accessToken, detail.id),
-              'Pedido enviado. O dono decide.',
-            )
-          }
-        >
-          {action === 'request' ? 'Enviando…' : 'Pedir entrada'}
-        </Btn>
-      ) : (
-        <Btn
-          tone="primary"
-          disabled={!canJoin || action === 'join'}
-          onPress={() =>
-            void runAction(
-              'join',
-              () => api.closedLobbies.join(session.accessToken, detail.id),
-              'Você entrou no lobby.',
-            )
-          }
-        >
-          {action === 'join' ? 'Entrando…' : 'Entrar'}
-        </Btn>
-      )}
-
-      {isOwner ? (
+        {isOwner ? (
+          <Txt variant="tiny">
+            Cancelar devolve a Chave de Lobby reservada, se ela ainda não foi consumida.
+          </Txt>
+        ) : null}
         <Txt variant="tiny">
-          Cancelar devolve a Chave de Lobby reservada, se ela ainda não foi consumida.
+          Enquete de quadra, escolha da quadra e rateio de ingressos ainda não estão no app.
         </Txt>
-      ) : null}
-      <Txt variant="tiny">
-        Enquete de quadra, escolha da quadra e rateio de ingressos ainda não estão no app.
-      </Txt>
+      </SkeletonSwap>
     </Page>
   );
 }

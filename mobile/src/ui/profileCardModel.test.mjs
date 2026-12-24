@@ -14,9 +14,11 @@ import {
   profileCardMetrics,
   profileCardPositionLabel,
   profileCardSeasonBadge,
+  profileCardSeasonLabel,
   profileCardThemeLabel,
   resolveProfileCardEmblem,
   resolveProfileEmblemKey,
+  seasonLabelFromCode,
 } from './profileCardModel.ts';
 
 const ownInput = {
@@ -88,9 +90,41 @@ test('rótulo do elo inclui o esporte/formato quando o servidor fornece', () => 
 });
 
 test('topo mostra TEMPORADA N sem inventar temporada', () => {
+  assert.equal(profileCardSeasonBadge('T1'), 'TEMPORADA 1');
   assert.equal(profileCardSeasonBadge('T4 2026'), 'TEMPORADA 4');
   assert.equal(profileCardSeasonBadge('T12'), 'TEMPORADA 12');
+  assert.equal(profileCardSeasonBadge('t2'), 'TEMPORADA 2');
+  assert.equal(profileCardSeasonBadge('2026-Q4'), 'TEMPORADA 4');
+  assert.equal(profileCardSeasonBadge('Q1 2026'), 'TEMPORADA 1');
   assert.equal(profileCardSeasonBadge(null), 'TEMPORADA');
+  assert.equal(profileCardSeasonBadge(''), 'TEMPORADA');
+});
+
+test('rótulo do card deriva do código real do servidor, com legado e ausência', () => {
+  assert.equal(seasonLabelFromCode('T1'), 'T1');
+  assert.equal(seasonLabelFromCode(' t3 '), 'T3');
+  assert.equal(seasonLabelFromCode('2026-Q4'), 'T4 2026');
+  assert.equal(seasonLabelFromCode('2026-Q1'), 'T1 2026');
+  assert.equal(seasonLabelFromCode('Q2 2026'), 'T2 2026');
+  assert.equal(seasonLabelFromCode(null), null);
+  assert.equal(seasonLabelFromCode('   '), null);
+
+  // Código real da temporada vence a data local e o fallback do track.
+  assert.equal(profileCardSeasonLabel({ progressCode: 'T1', trackCode: '2026-Q4' }), 'T1');
+  assert.equal(
+    profileCardSeasonBadge(profileCardSeasonLabel({ progressCode: 'T1' })),
+    'TEMPORADA 1',
+  );
+  // Sem progress, usa o código da trilha.
+  assert.equal(profileCardSeasonLabel({ progressCode: null, trackCode: 'T2' }), 'T2');
+  // Ausência nos dois não inventa trimestre: badge cai em "TEMPORADA".
+  assert.equal(profileCardSeasonLabel({ progressCode: null, trackCode: null }), null);
+  assert.equal(profileCardSeasonBadge(profileCardSeasonLabel({})), 'TEMPORADA');
+  // Legado YYYY-QN mantém o trimestre do código (não o trimestre do relógio).
+  assert.equal(
+    profileCardSeasonBadge(profileCardSeasonLabel({ progressCode: '2026-Q4' })),
+    'TEMPORADA 4',
+  );
 });
 
 test('rodapé mostra a posição geral só quando o servidor devolve', () => {
