@@ -1,7 +1,7 @@
 """Regras de temporada (``season_rules``): trilha curta, teto e claims.
 
 A temporada 2026-Q4 continua com 30 níveis, 150 XP por nível e teto de 1.000.
-A partir de 2027-Q1 a temporada tem 11 níveis com limiares proporcionais
+A partir de T1 a temporada tem 11 níveis com limiares proporcionais
 fechando em 2.400 XP e teto de 500 XP por dia (Q-88). Nenhum número fica
 hardcoded no fluxo: tudo vem da regra.
 """

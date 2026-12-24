@@ -195,7 +195,7 @@ def test_season_close_resets_op_and_mmr_without_erasing_history(
     following = close_expired_season(db_session, now=RESET_AT)
 
     assert following is not None
-    assert following.code == "2027-Q1"
+    assert following.code == "T1"
     db_session.refresh(account)
     assert account.rating == pytest.approx(1875)
     new_state = db_session.get(PlayerSeasonOp, (user_id, sport_format.id, following.id))

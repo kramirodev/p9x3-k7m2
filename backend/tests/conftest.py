@@ -2,6 +2,7 @@
 
 import os
 from collections.abc import Iterator
+from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -174,7 +175,9 @@ def db_session() -> Iterator[Session]:
         seed_default_plans(session)
         seed_default_visual_catalog(session)
         ensure_platform_organization(session)
-        season = seed_current_season(session)
+        # Baseline fixa na temporada legada 2026-Q4 para a suíte não depender
+        # da data real de execução (a virada para T1 é testada explicitamente).
+        season = seed_current_season(session, now=datetime(2026, 12, 10, 15, 0, tzinfo=UTC))
         seed_season_track(session, season)
         session.commit()
         yield session
