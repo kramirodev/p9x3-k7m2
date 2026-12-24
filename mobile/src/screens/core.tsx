@@ -151,7 +151,7 @@ import {
 } from '../ui/CardShareSheet';
 import { CardThemePicker } from '../ui/CardThemePicker';
 import { SkeletonSwap } from '../ui/SkeletonTransition';
-import { HomeLoadingSlider } from '../ui/HomeLoadingSlider';
+import { HomeLoadingSpinner } from '../ui/HomeLoadingSpinner';
 import { profileCardSeasonLabel } from '../ui/profileCardModel';
 import { ProfileCard, type ProfileCardData } from '../ui/ProfileCard';
 import { PlayerAvatar } from '../ui/PlayerAvatar';
@@ -354,7 +354,7 @@ function Home() {
   const homeLoading = Boolean(session && !hydrated);
   return (
     <Page brandHeader rightNode={bellNode}>
-      <SkeletonSwap loading={homeLoading} skeleton={<HomeLoadingSlider />} skeletonAccessible>
+      <SkeletonSwap loading={homeLoading} skeleton={<HomeLoadingSpinner />}>
         {coreCacheFailed ? (
           <View style={{ gap: 8 }}>
             <Notice tone="orange" icon="wifi-off">
