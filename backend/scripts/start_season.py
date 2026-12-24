@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.infrastructure.database.engine import build_engine
+from app.infrastructure.database.models import load_models
 from app.modules.identity.clock import ensure_utc
 from app.modules.observability.service import log_audit, log_job
 from app.modules.season.service import (
@@ -40,6 +41,9 @@ logger = logging.getLogger("joga.season")
 
 
 def run(session: Session, code: str, *, now: datetime | None = None) -> int:
+    # Processo standalone não passa pelo app: registra todos os models antes
+    # de qualquer flush/auditoria (FKs entre módulos, ex.: audit_logs).
+    load_models()
     started = time.perf_counter()
     log_job(session, job="season.start", status="started", details={"season": code})
     session.commit()
