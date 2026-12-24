@@ -86,6 +86,7 @@ import {
   Txt,
 } from '../ui/kit';
 import { duration, easing, motionDuration, useReducedMotion } from '../ui/motion';
+import { SkeletonSwap } from '../ui/SkeletonTransition';
 import { PulseDot } from '../ui/PulseDot';
 import { AuthHead } from '../ui/editorial';
 import { Icon } from '../ui/icons';
@@ -919,8 +920,13 @@ export function QueueScreen() {
 
   if (syncing) {
     return (
-      <Page title="Buscar partida" sub="Sincronizando suas buscas" onBack={leaveQueue}>
-        <LoadingState label="Sincronizando suas buscas…" variant="list" />
+      <Page brandHeader onBack={leaveQueue}>
+        <SkeletonSwap
+          loading
+          skeleton={<LoadingState label="Sincronizando suas buscas…" variant="list" />}
+        >
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -1027,299 +1033,308 @@ export function QueueScreen() {
 
   return (
     <Page brandHeader onBack={wizardBack} footer={primaryAction}>
-      {syncError ? (
-        <View style={{ gap: 8 }}>
-          <Notice tone="orange" icon="alert">
-            Não foi possível reler suas buscas.
-          </Notice>
-          <TextBtn onPress={() => void reloadQueue()}>Tentar novamente</TextBtn>
-        </View>
-      ) : null}
-      {queueNotice ? (
-        <View style={{ gap: 8 }}>
-          <Notice tone="orange" icon="alert">
-            {queueNotice}
-          </Notice>
-          <TextBtn muted onPress={clearQueueNotice}>
-            Dispensar aviso
-          </TextBtn>
-        </View>
-      ) : null}
-      {profileFailed && profile === null ? (
-        <View style={{ gap: 8 }}>
-          <Notice tone="orange" icon="alert">
-            Não foi possível carregar seu perfil.
-          </Notice>
-          <TextBtn
-            onPress={() => {
-              setProfileFailed(false);
-              setProfileTick((current) => current + 1);
-            }}
-          >
-            Tentar de novo
-          </TextBtn>
-        </View>
-      ) : null}
-      {failure?.code === 'invalid_format' && wizardStep !== 4 ? (
-        <Notice tone="orange" icon="alert">
-          {failure.message}
-        </Notice>
-      ) : null}
-
-      <Appear style={{ gap: 14 }}>
-        <TutorialAnchor id="queue-steps">
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Sincronizando suas buscas…" variant="list" />}
+      >
+        {syncError ? (
           <View style={{ gap: 8 }}>
-            <Row between>
-              <Txt variant="label">{`Passo ${wizardStep} de 4`}</Txt>
-              <Txt variant="tiny">{QUEUE_WIZARD_TITLES[wizardStep]}</Txt>
-            </Row>
-            <Progress value={wizardProgress(wizardStep)} />
+            <Notice tone="orange" icon="alert">
+              Não foi possível reler suas buscas.
+            </Notice>
+            <TextBtn onPress={() => void reloadQueue()}>Tentar novamente</TextBtn>
           </View>
-        </TutorialAnchor>
-
-        {wizardStep === 1 ? (
-          <TutorialAnchor id="queue-search-form">
-            <Card>
-              <CardHeader
-                title="Escolha os esportes"
-                badge={<Txt variant="tiny">{formats.length} no catálogo</Txt>}
-              />
-              {catalogBusy ? (
-                <LoadingState label="Carregando esportes…" />
-              ) : formats.length === 0 ? (
-                <View style={{ gap: 8, marginTop: 8 }}>
-                  <Txt variant="tiny">Catálogo indisponível. Tente novamente.</Txt>
-                  <TextBtn onPress={() => void retryCatalog()}>Tentar novamente</TextBtn>
-                </View>
-              ) : (
-                <ChipRow style={{ marginTop: 8 }}>
-                  {formats.map((format) => (
-                    <Chip
-                      key={format.id}
-                      on={isFormatSelected(selection, format.id)}
-                      accessibilityLabel={`${format.name}, ${isFormatSelected(selection, format.id) ? 'selecionado' : 'não selecionado'}`}
-                      onPress={() => toggleFormat(format.id)}
-                    >
-                      {format.name}
-                    </Chip>
-                  ))}
-                </ChipRow>
-              )}
-            </Card>
-          </TutorialAnchor>
         ) : null}
-
-        {wizardStep === 2 ? (
-          <>
-            {casualSelected ? (
-              <Card>
-                <CardHeader title="Nível no casual" badge={<Badge>para todos</Badge>} />
-                <Txt variant="tiny" style={{ marginTop: 6 }}>
-                  Um nível para todos os esportes casuais. O pareamento usa seu MMR casual.
-                </Txt>
-                <ChipRow style={{ marginTop: 10 }}>
-                  {QUEUE_LEVELS.map((option) => (
-                    <Chip
-                      key={option}
-                      on={casualLevel === option}
-                      accessibilityLabel={`Nível casual: ${levelLabel(option)}`}
-                      onPress={() => chooseLevel(option)}
-                    >
-                      {levelLabel(option)}
-                    </Chip>
-                  ))}
-                </ChipRow>
-              </Card>
-            ) : null}
-
-            {stepError ? (
-              <Notice tone="orange" icon="alert">
-                {stepError}
-              </Notice>
-            ) : null}
-
-            {selection.formats.map((formatId) => (
-              <SportConfigCard
-                key={formatId}
-                formatId={formatId}
-                catalog={catalog}
-                modes={modesFor(formatId)}
-                court={courtFor(formatId)}
-                courtDisabled={false}
-                divergentCourt={divergentCourts.has(formatId)}
-                rating={ratings[formatId]}
-                kept={continuity.kept.filter((entry) => entry.format_id === formatId)}
-                removed={continuity.removed.filter((entry) => entry.format_id === formatId)}
-                onModeToggle={(mode) => toggleMode(formatId, mode)}
-                onCourtChange={(court) => chooseCourt(formatId, court)}
-              />
-            ))}
-          </>
-        ) : null}
-
-        {wizardStep === 3 ? (
-          <Card>
-            <CardHeader title="Horário de disponibilidade" badge={<Badge>para todos</Badge>} />
-            <Txt variant="tiny" style={{ marginTop: 6 }}>
-              O mesmo horário vale para todas as buscas.
-            </Txt>
-            <Txt variant="lead" weight="800" style={{ marginTop: 8 }}>
-              {availabilityTitle}
-            </Txt>
-            <Txt variant="tiny">{availabilitySub}</Txt>
-            <TextBtn onPress={() => nav.go('availability')}>
-              {windows.length > 0 ? 'Editar horários' : 'Adicionar horários'}
+        {queueNotice ? (
+          <View style={{ gap: 8 }}>
+            <Notice tone="orange" icon="alert">
+              {queueNotice}
+            </Notice>
+            <TextBtn muted onPress={clearQueueNotice}>
+              Dispensar aviso
             </TextBtn>
-          </Card>
+          </View>
+        ) : null}
+        {profileFailed && profile === null ? (
+          <View style={{ gap: 8 }}>
+            <Notice tone="orange" icon="alert">
+              Não foi possível carregar seu perfil.
+            </Notice>
+            <TextBtn
+              onPress={() => {
+                setProfileFailed(false);
+                setProfileTick((current) => current + 1);
+              }}
+            >
+              Tentar de novo
+            </TextBtn>
+          </View>
+        ) : null}
+        {failure?.code === 'invalid_format' && wizardStep !== 4 ? (
+          <Notice tone="orange" icon="alert">
+            {failure.message}
+          </Notice>
         ) : null}
 
-        {wizardStep === 4 ? (
-          <>
+        <Appear style={{ gap: 14 }}>
+          <TutorialAnchor id="queue-steps">
+            <View style={{ gap: 8 }}>
+              <Row between>
+                <Txt variant="label">{`Passo ${wizardStep} de 4`}</Txt>
+                <Txt variant="tiny">{QUEUE_WIZARD_TITLES[wizardStep]}</Txt>
+              </Row>
+              <Progress value={wizardProgress(wizardStep)} />
+            </View>
+          </TutorialAnchor>
+
+          {wizardStep === 1 ? (
+            <TutorialAnchor id="queue-search-form">
+              <Card>
+                <CardHeader
+                  title="Escolha os esportes"
+                  badge={<Txt variant="tiny">{formats.length} no catálogo</Txt>}
+                />
+                <SkeletonSwap
+                  loading={catalogBusy}
+                  skeleton={<LoadingState label="Carregando esportes…" />}
+                >
+                  {formats.length === 0 ? (
+                    <View style={{ gap: 8, marginTop: 8 }}>
+                      <Txt variant="tiny">Catálogo indisponível. Tente novamente.</Txt>
+                      <TextBtn onPress={() => void retryCatalog()}>Tentar novamente</TextBtn>
+                    </View>
+                  ) : (
+                    <ChipRow style={{ marginTop: 8 }}>
+                      {formats.map((format) => (
+                        <Chip
+                          key={format.id}
+                          on={isFormatSelected(selection, format.id)}
+                          accessibilityLabel={`${format.name}, ${isFormatSelected(selection, format.id) ? 'selecionado' : 'não selecionado'}`}
+                          onPress={() => toggleFormat(format.id)}
+                        >
+                          {format.name}
+                        </Chip>
+                      ))}
+                    </ChipRow>
+                  )}
+                </SkeletonSwap>
+              </Card>
+            </TutorialAnchor>
+          ) : null}
+
+          {wizardStep === 2 ? (
+            <>
+              {casualSelected ? (
+                <Card>
+                  <CardHeader title="Nível no casual" badge={<Badge>para todos</Badge>} />
+                  <Txt variant="tiny" style={{ marginTop: 6 }}>
+                    Um nível para todos os esportes casuais. O pareamento usa seu MMR casual.
+                  </Txt>
+                  <ChipRow style={{ marginTop: 10 }}>
+                    {QUEUE_LEVELS.map((option) => (
+                      <Chip
+                        key={option}
+                        on={casualLevel === option}
+                        accessibilityLabel={`Nível casual: ${levelLabel(option)}`}
+                        onPress={() => chooseLevel(option)}
+                      >
+                        {levelLabel(option)}
+                      </Chip>
+                    ))}
+                  </ChipRow>
+                </Card>
+              ) : null}
+
+              {stepError ? (
+                <Notice tone="orange" icon="alert">
+                  {stepError}
+                </Notice>
+              ) : null}
+
+              {selection.formats.map((formatId) => (
+                <SportConfigCard
+                  key={formatId}
+                  formatId={formatId}
+                  catalog={catalog}
+                  modes={modesFor(formatId)}
+                  court={courtFor(formatId)}
+                  courtDisabled={false}
+                  divergentCourt={divergentCourts.has(formatId)}
+                  rating={ratings[formatId]}
+                  kept={continuity.kept.filter((entry) => entry.format_id === formatId)}
+                  removed={continuity.removed.filter((entry) => entry.format_id === formatId)}
+                  onModeToggle={(mode) => toggleMode(formatId, mode)}
+                  onCourtChange={(court) => chooseCourt(formatId, court)}
+                />
+              ))}
+            </>
+          ) : null}
+
+          {wizardStep === 3 ? (
             <Card>
-              <CardHeader
-                title="Região"
-                badge={
-                  <Badge>{profile?.region ? `${profile.region.radius_km} km` : 'definir'}</Badge>
-                }
-              />
+              <CardHeader title="Horário de disponibilidade" badge={<Badge>para todos</Badge>} />
+              <Txt variant="tiny" style={{ marginTop: 6 }}>
+                O mesmo horário vale para todas as buscas.
+              </Txt>
               <Txt variant="lead" weight="800" style={{ marginTop: 8 }}>
-                {profile?.region?.city ?? 'Sem região definida'}
+                {availabilityTitle}
               </Txt>
-              <Txt variant="tiny">
-                {profile?.region
-                  ? 'A busca usa sua região e o raio definido.'
-                  : 'Defina sua região para buscar partida.'}
-              </Txt>
-              <TextBtn onPress={() => nav.go('region')}>
-                {profile?.region ? 'Trocar região' : 'Definir região'}
+              <Txt variant="tiny">{availabilitySub}</Txt>
+              <TextBtn onPress={() => nav.go('availability')}>
+                {windows.length > 0 ? 'Editar horários' : 'Adicionar horários'}
               </TextBtn>
             </Card>
+          ) : null}
 
-            {allPrivate ? (
-              <Card tone="flat">
-                <Row between>
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Txt variant="label">Custo estimado</Txt>
-                    <Txt variant="num" style={{ marginTop: 4 }}>
-                      7 ingressos
-                    </Txt>
-                  </View>
-                  <Badge tone="lime">
-                    {wallet ? `saldo ${wallet.balance}` : 'saldo indisponível'}
-                  </Badge>
-                </Row>
-                <Txt variant="tiny">O valor final aparece na confirmação da vaga.</Txt>
-              </Card>
-            ) : allPublic ? (
-              <Card tone="flat">
+          {wizardStep === 4 ? (
+            <>
+              <Card>
                 <CardHeader
-                  variant="label"
-                  title="Quadra"
-                  badge={<Badge tone="green">Grátis</Badge>}
+                  title="Região"
+                  badge={
+                    <Badge>{profile?.region ? `${profile.region.radius_km} km` : 'definir'}</Badge>
+                  }
                 />
-                <Txt variant="tiny" style={{ marginTop: 4 }}>
-                  Quadra pública não consome ingressos.
+                <Txt variant="lead" weight="800" style={{ marginTop: 8 }}>
+                  {profile?.region?.city ?? 'Sem região definida'}
                 </Txt>
-              </Card>
-            ) : (
-              <Card tone="flat">
-                <Txt variant="label">Custo</Txt>
-                <Txt variant="tiny" style={{ marginTop: 4 }}>
-                  Pode ser grátis em quadra pública. O custo só aparece se a partida for em quadra
-                  particular.
+                <Txt variant="tiny">
+                  {profile?.region
+                    ? 'A busca usa sua região e o raio definido.'
+                    : 'Defina sua região para buscar partida.'}
                 </Txt>
+                <TextBtn onPress={() => nav.go('region')}>
+                  {profile?.region ? 'Trocar região' : 'Definir região'}
+                </TextBtn>
               </Card>
-            )}
 
-            <Animated.View style={{ opacity: listOpacity }}>
-              <Card tone="flat">
-                <CardHeader variant="label" title="Revisão" badge={<Badge>{count}</Badge>} />
-                <Txt variant="h2" style={{ marginTop: 4 }}>
-                  {count} {count === 1 ? 'busca' : 'buscas'}
-                </Txt>
-                {reviewRows.length === 0 ? (
-                  <Txt variant="tiny" style={{ marginTop: 6 }}>
-                    Escolha pelo menos um esporte e um modo para continuar.
-                  </Txt>
-                ) : (
-                  <View style={{ marginTop: 10, gap: 8 }}>
-                    {reviewRows.map((row) => (
-                      <Txt
-                        key={`${row.formatId}:${row.mode}`}
-                        variant="sub"
-                        style={{ flexShrink: 1 }}
-                      >
-                        {formatName(catalog, row.formatId)} · {modeLabel(row.mode)} ·{' '}
-                        {row.mode === 'ranked'
-                          ? row.ranked
-                          : row.level
-                            ? levelLabel(row.level)
-                            : 'Nível a definir'}{' '}
-                        · {row.court ? courtLabel(row.court) : 'Quadra a definir'}
+              {allPrivate ? (
+                <Card tone="flat">
+                  <Row between>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Txt variant="label">Custo estimado</Txt>
+                      <Txt variant="num" style={{ marginTop: 4 }}>
+                        7 ingressos
                       </Txt>
-                    ))}
-                  </View>
-                )}
-                {continuity.kept.length > 0 ? (
-                  <Txt variant="tiny" style={{ marginTop: 10 }}>
-                    {continuity.kept.length}{' '}
-                    {continuity.kept.length === 1
-                      ? 'busca já ativa continua'
-                      : 'buscas já ativas continuam'}{' '}
-                    com o mesmo tempo de espera.
-                    {keptSince ? ` Desde ${timeOnly(keptSince)}.` : ''}
-                  </Txt>
-                ) : null}
-                {keptSince ? (
-                  <Txt variant="tiny" style={{ marginTop: 4, fontVariant: ['tabular-nums'] }}>
-                    Mais antiga: {elapsed(keptSince, now)}
-                  </Txt>
-                ) : null}
-                {continuity.removed.length > 0 ? (
+                    </View>
+                    <Badge tone="lime">
+                      {wallet ? `saldo ${wallet.balance}` : 'saldo indisponível'}
+                    </Badge>
+                  </Row>
+                  <Txt variant="tiny">O valor final aparece na confirmação da vaga.</Txt>
+                </Card>
+              ) : allPublic ? (
+                <Card tone="flat">
+                  <CardHeader
+                    variant="label"
+                    title="Quadra"
+                    badge={<Badge tone="green">Grátis</Badge>}
+                  />
                   <Txt variant="tiny" style={{ marginTop: 4 }}>
-                    {continuity.removed.length}{' '}
-                    {continuity.removed.length === 1
-                      ? 'busca ativa será cancelada'
-                      : 'buscas ativas serão canceladas'}{' '}
-                    ao confirmar.
+                    Quadra pública não consome ingressos.
                   </Txt>
-                ) : null}
-              </Card>
-            </Animated.View>
+                </Card>
+              ) : (
+                <Card tone="flat">
+                  <Txt variant="label">Custo</Txt>
+                  <Txt variant="tiny" style={{ marginTop: 4 }}>
+                    Pode ser grátis em quadra pública. O custo só aparece se a partida for em quadra
+                    particular.
+                  </Txt>
+                </Card>
+              )}
 
-            {failure ? (
-              <View style={{ gap: 8 }}>
-                <Notice tone="orange" icon="alert">
-                  {failure.message}
-                </Notice>
-                {failure.code === 'region_required' ? (
-                  <TextBtn onPress={() => nav.go('region')}>Definir região</TextBtn>
-                ) : failure.code === 'sport_profile_required' ||
-                  failure.code === 'profile_sport_required' ? (
-                  <TextBtn onPress={() => nav.go('sports')}>Completar modalidades</TextBtn>
-                ) : failure.code === 'availability_required' ? (
-                  <TextBtn onPress={() => nav.go('availability')}>Editar disponibilidade</TextBtn>
-                ) : failure.code === 'ranked_restricted' ||
-                  failure.code === 'trust_required' ||
-                  failure.code === 'ranked_not_eligible' ? (
-                  <TextBtn
-                    onPress={() => {
-                      setSelection((current) => withoutRanked(current));
-                      setFailure(null);
-                    }}
-                  >
-                    Buscar só casual
-                  </TextBtn>
-                ) : failure.code === 'network_unavailable' || failure.code === 'request_timeout' ? (
-                  <TextBtn onPress={() => void reloadQueue()}>Reler fila</TextBtn>
-                ) : null}
-              </View>
-            ) : null}
+              <Animated.View style={{ opacity: listOpacity }}>
+                <Card tone="flat">
+                  <CardHeader variant="label" title="Revisão" badge={<Badge>{count}</Badge>} />
+                  <Txt variant="h2" style={{ marginTop: 4 }}>
+                    {count} {count === 1 ? 'busca' : 'buscas'}
+                  </Txt>
+                  {reviewRows.length === 0 ? (
+                    <Txt variant="tiny" style={{ marginTop: 6 }}>
+                      Escolha pelo menos um esporte e um modo para continuar.
+                    </Txt>
+                  ) : (
+                    <View style={{ marginTop: 10, gap: 8 }}>
+                      {reviewRows.map((row) => (
+                        <Txt
+                          key={`${row.formatId}:${row.mode}`}
+                          variant="sub"
+                          style={{ flexShrink: 1 }}
+                        >
+                          {formatName(catalog, row.formatId)} · {modeLabel(row.mode)} ·{' '}
+                          {row.mode === 'ranked'
+                            ? row.ranked
+                            : row.level
+                              ? levelLabel(row.level)
+                              : 'Nível a definir'}{' '}
+                          · {row.court ? courtLabel(row.court) : 'Quadra a definir'}
+                        </Txt>
+                      ))}
+                    </View>
+                  )}
+                  {continuity.kept.length > 0 ? (
+                    <Txt variant="tiny" style={{ marginTop: 10 }}>
+                      {continuity.kept.length}{' '}
+                      {continuity.kept.length === 1
+                        ? 'busca já ativa continua'
+                        : 'buscas já ativas continuam'}{' '}
+                      com o mesmo tempo de espera.
+                      {keptSince ? ` Desde ${timeOnly(keptSince)}.` : ''}
+                    </Txt>
+                  ) : null}
+                  {keptSince ? (
+                    <Txt variant="tiny" style={{ marginTop: 4, fontVariant: ['tabular-nums'] }}>
+                      Mais antiga: {elapsed(keptSince, now)}
+                    </Txt>
+                  ) : null}
+                  {continuity.removed.length > 0 ? (
+                    <Txt variant="tiny" style={{ marginTop: 4 }}>
+                      {continuity.removed.length}{' '}
+                      {continuity.removed.length === 1
+                        ? 'busca ativa será cancelada'
+                        : 'buscas ativas serão canceladas'}{' '}
+                      ao confirmar.
+                    </Txt>
+                  ) : null}
+                </Card>
+              </Animated.View>
 
-            <QueuePrerequisiteList items={prerequisites} onAction={(action) => nav.go(action)} />
-          </>
-        ) : null}
-      </Appear>
+              {failure ? (
+                <View style={{ gap: 8 }}>
+                  <Notice tone="orange" icon="alert">
+                    {failure.message}
+                  </Notice>
+                  {failure.code === 'region_required' ? (
+                    <TextBtn onPress={() => nav.go('region')}>Definir região</TextBtn>
+                  ) : failure.code === 'sport_profile_required' ||
+                    failure.code === 'profile_sport_required' ? (
+                    <TextBtn onPress={() => nav.go('sports')}>Completar modalidades</TextBtn>
+                  ) : failure.code === 'availability_required' ? (
+                    <TextBtn onPress={() => nav.go('availability')}>Editar disponibilidade</TextBtn>
+                  ) : failure.code === 'ranked_restricted' ||
+                    failure.code === 'trust_required' ||
+                    failure.code === 'ranked_not_eligible' ? (
+                    <TextBtn
+                      onPress={() => {
+                        setSelection((current) => withoutRanked(current));
+                        setFailure(null);
+                      }}
+                    >
+                      Buscar só casual
+                    </TextBtn>
+                  ) : failure.code === 'network_unavailable' ||
+                    failure.code === 'request_timeout' ? (
+                    <TextBtn onPress={() => void reloadQueue()}>Reler fila</TextBtn>
+                  ) : null}
+                </View>
+              ) : null}
+
+              <QueuePrerequisiteList items={prerequisites} onAction={(action) => nav.go(action)} />
+            </>
+          ) : null}
+        </Appear>
+      </SkeletonSwap>
     </Page>
   );
 }
@@ -1485,7 +1500,12 @@ export function QueueSearch() {
       return (
         <Page brandHeader onBack={leaveSearch}>
           <AuthHead step="Fila de jogo" title="Buscas ativas" />
-          <LoadingState label="Sincronizando suas buscas…" variant="list" />
+          <SkeletonSwap
+            loading
+            skeleton={<LoadingState label="Sincronizando suas buscas…" variant="list" />}
+          >
+            {null}
+          </SkeletonSwap>
         </Page>
       );
     }
@@ -1496,30 +1516,35 @@ export function QueueSearch() {
           title="Buscas ativas"
           subtitle="Nenhuma busca aguardando. Monte uma nova seleção para procurar partida."
         />
-        <EmptyState
-          title="Nenhuma busca ativa"
-          text="Nenhuma busca aguardando. Monte uma nova seleção para procurar partida."
-          actions={
-            <Btn tone="primary" onPress={() => nav.go('queue', { from: 'queue-search' })}>
-              Buscar partida
-            </Btn>
-          }
-        />
-        {error ? (
-          <>
+        <SkeletonSwap
+          loading={false}
+          skeleton={<LoadingState label="Sincronizando suas buscas…" variant="list" />}
+        >
+          <EmptyState
+            title="Nenhuma busca ativa"
+            text="Nenhuma busca aguardando. Monte uma nova seleção para procurar partida."
+            actions={
+              <Btn tone="primary" onPress={() => nav.go('queue', { from: 'queue-search' })}>
+                Buscar partida
+              </Btn>
+            }
+          />
+          {error ? (
+            <>
+              <Notice tone="orange" icon="alert">
+                {error}
+              </Notice>
+              <Btn tone="ghost" onPress={reload}>
+                Reler fila
+              </Btn>
+            </>
+          ) : null}
+          {queueNotice ? (
             <Notice tone="orange" icon="alert">
-              {error}
+              {queueNotice}
             </Notice>
-            <Btn tone="ghost" onPress={reload}>
-              Reler fila
-            </Btn>
-          </>
-        ) : null}
-        {queueNotice ? (
-          <Notice tone="orange" icon="alert">
-            {queueNotice}
-          </Notice>
-        ) : null}
+          ) : null}
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -1534,117 +1559,131 @@ export function QueueSearch() {
         title="Buscas ativas"
         subtitle="Os tempos são reais. Você pode fechar o app ou voltar sem perder a fila."
       />
-      {matchedEntry ? (
-        <Appear>
-          <Card tone="blue">
-            <CardHeader
-              variant="label"
-              title="Partida encontrada"
-              badge={<Badge>encontrada</Badge>}
-            />
-            <Text
-              numberOfLines={2}
-              style={{ fontSize: 20, lineHeight: 24, fontWeight: '900', color: palette.ink }}
-            >
-              {formatName(catalog, matchedEntry.format_id)} · {modeLabel(entryMode(matchedEntry))}
-            </Text>
-            <Txt variant="tiny" style={{ marginTop: 6 }}>
-              As outras buscas continuam aguardando.
-            </Txt>
-            {matchedEntry.lobby ? (
-              <Btn
-                tone="primary"
-                onPress={() =>
-                  matchedEntry.lobby &&
-                  nav.replace('lobby-found', {
-                    lobbyId: matchedEntry.lobby.id,
-                    mode: matchedEntry.mode,
-                  })
-                }
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Sincronizando suas buscas…" variant="list" />}
+      >
+        {matchedEntry ? (
+          <Appear>
+            <Card tone="blue">
+              <CardHeader
+                variant="label"
+                title="Partida encontrada"
+                badge={<Badge>encontrada</Badge>}
+              />
+              <Text
+                numberOfLines={2}
+                style={{ fontSize: 20, lineHeight: 24, fontWeight: '900', color: palette.ink }}
               >
-                Ver partida
-              </Btn>
+                {formatName(catalog, matchedEntry.format_id)} · {modeLabel(entryMode(matchedEntry))}
+              </Text>
+              <Txt variant="tiny" style={{ marginTop: 6 }}>
+                As outras buscas continuam aguardando.
+              </Txt>
+              {matchedEntry.lobby ? (
+                <Btn
+                  tone="primary"
+                  onPress={() =>
+                    matchedEntry.lobby &&
+                    nav.replace('lobby-found', {
+                      lobbyId: matchedEntry.lobby.id,
+                      mode: matchedEntry.mode,
+                    })
+                  }
+                >
+                  Ver partida
+                </Btn>
+              ) : (
+                <Txt variant="tiny">Preparando o lobby da partida…</Txt>
+              )}
+            </Card>
+          </Appear>
+        ) : null}
+        <Appear>
+          <Card>
+            <CardHeader
+              icon={<PulseDot color={palette.limeDeep} size={7} active={queue.length > 0} />}
+              title={`${queue.length} ${queue.length === 1 ? 'busca ativa' : 'buscas ativas'}`}
+              badge={queueReconnecting ? <Badge>reconectando</Badge> : <Badge>atualizado</Badge>}
+            />
+            {queue.length === 0 ? (
+              <Txt variant="tiny" style={{ marginTop: 8 }}>
+                A partida encontrada é a única pendência.
+              </Txt>
             ) : (
-              <Txt variant="tiny">Preparando o lobby da partida…</Txt>
+              <View style={{ marginTop: 10, gap: 12 }}>
+                {grouped.map((group) => (
+                  <View key={group.mode} style={{ gap: 8 }}>
+                    {modeCount > 1 ? <Txt variant="label">{modeLabel(group.mode)}</Txt> : null}
+                    {group.entries.map(renderEntry)}
+                  </View>
+                ))}
+              </View>
             )}
+            <Txt variant="tiny" style={{ marginTop: 10, fontVariant: ['tabular-nums'] }}>
+              {oldest ? `Mais antiga: ${elapsed(oldest, now)}` : 'Sem entradas aguardando.'}
+              {profile?.region?.city ? ` · ${profile.region.city}` : ''}
+            </Txt>
           </Card>
         </Appear>
-      ) : null}
-      <Appear>
-        <Card>
-          <CardHeader
-            icon={<PulseDot color={palette.limeDeep} size={7} active={queue.length > 0} />}
-            title={`${queue.length} ${queue.length === 1 ? 'busca ativa' : 'buscas ativas'}`}
-            badge={queueReconnecting ? <Badge>reconectando</Badge> : <Badge>atualizado</Badge>}
-          />
-          {queue.length === 0 ? (
-            <Txt variant="tiny" style={{ marginTop: 8 }}>
-              A partida encontrada é a única pendência.
+        <Notice icon="clock">
+          Não prometemos um tempo de espera — pode fechar o aplicativo ou voltar.
+        </Notice>
+        {queueNotice ? (
+          <Notice tone="orange" icon="alert">
+            {queueNotice}
+          </Notice>
+        ) : null}
+        {error ? (
+          <Notice tone="orange" icon="alert">
+            {error}
+          </Notice>
+        ) : null}
+        {cacheFailed.queue ? (
+          <Notice tone="orange" icon="wifi-off">
+            Mostrando a fila salva neste aparelho. Reconectando para atualizar o estado.
+          </Notice>
+        ) : null}
+        <Btn tone="primary" onPress={() => nav.go('queue', { from: 'queue-search' })}>
+          Alterar busca
+        </Btn>
+        {confirming ? (
+          <Card tone="flat">
+            <Txt variant="h3">
+              Cancelar as {cancelTarget} {cancelTarget === 1 ? 'busca' : 'buscas'}?
             </Txt>
-          ) : (
-            <View style={{ marginTop: 10, gap: 12 }}>
-              {grouped.map((group) => (
-                <View key={group.mode} style={{ gap: 8 }}>
-                  {modeCount > 1 ? <Txt variant="label">{modeLabel(group.mode)}</Txt> : null}
-                  {group.entries.map(renderEntry)}
-                </View>
-              ))}
-            </View>
-          )}
-          <Txt variant="tiny" style={{ marginTop: 10, fontVariant: ['tabular-nums'] }}>
-            {oldest ? `Mais antiga: ${elapsed(oldest, now)}` : 'Sem entradas aguardando.'}
-            {profile?.region?.city ? ` · ${profile.region.city}` : ''}
-          </Txt>
-        </Card>
-      </Appear>
-      <Notice icon="clock">
-        Não prometemos um tempo de espera — pode fechar o aplicativo ou voltar.
-      </Notice>
-      {queueNotice ? (
-        <Notice tone="orange" icon="alert">
-          {queueNotice}
-        </Notice>
-      ) : null}
-      {error ? (
-        <Notice tone="orange" icon="alert">
-          {error}
-        </Notice>
-      ) : null}
-      {cacheFailed.queue ? (
-        <Notice tone="orange" icon="wifi-off">
-          Mostrando a fila salva neste aparelho. Reconectando para atualizar o estado.
-        </Notice>
-      ) : null}
-      <Btn tone="primary" onPress={() => nav.go('queue', { from: 'queue-search' })}>
-        Alterar busca
-      </Btn>
-      {confirming ? (
-        <Card tone="flat">
-          <Txt variant="h3">
-            Cancelar as {cancelTarget} {cancelTarget === 1 ? 'busca' : 'buscas'}?
-          </Txt>
-          <Txt variant="tiny" style={{ marginTop: 6 }}>
-            As buscas ainda aguardando serão canceladas. A partida encontrada não é cancelada aqui.
-          </Txt>
-          <BtnRow>
-            <Btn tone="ghost" onPress={() => setConfirming(false)} disabled={busy}>
-              Manter
-            </Btn>
-            <Btn tone="danger" onPress={cancel} disabled={busy}>
-              {busy ? 'Cancelando…' : 'Cancelar tudo'}
-            </Btn>
-          </BtnRow>
-        </Card>
-      ) : (
-        <Btn tone="ghost" onPress={() => setConfirming(true)} disabled={busy || queue.length === 0}>
-          Cancelar todas as buscas
-        </Btn>
-      )}
-      {queueNotice || error || cacheFailed.queue ? (
-        <Btn small tone="ghost" onPress={() => (queueNotice ? clearQueueNotice() : void reload())}>
-          {queueNotice ? 'Dispensar aviso' : 'Reler fila'}
-        </Btn>
-      ) : null}
+            <Txt variant="tiny" style={{ marginTop: 6 }}>
+              As buscas ainda aguardando serão canceladas. A partida encontrada não é cancelada
+              aqui.
+            </Txt>
+            <BtnRow>
+              <Btn tone="ghost" onPress={() => setConfirming(false)} disabled={busy}>
+                Manter
+              </Btn>
+              <Btn tone="danger" onPress={cancel} disabled={busy}>
+                {busy ? 'Cancelando…' : 'Cancelar tudo'}
+              </Btn>
+            </BtnRow>
+          </Card>
+        ) : (
+          <Btn
+            tone="ghost"
+            onPress={() => setConfirming(true)}
+            disabled={busy || queue.length === 0}
+          >
+            Cancelar todas as buscas
+          </Btn>
+        )}
+        {queueNotice || error || cacheFailed.queue ? (
+          <Btn
+            small
+            tone="ghost"
+            onPress={() => (queueNotice ? clearQueueNotice() : void reload())}
+          >
+            {queueNotice ? 'Dispensar aviso' : 'Reler fila'}
+          </Btn>
+        ) : null}
+      </SkeletonSwap>
     </Page>
   );
 }

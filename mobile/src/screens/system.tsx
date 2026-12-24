@@ -20,6 +20,7 @@ import {
 } from '../state/privacy';
 import { Icon, type IconName } from '../ui/icons';
 import { SectionTitle } from '../ui/editorial';
+import { SkeletonSwap } from '../ui/SkeletonTransition';
 import {
   Badge,
   Btn,
@@ -747,54 +748,55 @@ function Cpf() {
     }
   };
 
-  if (loading) {
-    return (
-      <Page brandHeader title="CPF para nota fiscal">
-        <LoadingState label="Consultando o CPF do perfil." variant="cards" />
-      </Page>
-    );
-  }
-
   return (
     <Page brandHeader title="CPF para nota fiscal">
-      <Card>
-        <Row between>
-          <Txt variant="h3">CPF no perfil</Txt>
-          <Badge tone={status?.cpf_present ? 'green' : 'orange'}>
-            {status?.cpf_present ? 'INFORMADO' : 'NÃO INFORMADO'}
-          </Badge>
-        </Row>
-        {status?.cpf_present ? (
-          <Kv label="CPF" value={status.cpf_masked ?? '•••'} />
-        ) : (
-          <Txt variant="tiny" style={{ marginTop: 6 }}>
-            O CPF é usado na NFS-e emitida pelo estabelecimento pelo uso da quadra. Ele não aparece
-            no perfil público.
-          </Txt>
-        )}
-      </Card>
-      <Field label={status?.cpf_present ? 'Substituir CPF' : 'Informar CPF'}>
-        <Input
-          value={value}
-          onChangeText={setValue}
-          keyboardType="number-pad"
-          maxLength={14}
-          placeholder="000.000.000-00"
-          autoCorrect={false}
-        />
-      </Field>
-      <Btn tone="primary" onPress={save} disabled={busy || value.replace(/\D/g, '').length !== 11}>
-        {busy ? 'Salvando…' : 'Salvar CPF'}
-      </Btn>
-      {status?.cpf_present ? (
-        <Btn tone="ghost" onPress={remove} disabled={busy}>
-          Remover CPF do perfil
+      <SkeletonSwap
+        loading={loading}
+        skeleton={<LoadingState label="Consultando o CPF do perfil." variant="cards" />}
+      >
+        <Card>
+          <Row between>
+            <Txt variant="h3">CPF no perfil</Txt>
+            <Badge tone={status?.cpf_present ? 'green' : 'orange'}>
+              {status?.cpf_present ? 'INFORMADO' : 'NÃO INFORMADO'}
+            </Badge>
+          </Row>
+          {status?.cpf_present ? (
+            <Kv label="CPF" value={status.cpf_masked ?? '•••'} />
+          ) : (
+            <Txt variant="tiny" style={{ marginTop: 6 }}>
+              O CPF é usado na NFS-e emitida pelo estabelecimento pelo uso da quadra. Ele não
+              aparece no perfil público.
+            </Txt>
+          )}
+        </Card>
+        <Field label={status?.cpf_present ? 'Substituir CPF' : 'Informar CPF'}>
+          <Input
+            value={value}
+            onChangeText={setValue}
+            keyboardType="number-pad"
+            maxLength={14}
+            placeholder="000.000.000-00"
+            autoCorrect={false}
+          />
+        </Field>
+        <Btn
+          tone="primary"
+          onPress={save}
+          disabled={busy || value.replace(/\D/g, '').length !== 11}
+        >
+          {busy ? 'Salvando…' : 'Salvar CPF'}
         </Btn>
-      ) : null}
-      <Notice tone="blue" icon="shield">
-        O CPF é armazenado de forma protegida. A NFS-e de intermediação é emitida pelo JOGA contra o
-        mesmo titular.
-      </Notice>
+        {status?.cpf_present ? (
+          <Btn tone="ghost" onPress={remove} disabled={busy}>
+            Remover CPF do perfil
+          </Btn>
+        ) : null}
+        <Notice tone="blue" icon="shield">
+          O CPF é armazenado de forma protegida. A NFS-e de intermediação é emitida pelo JOGA contra
+          o mesmo titular.
+        </Notice>
+      </SkeletonSwap>
     </Page>
   );
 }

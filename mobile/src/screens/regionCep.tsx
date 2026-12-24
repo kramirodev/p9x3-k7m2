@@ -23,6 +23,7 @@ import { clearCepHistory, loadCepHistory, saveCepHistory } from '../state/cepHis
 import { useNav, useTheme } from '../state/context';
 import { useActiveInterval } from '../state/useActiveInterval';
 import { Icon } from '../ui/icons';
+import { SkeletonSwap } from '../ui/SkeletonTransition';
 import {
   Badge,
   Btn,
@@ -276,10 +277,16 @@ export function RegionCep() {
     setGateError(false);
   };
 
+  const headerSub = `Passe de Elite · raio de ${profile?.region?.radius_km ?? FALLBACK_RADIUS_KM} km`;
   if (gate === 'checking') {
     return (
-      <Page brandHeader title="Busca por CEP">
-        <LoadingState label="Confirmando seu Passe de Elite." variant="cards" />
+      <Page brandHeader title="Busca por CEP" sub={headerSub}>
+        <SkeletonSwap
+          loading
+          skeleton={<LoadingState label="Confirmando seu Passe de Elite." variant="cards" />}
+        >
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -337,212 +344,217 @@ export function RegionCep() {
   const retryBlocked = cooldownSeconds > 0;
 
   return (
-    <Page brandHeader title="Busca por CEP" sub={`Passe de Elite · raio de ${radius} km`}>
-      <Card>
-        <CardHeader title="Consultar CEP" badge={<Badge tone="blue">ELITE</Badge>} />
-        <Txt variant="tiny" style={{ marginTop: 6 }}>
-          Busque partidas em outra cidade pelo CEP. A quadra e o raio continuam sendo definidos na
-          fila.
-        </Txt>
-        <View style={{ marginTop: 12 }}>
-          <Field label="CEP">
-            <Input
-              value={cep}
-              onChangeText={(value) => {
-                // Editar invalida a busca em voo: o resultado antigo não pode
-                // continuar visível para um CEP diferente.
-                searchSeq.current += 1;
-                setCep(formatCep(value));
-                setBusy(false);
-                setResult(null);
-                setLookupError(null);
-                setApplyError(null);
-              }}
-              keyboardType="number-pad"
-              inputMode="numeric"
-              autoComplete="postal-code"
-              textContentType="postalCode"
-              maxLength={9}
-              placeholder="00000-000"
-              returnKeyType="search"
-              onSubmitEditing={() => void runSearch()}
-              accessibilityLabel="CEP"
-              accessibilityHint="Digite os 8 números do CEP. A máscara é aplicada automaticamente."
-            />
-          </Field>
-        </View>
-        <View style={{ marginTop: 12 }}>
-          <Btn
-            tone="primary"
-            icon="search"
-            onPress={() => void runSearch()}
-            disabled={busy || retryBlocked}
-          >
-            {busy ? 'Buscando…' : 'Buscar CEP'}
-          </Btn>
-        </View>
-        {busy ? (
-          <View
-            accessibilityLiveRegion="polite"
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 9,
-              marginTop: 12,
-            }}
-          >
-            <ActivityIndicator color={palette.ink} />
-            <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
-              Consultando a base de CEP…
-            </Text>
-          </View>
-        ) : null}
-      </Card>
-
-      {lookupError ? (
-        <View accessibilityLiveRegion="assertive" style={{ gap: 8 }}>
-          <Notice tone="orange" icon={lookupError.kind === 'network' ? 'wifi-off' : 'alert'}>
-            <Text style={{ fontWeight: '800' }}>{lookupError.title}</Text>
-            {`\n${lookupError.message}`}
-          </Notice>
-          {lookupError.canRetry ? (
-            <Btn tone="ghost" onPress={retryLookup} disabled={busy || retryBlocked}>
-              {retryBlocked ? `Tentar novamente em ${cooldownSeconds}s` : 'Tentar novamente'}
-            </Btn>
-          ) : null}
-        </View>
-      ) : null}
-
-      {result ? (
+    <Page brandHeader title="Busca por CEP" sub={headerSub}>
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Confirmando seu Passe de Elite." variant="cards" />}
+      >
         <Card>
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'flex-start',
-              justifyContent: 'space-between',
-              gap: 10,
-            }}
-          >
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Txt variant="tiny">CEP {formatCep(result.postal_code)}</Txt>
-              <Text
-                accessibilityRole="header"
-                style={{
-                  fontSize: 28,
-                  lineHeight: 28,
-                  fontWeight: '900',
-                  letterSpacing: -0.5,
-                  color: palette.ink,
-                  marginTop: 2,
+          <CardHeader title="Consultar CEP" badge={<Badge tone="blue">ELITE</Badge>} />
+          <Txt variant="tiny" style={{ marginTop: 6 }}>
+            Busque partidas em outra cidade pelo CEP. A quadra e o raio continuam sendo definidos na
+            fila.
+          </Txt>
+          <View style={{ marginTop: 12 }}>
+            <Field label="CEP">
+              <Input
+                value={cep}
+                onChangeText={(value) => {
+                  // Editar invalida a busca em voo: o resultado antigo não pode
+                  // continuar visível para um CEP diferente.
+                  searchSeq.current += 1;
+                  setCep(formatCep(value));
+                  setBusy(false);
+                  setResult(null);
+                  setLookupError(null);
+                  setApplyError(null);
                 }}
-              >
-                {cityStateLabel(result.city, result.state)}
-              </Text>
-            </View>
-            <Badge tone={usableResult ? 'green' : 'orange'}>
-              {usableResult ? 'LOCALIZADO' : 'SEM MAPA'}
-            </Badge>
+                keyboardType="number-pad"
+                inputMode="numeric"
+                autoComplete="postal-code"
+                textContentType="postalCode"
+                maxLength={9}
+                placeholder="00000-000"
+                returnKeyType="search"
+                onSubmitEditing={() => void runSearch()}
+                accessibilityLabel="CEP"
+                accessibilityHint="Digite os 8 números do CEP. A máscara é aplicada automaticamente."
+              />
+            </Field>
           </View>
-
-          <View style={{ gap: 2, marginTop: 12 }}>
-            {result.neighborhood ? <Kv label="Bairro" value={result.neighborhood} /> : null}
-            {result.street ? <Kv label="Logradouro" value={result.street} /> : null}
-            <Kv label="Precisão" value={precisionLabel(result)} />
-            <Kv label="Fonte" value={sourceLabel(result.source)} />
-          </View>
-
-          {!usableResult ? (
-            <View style={{ marginTop: 10 }}>
-              <InlineNotice tone="orange" icon="alert">
-                O CEP existe, mas não tem localização suficiente para posicionar a fila. Escolha
-                outro CEP.
-              </InlineNotice>
-            </View>
-          ) : null}
-
-          {applyError ? (
-            <View accessibilityLiveRegion="assertive" style={{ marginTop: 10, gap: 8 }}>
-              <InlineNotice tone="orange" icon="alert">
-                <Text style={{ fontWeight: '800' }}>{applyError.title}</Text>
-                {`\n${applyError.message}`}
-              </InlineNotice>
-              {applyError.canRetry ? (
-                <Btn tone="ghost" onPress={() => void applyRegion()} disabled={applying}>
-                  {applying ? 'Abrindo a fila…' : 'Tentar novamente'}
-                </Btn>
-              ) : null}
-            </View>
-          ) : null}
-
           <View style={{ marginTop: 12 }}>
             <Btn
               tone="primary"
-              icon="pin"
-              onPress={() => void applyRegion()}
-              disabled={applying || !usableResult}
+              icon="search"
+              onPress={() => void runSearch()}
+              disabled={busy || retryBlocked}
             >
-              {applying ? 'Abrindo a fila…' : 'Buscar partidas nesta região'}
+              {busy ? 'Buscando…' : 'Buscar CEP'}
             </Btn>
           </View>
-          {usableResult ? (
-            <Txt variant="tiny" style={{ marginTop: 8 }}>
-              A região do perfil passa a ser {cityStateLabel(result.city, result.state)} · {radius}{' '}
-              km.
-            </Txt>
+          {busy ? (
+            <View
+              accessibilityLiveRegion="polite"
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 9,
+                marginTop: 12,
+              }}
+            >
+              <ActivityIndicator color={palette.ink} />
+              <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
+                Consultando a base de CEP…
+              </Text>
+            </View>
           ) : null}
         </Card>
-      ) : null}
 
-      {history.length > 0 ? (
-        <Card>
-          <CardHeader title="Buscas recentes" badge={<Badge>{`${history.length} de 3`}</Badge>} />
-          <View style={{ marginTop: 6 }}>
-            {history.map((entry, index) => (
-              <Pressable
-                key={entry.postal_code}
-                onPress={() => searchAgain(entry)}
-                accessibilityRole="button"
-                style={({ pressed }) => ({
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 12,
-                  paddingVertical: 12,
-                  borderBottomWidth: index === history.length - 1 ? 0 : 1,
-                  borderBottomColor: palette.line,
-                  opacity: pressed ? 0.7 : 1,
-                })}
+        {lookupError ? (
+          <View accessibilityLiveRegion="assertive" style={{ gap: 8 }}>
+            <Notice tone="orange" icon={lookupError.kind === 'network' ? 'wifi-off' : 'alert'}>
+              <Text style={{ fontWeight: '800' }}>{lookupError.title}</Text>
+              {`\n${lookupError.message}`}
+            </Notice>
+            {lookupError.canRetry ? (
+              <Btn tone="ghost" onPress={retryLookup} disabled={busy || retryBlocked}>
+                {retryBlocked ? `Tentar novamente em ${cooldownSeconds}s` : 'Tentar novamente'}
+              </Btn>
+            ) : null}
+          </View>
+        ) : null}
+
+        {result ? (
+          <Card>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'flex-start',
+                justifyContent: 'space-between',
+                gap: 10,
+              }}
+            >
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Txt variant="tiny">CEP {formatCep(result.postal_code)}</Txt>
+                <Text
+                  accessibilityRole="header"
+                  style={{
+                    fontSize: 28,
+                    lineHeight: 28,
+                    fontWeight: '900',
+                    letterSpacing: -0.5,
+                    color: palette.ink,
+                    marginTop: 2,
+                  }}
+                >
+                  {cityStateLabel(result.city, result.state)}
+                </Text>
+              </View>
+              <Badge tone={usableResult ? 'green' : 'orange'}>
+                {usableResult ? 'LOCALIZADO' : 'SEM MAPA'}
+              </Badge>
+            </View>
+
+            <View style={{ gap: 2, marginTop: 12 }}>
+              {result.neighborhood ? <Kv label="Bairro" value={result.neighborhood} /> : null}
+              {result.street ? <Kv label="Logradouro" value={result.street} /> : null}
+              <Kv label="Precisão" value={precisionLabel(result)} />
+              <Kv label="Fonte" value={sourceLabel(result.source)} />
+            </View>
+
+            {!usableResult ? (
+              <View style={{ marginTop: 10 }}>
+                <InlineNotice tone="orange" icon="alert">
+                  O CEP existe, mas não tem localização suficiente para posicionar a fila. Escolha
+                  outro CEP.
+                </InlineNotice>
+              </View>
+            ) : null}
+
+            {applyError ? (
+              <View accessibilityLiveRegion="assertive" style={{ marginTop: 10, gap: 8 }}>
+                <InlineNotice tone="orange" icon="alert">
+                  <Text style={{ fontWeight: '800' }}>{applyError.title}</Text>
+                  {`\n${applyError.message}`}
+                </InlineNotice>
+                {applyError.canRetry ? (
+                  <Btn tone="ghost" onPress={() => void applyRegion()} disabled={applying}>
+                    {applying ? 'Abrindo a fila…' : 'Tentar novamente'}
+                  </Btn>
+                ) : null}
+              </View>
+            ) : null}
+
+            <View style={{ marginTop: 12 }}>
+              <Btn
+                tone="primary"
+                icon="pin"
+                onPress={() => void applyRegion()}
+                disabled={applying || !usableResult}
               >
-                <Icon name="pin" size={18} color={palette.muted} />
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text
-                    style={{
-                      fontSize: 14,
-                      lineHeight: 19,
-                      fontWeight: '800',
-                      color: palette.ink,
-                    }}
-                  >
-                    {formatCep(entry.postal_code)}
-                  </Text>
-                  <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
-                    {cityStateLabel(entry.city, entry.state)}
-                  </Text>
-                </View>
-                <Icon name="search" size={17} color={palette.muted} />
-              </Pressable>
-            ))}
-          </View>
-          <View style={{ marginTop: 4 }}>
-            <TextBtn muted onPress={clearHistory}>
-              Limpar buscas recentes
-            </TextBtn>
-          </View>
-        </Card>
-      ) : null}
+                {applying ? 'Abrindo a fila…' : 'Buscar partidas nesta região'}
+              </Btn>
+            </View>
+            {usableResult ? (
+              <Txt variant="tiny" style={{ marginTop: 8 }}>
+                A região do perfil passa a ser {cityStateLabel(result.city, result.state)} ·{' '}
+                {radius} km.
+              </Txt>
+            ) : null}
+          </Card>
+        ) : null}
 
-      <Notice tone="blue" icon="info">
-        A busca usa uma base pública de CEP. Nenhuma localização exata do aparelho é enviada.
-      </Notice>
+        {history.length > 0 ? (
+          <Card>
+            <CardHeader title="Buscas recentes" badge={<Badge>{`${history.length} de 3`}</Badge>} />
+            <View style={{ marginTop: 6 }}>
+              {history.map((entry, index) => (
+                <Pressable
+                  key={entry.postal_code}
+                  onPress={() => searchAgain(entry)}
+                  accessibilityRole="button"
+                  style={({ pressed }) => ({
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 12,
+                    paddingVertical: 12,
+                    borderBottomWidth: index === history.length - 1 ? 0 : 1,
+                    borderBottomColor: palette.line,
+                    opacity: pressed ? 0.7 : 1,
+                  })}
+                >
+                  <Icon name="pin" size={18} color={palette.muted} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text
+                      style={{
+                        fontSize: 14,
+                        lineHeight: 19,
+                        fontWeight: '800',
+                        color: palette.ink,
+                      }}
+                    >
+                      {formatCep(entry.postal_code)}
+                    </Text>
+                    <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
+                      {cityStateLabel(entry.city, entry.state)}
+                    </Text>
+                  </View>
+                  <Icon name="search" size={17} color={palette.muted} />
+                </Pressable>
+              ))}
+            </View>
+            <View style={{ marginTop: 4 }}>
+              <TextBtn muted onPress={clearHistory}>
+                Limpar buscas recentes
+              </TextBtn>
+            </View>
+          </Card>
+        ) : null}
+
+        <Notice tone="blue" icon="info">
+          A busca usa uma base pública de CEP. Nenhuma localização exata do aparelho é enviada.
+        </Notice>
+      </SkeletonSwap>
     </Page>
   );
 }

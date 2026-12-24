@@ -24,11 +24,21 @@ export function SkeletonSwap({
   children,
   gap = space.gap,
   style,
+  contentStyle,
+  skeletonAccessible = false,
 }: PropsWithChildren<{
   loading: boolean;
   skeleton: ReactNode;
   gap?: number;
   style?: StyleProp<ViewStyle>;
+  /** Estilo extra do bloco de conteúdo (ex.: `flex: 1` em telas de lista). */
+  contentStyle?: StyleProp<ViewStyle>;
+  /**
+   * Skeleton com conteúdo real/interativo (ex.: slider da Home): fica exposto
+   * à acessibilidade e recebe toque enquanto está no fluxo. No crossfade de
+   * saída volta a ficar oculto e sem toque, como um skeleton comum.
+   */
+  skeletonAccessible?: boolean;
 }>) {
   const reduceMotion = useReducedMotion();
   const [mounted, setMounted] = useState({ skeleton: loading, content: !loading });
@@ -86,13 +96,17 @@ export function SkeletonSwap({
   return (
     <View style={[{ position: 'relative' }, style]}>
       {mounted.content ? (
-        <Animated.View style={{ gap, opacity: contentOpacity }}>{children}</Animated.View>
+        <Animated.View style={[{ gap, opacity: contentOpacity }, contentStyle]}>
+          {children}
+        </Animated.View>
       ) : null}
       {mounted.skeleton ? (
         <Animated.View
-          pointerEvents="none"
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
+          pointerEvents={skeletonAccessible && !mounted.content ? 'auto' : 'none'}
+          accessibilityElementsHidden={!skeletonAccessible || mounted.content}
+          importantForAccessibility={
+            skeletonAccessible && !mounted.content ? 'auto' : 'no-hide-descendants'
+          }
           style={
             mounted.content
               ? { position: 'absolute', left: 0, right: 0, top: 0, opacity: skeletonOpacity }

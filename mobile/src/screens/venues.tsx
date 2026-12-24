@@ -30,6 +30,7 @@ import { useClosedLobbyName } from '../state/useClosedLobbyName';
 import { useNav, useTheme, type Params } from '../state/context';
 import { useActiveInterval } from '../state/useActiveInterval';
 import { IdentityBadge } from '../ui/IdentityBadge';
+import { SkeletonSwap } from '../ui/SkeletonTransition';
 import { identityFromSeed } from '../ui/identity';
 import { PaymentPix, paymentState } from '../ui/PaymentPix';
 import { TicketBalance } from '../ui/TicketBalance';
@@ -449,158 +450,161 @@ export function Venues() {
           ver outras.
         </Notice>
       ) : null}
-      {loading ? (
-        <LoadingState label="Buscando quadras na sua região." variant="venue" />
-      ) : failed ? (
-        error?.regionRequired ? (
+      <SkeletonSwap
+        loading={loading}
+        skeleton={<LoadingState label="Buscando quadras na sua região." variant="venue" />}
+      >
+        {failed ? (
+          error?.regionRequired ? (
+            <EmptyState
+              title="Defina sua região"
+              text="A distância é medida a partir da sua região salva."
+              actions={
+                <>
+                  <Btn tone="primary" go="region">
+                    Definir região
+                  </Btn>
+                  <Btn tone="ghost" onPress={() => removeFilter('distance')}>
+                    Remover distância
+                  </Btn>
+                </>
+              }
+            />
+          ) : (
+            <StateScreen
+              icon="wifi-off"
+              title="Não foi possível carregar as quadras"
+              text="Verifique a conexão e tente novamente. Seus filtros continuam salvos."
+              actions={
+                <Btn tone="primary" onPress={retry}>
+                  Tentar novamente
+                </Btn>
+              }
+            />
+          )
+        ) : visible.length ? (
+          visible.map((venue) => (
+            <Card
+              key={venue.id}
+              padding={0}
+              style={{ overflow: 'hidden' }}
+              onPress={() =>
+                nav.go('venue-detail', {
+                  venueId: venue.id,
+                  venueName: venue.name,
+                  venueCity: venue.city,
+                  covered: venue.covered,
+                })
+              }
+            >
+              {venue.photo_url && session ? (
+                <Image
+                  source={{
+                    uri: apiAssetUrl(venue.photo_url),
+                    headers: { Authorization: `Bearer ${session.accessToken}` },
+                  }}
+                  style={{ width: '100%', height: 146 }}
+                  resizeMode="cover"
+                />
+              ) : (
+                <Photo tone={venue.covered ? 'green' : 'orange'} />
+              )}
+              <View style={{ padding: 14 }}>
+                <Row between>
+                  <View
+                    style={{
+                      flex: 1,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 6,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <Txt variant="h3" numberOfLines={2} style={{ flexShrink: 1 }}>
+                      {venue.name}
+                    </Txt>
+                    {venue.is_public === true ? <PublicVenueBadge /> : null}
+                  </View>
+                  <Badge tone={venue.covered ? 'green' : 'default'}>
+                    {venue.covered ? 'COBERTA' : 'ABERTA'}
+                  </Badge>
+                </Row>
+                <Txt variant="tiny" numberOfLines={2} style={{ marginTop: 3 }}>
+                  {venueLocation(venue) || venue.city}
+                </Txt>
+                {venue.sports?.length ? (
+                  <Txt variant="tiny" numberOfLines={1} style={{ marginTop: 2 }}>
+                    {Array.from(new Set(venue.sports.map((sport) => sport.name))).join(' · ')}
+                  </Txt>
+                ) : null}
+                <Row between style={{ marginTop: 10 }}>
+                  <Txt variant="tiny">
+                    {venue.spaces_count} {venue.spaces_count === 1 ? 'espaço' : 'espaços'}
+                    {venue.distance_km != null ? ` · ${venue.distance_km.toFixed(1)} km` : ''}
+                  </Txt>
+                  <View style={{ alignItems: 'flex-end', flexShrink: 1, maxWidth: '48%' }}>
+                    {venue.min_tickets == null ? (
+                      <Txt variant="tiny" align="right">
+                        Ingressos não configurados
+                      </Txt>
+                    ) : venue.min_tickets === 0 ? (
+                      <>
+                        <Txt variant="num" align="right" style={{ fontSize: 18 }}>
+                          Grátis
+                        </Txt>
+                        <Txt variant="tiny" align="right">
+                          quadra pública
+                        </Txt>
+                      </>
+                    ) : (
+                      <>
+                        <Txt variant="tiny" align="right">
+                          a partir de
+                        </Txt>
+                        <Txt variant="num" align="right" style={{ fontSize: 18 }}>
+                          {ticketCountLabel(venue.min_tickets)}
+                        </Txt>
+                      </>
+                    )}
+                  </View>
+                </Row>
+              </View>
+            </Card>
+          ))
+        ) : hasRecorte ? (
           <EmptyState
-            title="Defina sua região"
-            text="A distância é medida a partir da sua região salva."
-            actions={
-              <>
-                <Btn tone="primary" go="region">
-                  Definir região
-                </Btn>
-                <Btn tone="ghost" onPress={() => removeFilter('distance')}>
-                  Remover distância
-                </Btn>
-              </>
+            title={
+              capped
+                ? `Nenhuma quadra com esses filtros entre as ${venues.length} ${cappedOrderLabel}`
+                : 'Nenhuma quadra com esses filtros'
             }
-          />
-        ) : (
-          <StateScreen
-            icon="wifi-off"
-            title="Não foi possível carregar as quadras"
-            text="Verifique a conexão e tente novamente. Seus filtros continuam salvos."
+            text={
+              capped
+                ? 'Refine a busca ou os filtros para ver outras quadras.'
+                : 'Ajuste a busca, o esporte, a cobertura ou a distância para ver mais quadras.'
+            }
             actions={
-              <Btn tone="primary" onPress={retry}>
-                Tentar novamente
+              <Btn tone="primary" onPress={clearAll}>
+                Limpar tudo
               </Btn>
             }
           />
-        )
-      ) : visible.length ? (
-        visible.map((venue) => (
-          <Card
-            key={venue.id}
-            padding={0}
-            style={{ overflow: 'hidden' }}
-            onPress={() =>
-              nav.go('venue-detail', {
-                venueId: venue.id,
-                venueName: venue.name,
-                venueCity: venue.city,
-                covered: venue.covered,
-              })
+        ) : (
+          <EmptyState
+            title={profile?.region ? 'Nenhuma quadra encontrada' : 'Defina sua região'}
+            text={
+              profile?.region
+                ? 'Ainda não há quadras reserváveis nesta região. Tente outra cidade ou volte mais tarde.'
+                : 'Defina sua região para descobrir quadras reserváveis perto de você.'
             }
-          >
-            {venue.photo_url && session ? (
-              <Image
-                source={{
-                  uri: apiAssetUrl(venue.photo_url),
-                  headers: { Authorization: `Bearer ${session.accessToken}` },
-                }}
-                style={{ width: '100%', height: 146 }}
-                resizeMode="cover"
-              />
-            ) : (
-              <Photo tone={venue.covered ? 'green' : 'orange'} />
-            )}
-            <View style={{ padding: 14 }}>
-              <Row between>
-                <View
-                  style={{
-                    flex: 1,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 6,
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <Txt variant="h3" numberOfLines={2} style={{ flexShrink: 1 }}>
-                    {venue.name}
-                  </Txt>
-                  {venue.is_public === true ? <PublicVenueBadge /> : null}
-                </View>
-                <Badge tone={venue.covered ? 'green' : 'default'}>
-                  {venue.covered ? 'COBERTA' : 'ABERTA'}
-                </Badge>
-              </Row>
-              <Txt variant="tiny" numberOfLines={2} style={{ marginTop: 3 }}>
-                {venueLocation(venue) || venue.city}
-              </Txt>
-              {venue.sports?.length ? (
-                <Txt variant="tiny" numberOfLines={1} style={{ marginTop: 2 }}>
-                  {Array.from(new Set(venue.sports.map((sport) => sport.name))).join(' · ')}
-                </Txt>
-              ) : null}
-              <Row between style={{ marginTop: 10 }}>
-                <Txt variant="tiny">
-                  {venue.spaces_count} {venue.spaces_count === 1 ? 'espaço' : 'espaços'}
-                  {venue.distance_km != null ? ` · ${venue.distance_km.toFixed(1)} km` : ''}
-                </Txt>
-                <View style={{ alignItems: 'flex-end', flexShrink: 1, maxWidth: '48%' }}>
-                  {venue.min_tickets == null ? (
-                    <Txt variant="tiny" align="right">
-                      Ingressos não configurados
-                    </Txt>
-                  ) : venue.min_tickets === 0 ? (
-                    <>
-                      <Txt variant="num" align="right" style={{ fontSize: 18 }}>
-                        Grátis
-                      </Txt>
-                      <Txt variant="tiny" align="right">
-                        quadra pública
-                      </Txt>
-                    </>
-                  ) : (
-                    <>
-                      <Txt variant="tiny" align="right">
-                        a partir de
-                      </Txt>
-                      <Txt variant="num" align="right" style={{ fontSize: 18 }}>
-                        {ticketCountLabel(venue.min_tickets)}
-                      </Txt>
-                    </>
-                  )}
-                </View>
-              </Row>
-            </View>
-          </Card>
-        ))
-      ) : hasRecorte ? (
-        <EmptyState
-          title={
-            capped
-              ? `Nenhuma quadra com esses filtros entre as ${venues.length} ${cappedOrderLabel}`
-              : 'Nenhuma quadra com esses filtros'
-          }
-          text={
-            capped
-              ? 'Refine a busca ou os filtros para ver outras quadras.'
-              : 'Ajuste a busca, o esporte, a cobertura ou a distância para ver mais quadras.'
-          }
-          actions={
-            <Btn tone="primary" onPress={clearAll}>
-              Limpar tudo
-            </Btn>
-          }
-        />
-      ) : (
-        <EmptyState
-          title={profile?.region ? 'Nenhuma quadra encontrada' : 'Defina sua região'}
-          text={
-            profile?.region
-              ? 'Ainda não há quadras reserváveis nesta região. Tente outra cidade ou volte mais tarde.'
-              : 'Defina sua região para descobrir quadras reserváveis perto de você.'
-          }
-          actions={
-            <Btn tone="primary" go="region">
-              Definir região
-            </Btn>
-          }
-        />
-      )}
+            actions={
+              <Btn tone="primary" go="region">
+                Definir região
+              </Btn>
+            }
+          />
+        )}
+      </SkeletonSwap>
       {!appliedQuery && !loading && !failed && venues.length < total ? (
         <Btn tone="ghost" onPress={loadMore} disabled={loadingMore}>
           {loadingMore ? 'Carregando…' : 'Carregar mais'}
@@ -886,7 +890,12 @@ function VenueDetail() {
   if (loading) {
     return (
       <Page brandHeader title={venueName}>
-        <LoadingState label="Buscando horários da quadra." variant="season" />
+        <SkeletonSwap
+          loading
+          skeleton={<LoadingState label="Buscando horários da quadra." variant="season" />}
+        >
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -911,63 +920,68 @@ function VenueDetail() {
   const photo = detail.photos[0]?.content_url;
   return (
     <Page brandHeader title={venueName}>
-      {photo && session ? (
-        <Image
-          source={{
-            uri: apiAssetUrl(photo),
-            headers: { Authorization: `Bearer ${session.accessToken}` },
-          }}
-          style={{ width: '100%', height: 170, borderRadius: 16 }}
-          resizeMode="cover"
-        />
-      ) : (
-        <Photo tone={covered ? 'green' : 'orange'} />
-      )}
-      <Row between>
-        <View style={{ flex: 1 }}>
-          <Txt variant="h2">{venueName}</Txt>
-          <Txt variant="tiny" style={{ marginTop: 4 }}>
-            {[venueCity, detail.timezone].filter(Boolean).join(' · ')}
-          </Txt>
-        </View>
-        <Badge tone={covered ? 'green' : 'default'}>{covered ? 'COBERTA' : 'ABERTA'}</Badge>
-      </Row>
-      {detail.is_public === true ? (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <PublicVenueBadge />
-          <Txt variant="tiny">Pública — grátis</Txt>
-        </View>
-      ) : null}
-      <Card tone="flat">
-        <Row between>
-          <Txt variant="tiny">Espaços reserváveis</Txt>
-          <Txt variant="h3">{detail.spaces.length}</Txt>
-        </Row>
-        <Row between style={{ marginTop: 8 }}>
-          <Txt variant="tiny">Confirmação</Txt>
-          <Txt variant="tiny">confirmada na reserva</Txt>
-        </Row>
-      </Card>
-      {detail.spaces.length ? (
-        detail.spaces.map((space) => (
-          <SpaceBookingCard
-            key={space.id}
-            space={space}
-            venueId={detail.id}
-            venueName={venueName}
-            timezone={detail.timezone}
-            isPublic={detail.is_public === true}
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Buscando horários da quadra." variant="season" />}
+      >
+        {photo && session ? (
+          <Image
+            source={{
+              uri: apiAssetUrl(photo),
+              headers: { Authorization: `Bearer ${session.accessToken}` },
+            }}
+            style={{ width: '100%', height: 170, borderRadius: 16 }}
+            resizeMode="cover"
           />
-        ))
-      ) : (
-        <EmptyState
-          title="Sem espaços reserváveis"
-          text="A quadra ainda não publicou espaços ou horários para reserva."
-        />
-      )}
-      <Notice tone="blue" icon="info">
-        Horários são referência. A reserva é confirmada após agenda, pagamento e aceite da quadra.
-      </Notice>
+        ) : (
+          <Photo tone={covered ? 'green' : 'orange'} />
+        )}
+        <Row between>
+          <View style={{ flex: 1 }}>
+            <Txt variant="h2">{venueName}</Txt>
+            <Txt variant="tiny" style={{ marginTop: 4 }}>
+              {[venueCity, detail.timezone].filter(Boolean).join(' · ')}
+            </Txt>
+          </View>
+          <Badge tone={covered ? 'green' : 'default'}>{covered ? 'COBERTA' : 'ABERTA'}</Badge>
+        </Row>
+        {detail.is_public === true ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <PublicVenueBadge />
+            <Txt variant="tiny">Pública — grátis</Txt>
+          </View>
+        ) : null}
+        <Card tone="flat">
+          <Row between>
+            <Txt variant="tiny">Espaços reserváveis</Txt>
+            <Txt variant="h3">{detail.spaces.length}</Txt>
+          </Row>
+          <Row between style={{ marginTop: 8 }}>
+            <Txt variant="tiny">Confirmação</Txt>
+            <Txt variant="tiny">confirmada na reserva</Txt>
+          </Row>
+        </Card>
+        {detail.spaces.length ? (
+          detail.spaces.map((space) => (
+            <SpaceBookingCard
+              key={space.id}
+              space={space}
+              venueId={detail.id}
+              venueName={venueName}
+              timezone={detail.timezone}
+              isPublic={detail.is_public === true}
+            />
+          ))
+        ) : (
+          <EmptyState
+            title="Sem espaços reserváveis"
+            text="A quadra ainda não publicou espaços ou horários para reserva."
+          />
+        )}
+        <Notice tone="blue" icon="info">
+          Horários são referência. A reserva é confirmada após agenda, pagamento e aceite da quadra.
+        </Notice>
+      </SkeletonSwap>
     </Page>
   );
 }
@@ -1049,7 +1063,12 @@ function BookingRequest() {
   if (!emailReady) {
     return (
       <Page brandHeader title="Solicitar reserva">
-        <LoadingState label="Verificando seus dados de pagamento." variant="cards" />
+        <SkeletonSwap
+          loading
+          skeleton={<LoadingState label="Verificando seus dados de pagamento." variant="cards" />}
+        >
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -1123,68 +1142,73 @@ function BookingRequest() {
 
   return (
     <Page brandHeader title="Solicitar reserva">
-      <Card>
-        <Kv label="Quadra" value={venueName} />
-        <Kv label="Espaço" value={spaceName} />
-        <Kv label="Formato" value={formatName ?? 'A confirmar'} />
-        <Kv label="Faixa" value={bandLabel ?? 'Definida na confirmação'} />
-        <Kv label="Data e horário" value={zonedShortDateTime(startsAt, timezone)} />
-        <Kv label="Duração" value={`${duration} min`} />
-        <Kv label="Cobertura" value={covered ? 'Coberta' : 'Aberta'} />
-        <Kv label="Custo da quadra" value={priceCents != null ? cents(priceCents) : '—'} />
-        <Kv
-          label="Ingressos por vaga"
-          value={ticketsPerSeat != null ? `${ticketsPerSeat} ingressos` : 'A confirmar'}
-        />
-      </Card>
-      {estimate && priceCents != null && ticketsPerSeat != null ? (
-        <Card tone="lime">
-          <Row between>
-            <Txt variant="tiny">Valor da quadra</Txt>
-            <Txt variant="num">{cents(priceCents)}</Txt>
-          </Row>
-          <Row between style={{ marginTop: 8 }}>
-            <Txt variant="tiny">Ingressos por vaga</Txt>
-            <Txt variant="num">{ticketsPerSeat}</Txt>
-          </Row>
-          <Row between style={{ marginTop: 8 }}>
-            <Txt variant="tiny">Total de referência por vaga</Txt>
-            <Txt variant="num">{cents(estimate.totalCents)}</Txt>
-          </Row>
-          <Row between style={{ marginTop: 8 }}>
-            <Txt variant="tiny">Valor do JOGA (restante)</Txt>
-            <Txt variant="num">{cents(estimate.jogaCents)}</Txt>
-          </Row>
-          <Txt variant="tiny" style={{ marginTop: 8 }}>
-            Estimativa com o ingresso de referência a {cents(TICKET_REFERENCE_CENTS)}. Os valores
-            finais são congelados na confirmação.
-          </Txt>
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Verificando seus dados de pagamento." variant="cards" />}
+      >
+        <Card>
+          <Kv label="Quadra" value={venueName} />
+          <Kv label="Espaço" value={spaceName} />
+          <Kv label="Formato" value={formatName ?? 'A confirmar'} />
+          <Kv label="Faixa" value={bandLabel ?? 'Definida na confirmação'} />
+          <Kv label="Data e horário" value={zonedShortDateTime(startsAt, timezone)} />
+          <Kv label="Duração" value={`${duration} min`} />
+          <Kv label="Cobertura" value={covered ? 'Coberta' : 'Aberta'} />
+          <Kv label="Custo da quadra" value={priceCents != null ? cents(priceCents) : '—'} />
+          <Kv
+            label="Ingressos por vaga"
+            value={ticketsPerSeat != null ? `${ticketsPerSeat} ingressos` : 'A confirmar'}
+          />
         </Card>
-      ) : null}
-      {family ? <TicketConversionTable emphasis={family} /> : null}
-      <TimerCard
-        label="Prazo do estabelecimento"
-        value="até 60 min"
-        note="30 min comercial · máximo 60 min"
-        tone="on"
-      />
-      <Notice tone="lime" icon="wallet">
-        A faixa e os ingressos por vaga ficam congelados nesta reserva. Reajustes posteriores não
-        alteram o valor.
-      </Notice>
-      <Notice tone="blue" icon="shield">
-        A NFS-e do uso do espaço é emitida pelo estabelecimento contra o seu CPF. Informe ou revise
-        o CPF no perfil.
-      </Notice>
-      <TextBtn go="cpf" muted>
-        Informar CPF para a nota
-      </TextBtn>
-      <Check checked={accepted} onChange={setAccepted}>
-        Entendo que a vaga só é confirmada após o aceite da quadra e a quitação dos participantes.
-      </Check>
-      <Btn tone="primary" onPress={submit} disabled={!accepted || busy}>
-        {busy ? 'Enviando…' : 'Enviar solicitação'}
-      </Btn>
+        {estimate && priceCents != null && ticketsPerSeat != null ? (
+          <Card tone="lime">
+            <Row between>
+              <Txt variant="tiny">Valor da quadra</Txt>
+              <Txt variant="num">{cents(priceCents)}</Txt>
+            </Row>
+            <Row between style={{ marginTop: 8 }}>
+              <Txt variant="tiny">Ingressos por vaga</Txt>
+              <Txt variant="num">{ticketsPerSeat}</Txt>
+            </Row>
+            <Row between style={{ marginTop: 8 }}>
+              <Txt variant="tiny">Total de referência por vaga</Txt>
+              <Txt variant="num">{cents(estimate.totalCents)}</Txt>
+            </Row>
+            <Row between style={{ marginTop: 8 }}>
+              <Txt variant="tiny">Valor do JOGA (restante)</Txt>
+              <Txt variant="num">{cents(estimate.jogaCents)}</Txt>
+            </Row>
+            <Txt variant="tiny" style={{ marginTop: 8 }}>
+              Estimativa com o ingresso de referência a {cents(TICKET_REFERENCE_CENTS)}. Os valores
+              finais são congelados na confirmação.
+            </Txt>
+          </Card>
+        ) : null}
+        {family ? <TicketConversionTable emphasis={family} /> : null}
+        <TimerCard
+          label="Prazo do estabelecimento"
+          value="até 60 min"
+          note="30 min comercial · máximo 60 min"
+          tone="on"
+        />
+        <Notice tone="lime" icon="wallet">
+          A faixa e os ingressos por vaga ficam congelados nesta reserva. Reajustes posteriores não
+          alteram o valor.
+        </Notice>
+        <Notice tone="blue" icon="shield">
+          A NFS-e do uso do espaço é emitida pelo estabelecimento contra o seu CPF. Informe ou
+          revise o CPF no perfil.
+        </Notice>
+        <TextBtn go="cpf" muted>
+          Informar CPF para a nota
+        </TextBtn>
+        <Check checked={accepted} onChange={setAccepted}>
+          Entendo que a vaga só é confirmada após o aceite da quadra e a quitação dos participantes.
+        </Check>
+        <Btn tone="primary" onPress={submit} disabled={!accepted || busy}>
+          {busy ? 'Enviando…' : 'Enviar solicitação'}
+        </Btn>
+      </SkeletonSwap>
     </Page>
   );
 }
@@ -1411,7 +1435,12 @@ function BookingT1T2() {
   if (loading) {
     return (
       <Page brandHeader title="Acompanhar reserva">
-        <LoadingState label="Buscando sua reserva." variant="timers" />
+        <SkeletonSwap
+          loading
+          skeleton={<LoadingState label="Buscando sua reserva." variant="timers" />}
+        >
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -1440,94 +1469,99 @@ function BookingT1T2() {
   const ownPrice = participantPrice(ownParticipant);
   return (
     <Page brandHeader title="Acompanhar reserva">
-      <Row between>
-        <View style={{ flex: 1 }}>
-          <Txt variant="h2">{booking.organization_venue_name}</Txt>
-          <Txt variant="tiny" style={{ marginTop: 3 }}>
-            {zonedShortDateTime(booking.starts_at, booking.timezone)} · {booking.venue_space_name}
-            {booking.format_name ? ` · ${booking.format_name}` : ''}
-          </Txt>
-        </View>
-        <Badge tone="orange">{bookingStatusLabel(booking.status)}</Badge>
-      </Row>
-      <Card tone="flat">
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Buscando sua reserva." variant="timers" />}
+      >
         <Row between>
-          <Txt variant="tiny">Faixa</Txt>
-          <Txt variant="h3">{booking.band_label ?? 'a definir'}</Txt>
-        </Row>
-        <Row between style={{ marginTop: 8 }}>
-          <Txt variant="tiny">Ingressos por vaga</Txt>
-          <Txt variant="h3">{tickets != null ? `${tickets} ingressos` : 'quitação pendente'}</Txt>
-        </Row>
-        <Row between style={{ marginTop: 8 }}>
-          <Txt variant="tiny">Custo da quadra</Txt>
-          <Txt variant="h3">{cents(booking.price_cents)}</Txt>
-        </Row>
-        {booking.fee_percent_applied > 0 ? (
-          <Row between style={{ marginTop: 8 }}>
-            <Txt variant="tiny">Percentual de referência congelado</Txt>
-            <Txt variant="h3">{(booking.fee_percent_applied / 100).toFixed(2)}%</Txt>
-          </Row>
-        ) : null}
-        <Row between style={{ marginTop: 8 }}>
-          <Txt variant="tiny">Versão de preço</Txt>
-          <Txt variant="h3">{booking.pricing_version}</Txt>
-        </Row>
-        {booking.players_per_team != null ? (
-          <Row between style={{ marginTop: 8 }}>
-            <Txt variant="tiny">Jogadores por time</Txt>
-            <Txt variant="h3">{booking.players_per_team}</Txt>
-          </Row>
-        ) : null}
-        {booking.formation_note ? (
-          <Txt variant="tiny" style={{ marginTop: 8 }}>
-            {booking.formation_note}
-          </Txt>
-        ) : null}
-        <View style={{ marginTop: 10 }}>
-          <TicketBalance balance={wallet?.balance ?? null} variant="row" />
-        </View>
-      </Card>
-      {booking.pricing_version !== 'legacy_v0' || booking.total_cents > 0 ? (
-        <>
-          <PriceBreakdown {...bookingPrice(booking)} tickets={tickets} />
-          {ownPrice ? (
-            <PriceBreakdown
-              {...ownPrice}
-              tickets={ownParticipant?.tickets_consumed ?? null}
-              feeLabel={ownPrice.fundingSource === 'pix' ? 'Taxa de 20%' : 'Valor do JOGA'}
-            />
-          ) : null}
-        </>
-      ) : null}
-      <TimerCard
-        label="Prazo de participação"
-        value={
-          t1?.status === 'CLOSED' || t1?.status === 'DONE'
-            ? 'concluído'
-            : `${confirmed}/${active.length}`
-        }
-        note={`${confirmed} de ${active.length} participantes confirmaram`}
-        tone="done"
-      />
-      <TimerCard
-        label="Prazo da quadra"
-        value={t2 ? zonedTimeOnly(t2.deadline_at, booking.timezone) : 'aguardando'}
-        note={`${booking.organization_venue_name} · prazo ${t2 ? zonedTimeOnly(t2.deadline_at, booking.timezone) : '—'}`}
-        tone="on"
-      />
-      <Card tone="lime">
-        <Row between wrap style={{ rowGap: 8 }}>
-          <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: '60%', minWidth: 0 }}>
-            <Txt variant="label">Quitação</Txt>
-            <Txt variant="h3">
-              {tickets != null ? `${tickets} ingressos por jogador` : 'Aguardando configuração'}
+          <View style={{ flex: 1 }}>
+            <Txt variant="h2">{booking.organization_venue_name}</Txt>
+            <Txt variant="tiny" style={{ marginTop: 3 }}>
+              {zonedShortDateTime(booking.starts_at, booking.timezone)} · {booking.venue_space_name}
+              {booking.format_name ? ` · ${booking.format_name}` : ''}
             </Txt>
           </View>
-          <Badge tone="lime">{tickets != null ? 'CONGELADOS' : 'PENDENTE'}</Badge>
+          <Badge tone="orange">{bookingStatusLabel(booking.status)}</Badge>
         </Row>
-      </Card>
-      <BookingActions booking={booking} />
+        <Card tone="flat">
+          <Row between>
+            <Txt variant="tiny">Faixa</Txt>
+            <Txt variant="h3">{booking.band_label ?? 'a definir'}</Txt>
+          </Row>
+          <Row between style={{ marginTop: 8 }}>
+            <Txt variant="tiny">Ingressos por vaga</Txt>
+            <Txt variant="h3">{tickets != null ? `${tickets} ingressos` : 'quitação pendente'}</Txt>
+          </Row>
+          <Row between style={{ marginTop: 8 }}>
+            <Txt variant="tiny">Custo da quadra</Txt>
+            <Txt variant="h3">{cents(booking.price_cents)}</Txt>
+          </Row>
+          {booking.fee_percent_applied > 0 ? (
+            <Row between style={{ marginTop: 8 }}>
+              <Txt variant="tiny">Percentual de referência congelado</Txt>
+              <Txt variant="h3">{(booking.fee_percent_applied / 100).toFixed(2)}%</Txt>
+            </Row>
+          ) : null}
+          <Row between style={{ marginTop: 8 }}>
+            <Txt variant="tiny">Versão de preço</Txt>
+            <Txt variant="h3">{booking.pricing_version}</Txt>
+          </Row>
+          {booking.players_per_team != null ? (
+            <Row between style={{ marginTop: 8 }}>
+              <Txt variant="tiny">Jogadores por time</Txt>
+              <Txt variant="h3">{booking.players_per_team}</Txt>
+            </Row>
+          ) : null}
+          {booking.formation_note ? (
+            <Txt variant="tiny" style={{ marginTop: 8 }}>
+              {booking.formation_note}
+            </Txt>
+          ) : null}
+          <View style={{ marginTop: 10 }}>
+            <TicketBalance balance={wallet?.balance ?? null} variant="row" />
+          </View>
+        </Card>
+        {booking.pricing_version !== 'legacy_v0' || booking.total_cents > 0 ? (
+          <>
+            <PriceBreakdown {...bookingPrice(booking)} tickets={tickets} />
+            {ownPrice ? (
+              <PriceBreakdown
+                {...ownPrice}
+                tickets={ownParticipant?.tickets_consumed ?? null}
+                feeLabel={ownPrice.fundingSource === 'pix' ? 'Taxa de 20%' : 'Valor do JOGA'}
+              />
+            ) : null}
+          </>
+        ) : null}
+        <TimerCard
+          label="Prazo de participação"
+          value={
+            t1?.status === 'CLOSED' || t1?.status === 'DONE'
+              ? 'concluído'
+              : `${confirmed}/${active.length}`
+          }
+          note={`${confirmed} de ${active.length} participantes confirmaram`}
+          tone="done"
+        />
+        <TimerCard
+          label="Prazo da quadra"
+          value={t2 ? zonedTimeOnly(t2.deadline_at, booking.timezone) : 'aguardando'}
+          note={`${booking.organization_venue_name} · prazo ${t2 ? zonedTimeOnly(t2.deadline_at, booking.timezone) : '—'}`}
+          tone="on"
+        />
+        <Card tone="lime">
+          <Row between wrap style={{ rowGap: 8 }}>
+            <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: '60%', minWidth: 0 }}>
+              <Txt variant="label">Quitação</Txt>
+              <Txt variant="h3">
+                {tickets != null ? `${tickets} ingressos por jogador` : 'Aguardando configuração'}
+              </Txt>
+            </View>
+            <Badge tone="lime">{tickets != null ? 'CONGELADOS' : 'PENDENTE'}</Badge>
+          </Row>
+        </Card>
+        <BookingActions booking={booking} />
+      </SkeletonSwap>
     </Page>
   );
 }
@@ -2461,7 +2495,12 @@ function ResultReview() {
   if (loading) {
     return (
       <Page brandHeader title="Resultado">
-        <LoadingState label="Consultando o resultado." variant="cards" />
+        <SkeletonSwap
+          loading
+          skeleton={<LoadingState label="Consultando o resultado." variant="cards" />}
+        >
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -2489,53 +2528,58 @@ function ResultReview() {
   const votes = result.aggregate?.valid_votes ?? result.valid_votes;
   return (
     <Page brandHeader title="Resultado">
-      <StateScreen
-        icon={result.final_result ? 'check' : 'clock'}
-        title={result.final_result ? 'Resultado final' : 'Resultado em análise'}
-        text={
-          result.final_result
-            ? `Resultado: ${result.final_result.replaceAll('_', ' ')}.`
-            : 'A partida não altera a divisão até a decisão.'
-        }
-        actions={
-          result.can_vote ? (
-            <Btn
-              tone="primary"
-              onPress={() => nav.go('report-result', matchId ? { matchId } : undefined)}
-            >
-              Relatar resultado
-            </Btn>
-          ) : (
-            <Btn tone="primary" go="matches">
-              Ver partidas
-            </Btn>
-          )
-        }
-      />
-      <Card>
-        <Kv label="Status" value={result.state.replaceAll('_', ' ')} />
-        <Kv label="Rodada" value={result.round != null ? String(result.round) : '—'} />
-        <Kv label="Prazo" value={result.deadline ? shortDateTime(result.deadline) : '—'} />
-        <Kv label="Votos válidos" value={votes != null ? String(votes) : 'não divulgado'} />
-        <Kv
-          label="Seu voto"
-          value={result.my_vote ? result.my_vote.outcome.replaceAll('_', ' ') : 'não registrado'}
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Consultando o resultado." variant="cards" />}
+      >
+        <StateScreen
+          icon={result.final_result ? 'check' : 'clock'}
+          title={result.final_result ? 'Resultado final' : 'Resultado em análise'}
+          text={
+            result.final_result
+              ? `Resultado: ${result.final_result.replaceAll('_', ' ')}.`
+              : 'A partida não altera a divisão até a decisão.'
+          }
+          actions={
+            result.can_vote ? (
+              <Btn
+                tone="primary"
+                onPress={() => nav.go('report-result', matchId ? { matchId } : undefined)}
+              >
+                Relatar resultado
+              </Btn>
+            ) : (
+              <Btn tone="primary" go="matches">
+                Ver partidas
+              </Btn>
+            )
+          }
         />
-      </Card>
-      <Notice tone="blue" icon="shield">
-        A divisão só muda depois do resultado fechado. Evidências e votos de terceiros não são
-        expostos.
-      </Notice>
-      {casualClosedLobby && result.final_result ? (
-        <Notice tone="blue" icon="info">
-          {CASUAL_NO_OP_NOTICE}
+        <Card>
+          <Kv label="Status" value={result.state.replaceAll('_', ' ')} />
+          <Kv label="Rodada" value={result.round != null ? String(result.round) : '—'} />
+          <Kv label="Prazo" value={result.deadline ? shortDateTime(result.deadline) : '—'} />
+          <Kv label="Votos válidos" value={votes != null ? String(votes) : 'não divulgado'} />
+          <Kv
+            label="Seu voto"
+            value={result.my_vote ? result.my_vote.outcome.replaceAll('_', ' ') : 'não registrado'}
+          />
+        </Card>
+        <Notice tone="blue" icon="shield">
+          A divisão só muda depois do resultado fechado. Evidências e votos de terceiros não são
+          expostos.
         </Notice>
-      ) : null}
-      {result.dispute_id ? (
-        <Btn tone="ghost" go="support">
-          Falar sobre a disputa
-        </Btn>
-      ) : null}
+        {casualClosedLobby && result.final_result ? (
+          <Notice tone="blue" icon="info">
+            {CASUAL_NO_OP_NOTICE}
+          </Notice>
+        ) : null}
+        {result.dispute_id ? (
+          <Btn tone="ghost" go="support">
+            Falar sobre a disputa
+          </Btn>
+        ) : null}
+      </SkeletonSwap>
     </Page>
   );
 }
@@ -2739,200 +2783,207 @@ function Matches() {
         })}
       </View>
 
-      {loading ? (
-        <LoadingState label="Buscando suas partidas." variant="cards" />
-      ) : failed ? (
-        <StateScreen
-          icon="wifi-off"
-          title="Não foi possível carregar suas partidas"
-          text="Verifique a conexão e tente novamente. A partida em andamento continua reservada."
-          actions={
-            <Btn tone="primary" onPress={retry}>
-              Tentar novamente
-            </Btn>
-          }
-        />
-      ) : sorted.length > 0 ? (
-        <View style={{ gap: 26, paddingLeft: 24 }}>
-          <View
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              left: 6,
-              top: 6,
-              bottom: 6,
-              width: 1,
-              backgroundColor: palette.line,
-            }}
+      <SkeletonSwap
+        loading={loading}
+        skeleton={<LoadingState label="Buscando suas partidas." variant="cards" />}
+      >
+        {failed ? (
+          <StateScreen
+            icon="wifi-off"
+            title="Não foi possível carregar suas partidas"
+            text="Verifique a conexão e tente novamente. A partida em andamento continua reservada."
+            actions={
+              <Btn tone="primary" onPress={retry}>
+                Tentar novamente
+              </Btn>
+            }
           />
-          {sorted.map((match) => {
-            const next = match.id === nextId;
-            const done = ['FINALIZED', 'CANCELLED', 'EXPIRED', 'VOIDED'].includes(match.state);
-            const action = nextMatchAction(match);
-            return (
-              <View key={match.id} style={{ gap: 4 }}>
-                <View
-                  pointerEvents="none"
-                  style={{
-                    position: 'absolute',
-                    left: next ? -24 : -21,
-                    top: 6,
-                    width: next ? 14 : 10,
-                    height: next ? 14 : 10,
-                    borderRadius: 7,
-                    borderWidth: next ? 4 : 0,
-                    borderColor: palette.surface,
-                    backgroundColor: next ? palette.lime : done ? palette.lineStrong : palette.ink,
-                  }}
-                />
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'flex-start',
-                    justifyContent: 'space-between',
-                    gap: 12,
-                  }}
-                >
+        ) : sorted.length > 0 ? (
+          <View style={{ gap: 26, paddingLeft: 24 }}>
+            <View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                left: 6,
+                top: 6,
+                bottom: 6,
+                width: 1,
+                backgroundColor: palette.line,
+              }}
+            />
+            {sorted.map((match) => {
+              const next = match.id === nextId;
+              const done = ['FINALIZED', 'CANCELLED', 'EXPIRED', 'VOIDED'].includes(match.state);
+              const action = nextMatchAction(match);
+              return (
+                <View key={match.id} style={{ gap: 4 }}>
+                  <View
+                    pointerEvents="none"
+                    style={{
+                      position: 'absolute',
+                      left: next ? -24 : -21,
+                      top: 6,
+                      width: next ? 14 : 10,
+                      height: next ? 14 : 10,
+                      borderRadius: 7,
+                      borderWidth: next ? 4 : 0,
+                      borderColor: palette.surface,
+                      backgroundColor: next
+                        ? palette.lime
+                        : done
+                          ? palette.lineStrong
+                          : palette.ink,
+                    }}
+                  />
                   <View
                     style={{
-                      flex: 1,
-                      minWidth: 0,
                       flexDirection: 'row',
-                      alignItems: 'baseline',
-                      gap: 10,
+                      alignItems: 'flex-start',
+                      justifyContent: 'space-between',
+                      gap: 12,
                     }}
                   >
-                    <Text
+                    <View
                       style={{
-                        fontFamily: displayFamily,
-                        fontSize: 30,
-                        lineHeight: 32,
-                        letterSpacing: -0.5,
+                        flex: 1,
+                        minWidth: 0,
+                        flexDirection: 'row',
+                        alignItems: 'baseline',
+                        gap: 10,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontFamily: displayFamily,
+                          fontSize: 30,
+                          lineHeight: 32,
+                          letterSpacing: -0.5,
+                          color: next ? palette.ink : palette.muted,
+                          fontVariant: ['tabular-nums'],
+                        }}
+                      >
+                        {timeOnly(match.scheduled_start_at)}
+                      </Text>
+                      <Text
+                        style={{
+                          flex: 1,
+                          minWidth: 0,
+                          fontSize: 11,
+                          lineHeight: 15,
+                          fontWeight: '800',
+                          letterSpacing: 1.2,
+                          textTransform: 'uppercase',
+                          color: palette.muted,
+                        }}
+                      >
+                        {`${dayLabel(match.scheduled_start_at)} · ${stateLine(match.state)}`}
+                      </Text>
+                    </View>
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        flexShrink: 0,
+                        fontSize: 12,
+                        lineHeight: 16,
+                        fontWeight: '700',
+                        textAlign: 'right',
                         color: next ? palette.ink : palette.muted,
                         fontVariant: ['tabular-nums'],
                       }}
                     >
-                      {timeOnly(match.scheduled_start_at)}
-                    </Text>
-                    <Text
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        fontSize: 11,
-                        lineHeight: 15,
-                        fontWeight: '800',
-                        letterSpacing: 1.2,
-                        textTransform: 'uppercase',
-                        color: palette.muted,
-                      }}
-                    >
-                      {`${dayLabel(match.scheduled_start_at)} · ${stateLine(match.state)}`}
-                    </Text>
-                  </View>
-                  <Text
-                    numberOfLines={1}
-                    style={{
-                      flexShrink: 0,
-                      fontSize: 12,
-                      lineHeight: 16,
-                      fontWeight: '700',
-                      textAlign: 'right',
-                      color: next ? palette.ink : palette.muted,
-                      fontVariant: ['tabular-nums'],
-                    }}
-                  >
-                    {matchParticipantCountLabel(match)}
-                  </Text>
-                </View>
-                <View
-                  style={{
-                    marginTop: 2,
-                    paddingBottom: 18,
-                    borderBottomWidth: 1,
-                    borderBottomColor: palette.line,
-                    gap: 10,
-                  }}
-                >
-                  <View style={{ gap: 2 }}>
-                    <Text
-                      style={{
-                        fontSize: 15,
-                        lineHeight: 21,
-                        fontWeight: '800',
-                        color: palette.ink,
-                      }}
-                    >
-                      {`${matchOriginLabel(match)} · ${match.my_status === 'confirmed' ? 'presença confirmada' : 'presença pendente'}`}
-                    </Text>
-                    <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
-                      {`${dateOnly(match.scheduled_start_at)} · ${stateLine(match.state)}`}
+                      {matchParticipantCountLabel(match)}
                     </Text>
                   </View>
                   <View
                     style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: action ? 'space-between' : 'flex-start',
+                      marginTop: 2,
+                      paddingBottom: 18,
+                      borderBottomWidth: 1,
+                      borderBottomColor: palette.line,
                       gap: 10,
                     }}
                   >
-                    {action ? (
-                      <Btn
-                        small
-                        block={false}
-                        tone="primary"
-                        onPress={() => nav.go(action.go, { matchId: match.id })}
-                      >
-                        {action.label}
-                      </Btn>
-                    ) : null}
-                    <Pressable
-                      onPress={() =>
-                        nav.go(done ? 'match-detail' : 'lobby-detail', { matchId: match.id })
-                      }
-                      accessibilityRole="button"
-                      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
-                    >
+                    <View style={{ gap: 2 }}>
                       <Text
                         style={{
-                          fontSize: 12.5,
-                          lineHeight: 17,
-                          fontWeight: '700',
-                          color: done ? palette.ink : palette.muted,
+                          fontSize: 15,
+                          lineHeight: 21,
+                          fontWeight: '800',
+                          color: palette.ink,
                         }}
                       >
-                        {done ? 'Resumo →' : 'Ver detalhes →'}
+                        {`${matchOriginLabel(match)} · ${match.my_status === 'confirmed' ? 'presença confirmada' : 'presença pendente'}`}
                       </Text>
-                    </Pressable>
+                      <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
+                        {`${dateOnly(match.scheduled_start_at)} · ${stateLine(match.state)}`}
+                      </Text>
+                    </View>
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: action ? 'space-between' : 'flex-start',
+                        gap: 10,
+                      }}
+                    >
+                      {action ? (
+                        <Btn
+                          small
+                          block={false}
+                          tone="primary"
+                          onPress={() => nav.go(action.go, { matchId: match.id })}
+                        >
+                          {action.label}
+                        </Btn>
+                      ) : null}
+                      <Pressable
+                        onPress={() =>
+                          nav.go(done ? 'match-detail' : 'lobby-detail', { matchId: match.id })
+                        }
+                        accessibilityRole="button"
+                        style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 12.5,
+                            lineHeight: 17,
+                            fontWeight: '700',
+                            color: done ? palette.ink : palette.muted,
+                          }}
+                        >
+                          {done ? 'Resumo →' : 'Ver detalhes →'}
+                        </Text>
+                      </Pressable>
+                    </View>
                   </View>
                 </View>
-              </View>
-            );
-          })}
-        </View>
-      ) : (
-        <EmptyState
-          title={
-            tab === 'Histórico'
-              ? 'Nenhuma partida no histórico'
-              : tab === 'Próximas'
-                ? 'Nenhuma partida futura'
-                : 'Nenhuma partida em andamento'
-          }
-          text={
-            tab === 'Histórico'
-              ? 'Partidas encerradas, canceladas ou expiradas ficam aqui.'
-              : tab === 'Próximas'
-                ? 'Quando uma partida for confirmada para os próximos horários, ela aparece aqui.'
-                : 'Partidas aguardando confirmação, em quadra ou com resultado pendente aparecem aqui.'
-          }
-          actions={
-            <Btn tone="primary" icon="search" onPress={() => nav.go('queue', { mode: 'casual' })}>
-              Buscar partida
-            </Btn>
-          }
-        />
-      )}
+              );
+            })}
+          </View>
+        ) : (
+          <EmptyState
+            title={
+              tab === 'Histórico'
+                ? 'Nenhuma partida no histórico'
+                : tab === 'Próximas'
+                  ? 'Nenhuma partida futura'
+                  : 'Nenhuma partida em andamento'
+            }
+            text={
+              tab === 'Histórico'
+                ? 'Partidas encerradas, canceladas ou expiradas ficam aqui.'
+                : tab === 'Próximas'
+                  ? 'Quando uma partida for confirmada para os próximos horários, ela aparece aqui.'
+                  : 'Partidas aguardando confirmação, em quadra ou com resultado pendente aparecem aqui.'
+            }
+            actions={
+              <Btn tone="primary" icon="search" onPress={() => nav.go('queue', { mode: 'casual' })}>
+                Buscar partida
+              </Btn>
+            }
+          />
+        )}
+      </SkeletonSwap>
       {tab === 'Histórico' ? (
         <Notice tone="blue" icon="info">
           A divisão é recalculada na virada da temporada. O histórico permanece.
@@ -3431,7 +3482,12 @@ function BookingPayment() {
   if (loading) {
     return (
       <Page brandHeader title="Pagamento da reserva">
-        <LoadingState label="Buscando a cobrança da reserva." variant="cards" />
+        <SkeletonSwap
+          loading
+          skeleton={<LoadingState label="Buscando a cobrança da reserva." variant="cards" />}
+        >
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -3476,59 +3532,64 @@ function BookingPayment() {
 
   return (
     <Page brandHeader title="Pagamento da reserva">
-      <Card>
-        <Txt variant="h3">{booking.organization_venue_name}</Txt>
-        <Txt variant="tiny" style={{ marginTop: 4 }}>
-          {zonedShortDateTime(booking.starts_at, booking.timezone)} · {booking.venue_space_name}
-        </Txt>
-        <Row between style={{ marginTop: 10 }}>
-          <Txt variant="tiny">Sua vaga</Txt>
-          <Txt variant="num" style={{ fontSize: 28 }}>
-            {cents(payment.amount_cents)}
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Buscando a cobrança da reserva." variant="cards" />}
+      >
+        <Card>
+          <Txt variant="h3">{booking.organization_venue_name}</Txt>
+          <Txt variant="tiny" style={{ marginTop: 4 }}>
+            {zonedShortDateTime(booking.starts_at, booking.timezone)} · {booking.venue_space_name}
           </Txt>
-        </Row>
-        {ownParticipant ? (
+          <Row between style={{ marginTop: 10 }}>
+            <Txt variant="tiny">Sua vaga</Txt>
+            <Txt variant="num" style={{ fontSize: 28 }}>
+              {cents(payment.amount_cents)}
+            </Txt>
+          </Row>
+          {ownParticipant ? (
+            <>
+              <Row between style={{ marginTop: 8 }}>
+                <Txt variant="tiny">Valor da quadra</Txt>
+                <Txt variant="num">{cents(ownParticipant.space_charge_cents)}</Txt>
+              </Row>
+              <Row between style={{ marginTop: 6 }}>
+                <Txt variant="tiny">Taxa de 20%</Txt>
+                <Txt variant="num">{cents(ownParticipant.fee_charge_cents)}</Txt>
+              </Row>
+            </>
+          ) : null}
+          <View style={{ marginTop: 10 }}>
+            <TicketBalance balance={wallet?.balance ?? null} variant="row" />
+          </View>
+        </Card>
+        <PaymentPix
+          payment={payment}
+          purchaseStatus={payment.status}
+          amountCents={payment.amount_cents}
+          onRefresh={refresh}
+          refreshing={refreshing}
+        />
+        {state === 'paid' ? (
           <>
-            <Row between style={{ marginTop: 8 }}>
-              <Txt variant="tiny">Valor da quadra</Txt>
-              <Txt variant="num">{cents(ownParticipant.space_charge_cents)}</Txt>
-            </Row>
-            <Row between style={{ marginTop: 6 }}>
-              <Txt variant="tiny">Taxa de 20%</Txt>
-              <Txt variant="num">{cents(ownParticipant.fee_charge_cents)}</Txt>
-            </Row>
+            <Notice tone="green" icon="check">
+              Pagamento confirmado. Sua vaga está garantida.
+            </Notice>
+            <Btn tone="primary" go="booking-history">
+              Ver minhas reservas
+            </Btn>
           </>
-        ) : null}
-        <View style={{ marginTop: 10 }}>
-          <TicketBalance balance={wallet?.balance ?? null} variant="row" />
-        </View>
-      </Card>
-      <PaymentPix
-        payment={payment}
-        purchaseStatus={payment.status}
-        amountCents={payment.amount_cents}
-        onRefresh={refresh}
-        refreshing={refreshing}
-      />
-      {state === 'paid' ? (
-        <>
-          <Notice tone="green" icon="check">
-            Pagamento confirmado. Sua vaga está garantida.
+        ) : state === 'expired' || state === 'failed' ? (
+          <Notice tone="orange" icon="alert">
+            O Pix da reserva expirou ou não foi concluído. Fale com a quadra ou com o suporte para
+            reabrir a cobrança.
           </Notice>
-          <Btn tone="primary" go="booking-history">
-            Ver minhas reservas
-          </Btn>
-        </>
-      ) : state === 'expired' || state === 'failed' ? (
-        <Notice tone="orange" icon="alert">
-          O Pix da reserva expirou ou não foi concluído. Fale com a quadra ou com o suporte para
-          reabrir a cobrança.
-        </Notice>
-      ) : (
-        <Notice tone="blue" icon="wallet">
-          A reserva será confirmada após o pagamento. A tela atualiza automaticamente.
-        </Notice>
-      )}
+        ) : (
+          <Notice tone="blue" icon="wallet">
+            A reserva será confirmada após o pagamento. A tela atualiza automaticamente.
+          </Notice>
+        )}
+      </SkeletonSwap>
     </Page>
   );
 }
@@ -3564,49 +3625,64 @@ function BookingHistory() {
   if (loading) {
     return (
       <Page brandHeader title="Reservas">
-        <LoadingState label="Buscando suas reservas." variant="list" />
+        <SkeletonSwap
+          loading
+          skeleton={<LoadingState label="Buscando suas reservas." variant="list" />}
+        >
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
   if (rows.length === 0) {
     return (
       <Page brandHeader title="Reservas">
-        <EmptyState
-          title="Nenhuma reserva ainda"
-          text="Quando você solicitar uma quadra, a reserva aparece aqui com status e comprovantes."
-        />
+        <SkeletonSwap
+          loading={false}
+          skeleton={<LoadingState label="Buscando suas reservas." variant="list" />}
+        >
+          <EmptyState
+            title="Nenhuma reserva ainda"
+            text="Quando você solicitar uma quadra, a reserva aparece aqui com status e comprovantes."
+          />
+        </SkeletonSwap>
       </Page>
     );
   }
   return (
     <Page brandHeader title="Reservas">
-      <CardList>
-        {rows.map((row, index) => (
-          <ListRow
-            key={row.id}
-            last={index === rows.length - 1}
-            onPress={() => nav.go('booking-t1t2', { bookingId: row.id })}
-          >
-            <View style={{ flex: 1 }}>
-              <Row between>
-                <Text style={{ fontSize: 14, fontWeight: '800' }}>{row.venue}</Text>
-                <Txt variant="tiny">{row.date}</Txt>
-              </Row>
-              <Txt variant="tiny">
-                {row.space}
-                {row.format ? ` · ${row.format}` : ''}
-              </Txt>
-              <Txt variant="tiny">
-                {row.band ?? 'Faixa a definir'} · {row.note}
-              </Txt>
-            </View>
-            <Badge tone={toneFor(row.status)}>{bookingStatusLabel(row.status)}</Badge>
-          </ListRow>
-        ))}
-      </CardList>
-      <Btn tone="ghost" go="refund-tickets">
-        Reembolsos
-      </Btn>
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Buscando suas reservas." variant="list" />}
+      >
+        <CardList>
+          {rows.map((row, index) => (
+            <ListRow
+              key={row.id}
+              last={index === rows.length - 1}
+              onPress={() => nav.go('booking-t1t2', { bookingId: row.id })}
+            >
+              <View style={{ flex: 1 }}>
+                <Row between>
+                  <Text style={{ fontSize: 14, fontWeight: '800' }}>{row.venue}</Text>
+                  <Txt variant="tiny">{row.date}</Txt>
+                </Row>
+                <Txt variant="tiny">
+                  {row.space}
+                  {row.format ? ` · ${row.format}` : ''}
+                </Txt>
+                <Txt variant="tiny">
+                  {row.band ?? 'Faixa a definir'} · {row.note}
+                </Txt>
+              </View>
+              <Badge tone={toneFor(row.status)}>{bookingStatusLabel(row.status)}</Badge>
+            </ListRow>
+          ))}
+        </CardList>
+        <Btn tone="ghost" go="refund-tickets">
+          Reembolsos
+        </Btn>
+      </SkeletonSwap>
     </Page>
   );
 }

@@ -12,6 +12,7 @@ import { dateOnly } from '../ui/datetime';
 import { Icon } from '../ui/icons';
 import { Badge, Btn, BtnRow, Card, Row, TextBtn, Txt } from '../ui/kit';
 import { formatReferralCode, referralShareMessage } from '../ui/referral';
+import { SkeletonSwap } from '../ui/SkeletonTransition';
 import { Text } from '../ui/text';
 import { displayFamily } from '../ui/theme';
 
@@ -172,14 +173,20 @@ export function ReferralBlock() {
     );
   }
 
+  const skeletonCard = (
+    <Card tone="flat" padding={16}>
+      <Row gap={10}>
+        <ActivityIndicator color={palette.ink} />
+        <Txt variant="tiny">Consultando seu código de indicação…</Txt>
+      </Row>
+    </Card>
+  );
+
   if (status === 'loading') {
     return (
-      <Card tone="flat" padding={16}>
-        <Row gap={10}>
-          <ActivityIndicator color={palette.ink} />
-          <Txt variant="tiny">Consultando seu código de indicação…</Txt>
-        </Row>
-      </Card>
+      <SkeletonSwap loading skeleton={skeletonCard}>
+        {null}
+      </SkeletonSwap>
     );
   }
 
@@ -210,126 +217,128 @@ export function ReferralBlock() {
   const credited = data.keys_credited;
 
   return (
-    <Card tone="flat" padding={16} style={{ gap: 14 }}>
-      <Row between top gap={12}>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Txt variant="label">Seu código de convite</Txt>
-          <Txt variant="tiny" style={{ marginTop: 3 }}>
-            Compartilhe com quem ainda não tem conta. O código só vale no cadastro.
+    <SkeletonSwap loading={false} skeleton={skeletonCard}>
+      <Card tone="flat" padding={16} style={{ gap: 14 }}>
+        <Row between top gap={12}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Txt variant="label">Seu código de convite</Txt>
+            <Txt variant="tiny" style={{ marginTop: 3 }}>
+              Compartilhe com quem ainda não tem conta. O código só vale no cadastro.
+            </Txt>
+          </View>
+          <Icon name="users" size={26} color={palette.limeDeep} />
+        </Row>
+
+        <View>
+          <Text
+            selectable
+            adjustsFontSizeToFit
+            numberOfLines={1}
+            minimumFontScale={0.6}
+            maxFontSizeMultiplier={1.3}
+            accessibilityLabel={`Seu código de indicação: ${formattedCode}`}
+            style={{
+              fontFamily: displayFamily,
+              fontSize: 36,
+              lineHeight: 42,
+              fontWeight: '800',
+              letterSpacing: 3,
+              color: palette.ink,
+              fontVariant: ['tabular-nums'],
+            }}
+          >
+            {formattedCode}
+          </Text>
+          <Txt variant="tiny" style={{ marginTop: 4 }}>
+            Válido até {dateOnly(data.expires_at)}
           </Txt>
         </View>
-        <Icon name="users" size={26} color={palette.limeDeep} />
-      </Row>
 
-      <View>
-        <Text
-          selectable
-          adjustsFontSizeToFit
-          numberOfLines={1}
-          minimumFontScale={0.6}
-          maxFontSizeMultiplier={1.3}
-          accessibilityLabel={`Seu código de indicação: ${formattedCode}`}
+        <BtnRow>
+          <Btn tone="primary" icon="copy" onPress={copyCode}>
+            Copiar código
+          </Btn>
+          <Btn tone="ghost" icon="share" onPress={shareCode}>
+            Compartilhar
+          </Btn>
+        </BtnRow>
+
+        <View
           style={{
-            fontFamily: displayFamily,
-            fontSize: 36,
-            lineHeight: 42,
-            fontWeight: '800',
-            letterSpacing: 3,
-            color: palette.ink,
-            fontVariant: ['tabular-nums'],
+            gap: 10,
+            borderTopWidth: 1,
+            borderTopColor: palette.line,
+            paddingTop: 14,
           }}
         >
-          {formattedCode}
-        </Text>
-        <Txt variant="tiny" style={{ marginTop: 4 }}>
-          Válido até {dateOnly(data.expires_at)}
-        </Txt>
-      </View>
-
-      <BtnRow>
-        <Btn tone="primary" icon="copy" onPress={copyCode}>
-          Copiar código
-        </Btn>
-        <Btn tone="ghost" icon="share" onPress={shareCode}>
-          Compartilhar
-        </Btn>
-      </BtnRow>
-
-      <View
-        style={{
-          gap: 10,
-          borderTopWidth: 1,
-          borderTopColor: palette.line,
-          paddingTop: 14,
-        }}
-      >
-        <Txt variant="label">Convidados</Txt>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-          <CountStat label="Pendentes" value={invitees.pending} />
-          <CountStat label="Qualificados" value={invitees.qualified} highlight />
-          <CountStat label="Rejeitados" value={invitees.rejected} />
-          <CountStat label="Expirados" value={invitees.expired} />
+          <Txt variant="label">Convidados</Txt>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+            <CountStat label="Pendentes" value={invitees.pending} />
+            <CountStat label="Qualificados" value={invitees.qualified} highlight />
+            <CountStat label="Rejeitados" value={invitees.rejected} />
+            <CountStat label="Expirados" value={invitees.expired} />
+          </View>
         </View>
-      </View>
 
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-        <QuotaMeter label="Mês" used={data.quota.month.used} limit={data.quota.month.limit} />
-        <QuotaMeter
-          label="Temporada"
-          used={data.quota.season.used}
-          limit={data.quota.season.limit}
-        />
-      </View>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+          <QuotaMeter label="Mês" used={data.quota.month.used} limit={data.quota.month.limit} />
+          <QuotaMeter
+            label="Temporada"
+            used={data.quota.season.used}
+            limit={data.quota.season.limit}
+          />
+        </View>
 
-      <Row
-        between
-        gap={12}
-        style={{
-          borderTopWidth: 1,
-          borderTopColor: palette.line,
-          paddingTop: 14,
-        }}
-      >
-        <Row gap={8} style={{ flex: 1, minWidth: 0 }}>
-          <Icon name="key" size={18} color={credited > 0 ? palette.limeDeep : palette.muted} />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Txt variant="label">Chaves creditadas por indicação</Txt>
-            <Txt variant="tiny" style={{ marginTop: 2 }}>
-              {credited === 0
-                ? 'Nenhuma chave creditada ainda.'
-                : credited === 1
-                  ? '1 chave creditada até agora.'
-                  : `${credited} chaves creditadas até agora.`}
+        <Row
+          between
+          gap={12}
+          style={{
+            borderTopWidth: 1,
+            borderTopColor: palette.line,
+            paddingTop: 14,
+          }}
+        >
+          <Row gap={8} style={{ flex: 1, minWidth: 0 }}>
+            <Icon name="key" size={18} color={credited > 0 ? palette.limeDeep : palette.muted} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Txt variant="label">Chaves creditadas por indicação</Txt>
+              <Txt variant="tiny" style={{ marginTop: 2 }}>
+                {credited === 0
+                  ? 'Nenhuma chave creditada ainda.'
+                  : credited === 1
+                    ? '1 chave creditada até agora.'
+                    : `${credited} chaves creditadas até agora.`}
+              </Txt>
+            </View>
+          </Row>
+          <Text
+            accessibilityLabel={`${credited} chaves creditadas por indicação`}
+            style={{
+              fontFamily: displayFamily,
+              fontSize: 30,
+              lineHeight: 33,
+              color: palette.ink,
+              fontVariant: ['tabular-nums'],
+            }}
+          >
+            {credited}
+          </Text>
+        </Row>
+
+        <Row gap={8} style={{ alignItems: 'flex-start' }}>
+          <View style={{ marginTop: 1 }}>
+            <Icon name="key" size={16} color={palette.limeDeep} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Txt variant="tiny">
+              A chave cai para você e para quem entrou quando essa pessoa joga a primeira partida
+              realizada. Convite pendente ainda não conta como chave.
             </Txt>
           </View>
         </Row>
-        <Text
-          accessibilityLabel={`${credited} chaves creditadas por indicação`}
-          style={{
-            fontFamily: displayFamily,
-            fontSize: 30,
-            lineHeight: 33,
-            color: palette.ink,
-            fontVariant: ['tabular-nums'],
-          }}
-        >
-          {credited}
-        </Text>
-      </Row>
 
-      <Row gap={8} style={{ alignItems: 'flex-start' }}>
-        <View style={{ marginTop: 1 }}>
-          <Icon name="key" size={16} color={palette.limeDeep} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Txt variant="tiny">
-            A chave cai para você e para quem entrou quando essa pessoa joga a primeira partida
-            realizada. Convite pendente ainda não conta como chave.
-          </Txt>
-        </View>
-      </Row>
-
-      <Txt variant="tiny">Valem até 3 convites por mês e 9 por temporada.</Txt>
-    </Card>
+        <Txt variant="tiny">Valem até 3 convites por mês e 9 por temporada.</Txt>
+      </Card>
+    </SkeletonSwap>
   );
 }

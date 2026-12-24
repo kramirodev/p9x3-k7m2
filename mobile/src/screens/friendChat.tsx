@@ -23,6 +23,7 @@ import { playerHandle } from '../state/socialState';
 import { useNav, useTheme } from '../state/context';
 import { useScreenFocus } from '../state/useScreenFocus';
 import { IdentityBadge } from '../ui/IdentityBadge';
+import { SkeletonSwap } from '../ui/SkeletonTransition';
 import { identityFromSeed } from '../ui/identity';
 import { formatTime } from '../ui/datetime';
 import {
@@ -350,6 +351,7 @@ function FriendChat() {
     }
   };
 
+  const chatLoading = !!token && !!friendId && status === 'loading' && rows.length === 0;
   return (
     <Page brandHeader title="Conversa" sub={headerSub} scroll={false}>
       {!token ? (
@@ -374,185 +376,192 @@ function FriendChat() {
             </Btn>
           }
         />
-      ) : status === 'loading' && rows.length === 0 ? (
-        <LoadingState label="Abrindo a conversa." variant="list" />
-      ) : status === 'unavailable' ? (
-        <StateScreen
-          icon="lock"
-          title="Conversa indisponível"
-          text={friendChatErrorCopy(errorCode || 'friend_chat_not_found')}
-          actions={
-            <Btn tone="ghost" back>
-              Voltar
-            </Btn>
-          }
-        />
-      ) : status === 'error' && rows.length === 0 ? (
-        <StateScreen
-          icon="wifi-off"
-          title="Não foi possível carregar a conversa"
-          text={friendChatErrorCopy(errorCode)}
-          actions={
-            <Btn
-              tone="primary"
-              onPress={() => {
-                setStatus('loading');
-                setRetryTick((value) => value + 1);
-              }}
-            >
-              Tentar novamente
-            </Btn>
-          }
-        />
       ) : (
-        <>
-          <FlatList
-            ref={listRef}
-            style={{ flex: 1 }}
-            data={rows}
-            keyExtractor={(item) => item.key}
-            contentContainerStyle={{ gap: 10, paddingBottom: 6 }}
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="on-drag"
-            showsVerticalScrollIndicator={false}
-            scrollEventThrottle={32}
-            onScroll={(event) => {
-              const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-              atBottom.current =
-                contentSize.height - (contentOffset.y + layoutMeasurement.height) < 48;
-            }}
-            onContentSizeChange={() => {
-              if (atBottom.current) {
-                scrollToEnd(false);
+        <SkeletonSwap
+          loading={chatLoading}
+          skeleton={<LoadingState label="Abrindo a conversa." variant="list" />}
+          style={{ flex: 1 }}
+          contentStyle={{ flex: 1 }}
+        >
+          {status === 'unavailable' ? (
+            <StateScreen
+              icon="lock"
+              title="Conversa indisponível"
+              text={friendChatErrorCopy(errorCode || 'friend_chat_not_found')}
+              actions={
+                <Btn tone="ghost" back>
+                  Voltar
+                </Btn>
               }
-            }}
-            ListHeaderComponent={
-              nextCursor ? (
-                <View style={{ alignItems: 'center', paddingVertical: 2, gap: 4 }}>
-                  {olderError ? (
-                    <Txt variant="tiny" color="red">
-                      {olderError}
-                    </Txt>
-                  ) : null}
-                  <TextBtn muted disabled={olderBusy} onPress={() => void loadOlder()}>
-                    {olderBusy ? 'Carregando mensagens…' : 'Carregar mensagens anteriores'}
-                  </TextBtn>
-                </View>
-              ) : undefined
-            }
-            ListEmptyComponent={
-              <Card tone="flat" padding={12}>
-                <Txt variant="tiny">
-                  Nenhuma mensagem ainda. Escreva a primeira para começar a conversa.
-                </Txt>
-              </Card>
-            }
-            renderItem={({ item }) => {
-              const mine = item.senderId === selfUserId;
-              const failed = item.status === 'failed';
-              return (
-                <View style={{ alignItems: mine ? 'flex-end' : 'flex-start', gap: 4 }}>
-                  <View
-                    style={{
-                      maxWidth: '86%',
-                      flexDirection: 'row',
-                      alignItems: 'flex-end',
-                      gap: 6,
-                    }}
-                  >
-                    {mine ? null : (
-                      <IdentityBadge
-                        size={26}
-                        identity={identityFromSeed(item.senderId)}
-                        palette={palette}
-                      />
-                    )}
-                    <View
-                      style={{
-                        paddingHorizontal: 12,
-                        paddingVertical: 9,
-                        borderRadius: 18,
-                        borderWidth: 1,
-                        borderColor: palette.line,
-                        backgroundColor: mine ? palette.limeSoft : palette.surface,
-                        opacity: item.status === 'sending' ? 0.72 : 1,
-                      }}
-                    >
-                      <Text
-                        style={{
-                          fontSize: 14,
-                          lineHeight: 20,
-                          fontWeight: '500',
-                          color: palette.ink,
-                        }}
-                      >
-                        {item.body}
-                      </Text>
-                      <Text
-                        style={{
-                          marginTop: 3,
-                          fontSize: 10.5,
-                          lineHeight: 14,
-                          color: palette.muted,
-                          fontVariant: ['tabular-nums'],
-                        }}
-                      >
-                        {[
-                          formatTime(item.createdAt),
-                          item.status === 'sending' ? 'Enviando…' : null,
-                          failed ? 'Não enviada' : null,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </Text>
-                    </View>
-                  </View>
-                  {failed ? (
-                    <Pressable
-                      onPress={() => retrySend(item)}
-                      accessibilityRole="button"
-                      accessibilityLabel="Tentar enviar novamente"
-                      hitSlop={6}
-                      style={({ pressed }) => ({ opacity: pressed ? 0.65 : 1 })}
-                    >
-                      <Txt variant="tiny" color="red">
-                        {item.errorText ?? friendChatErrorCopy('')} · Tentar de novo
-                      </Txt>
-                    </Pressable>
-                  ) : null}
-                </View>
-              );
-            }}
-          />
-          <View style={{ gap: 6 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
-              <Input
-                value={draft}
-                onChangeText={(value) => {
-                  draftRef.current = value;
-                  setDraft(value);
+            />
+          ) : status === 'error' && rows.length === 0 ? (
+            <StateScreen
+              icon="wifi-off"
+              title="Não foi possível carregar a conversa"
+              text={friendChatErrorCopy(errorCode)}
+              actions={
+                <Btn
+                  tone="primary"
+                  onPress={() => {
+                    setStatus('loading');
+                    setRetryTick((value) => value + 1);
+                  }}
+                >
+                  Tentar novamente
+                </Btn>
+              }
+            />
+          ) : (
+            <>
+              <FlatList
+                ref={listRef}
+                style={{ flex: 1 }}
+                data={rows}
+                keyExtractor={(item) => item.key}
+                contentContainerStyle={{ gap: 10, paddingBottom: 6 }}
+                keyboardShouldPersistTaps="handled"
+                keyboardDismissMode="on-drag"
+                showsVerticalScrollIndicator={false}
+                scrollEventThrottle={32}
+                onScroll={(event) => {
+                  const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+                  atBottom.current =
+                    contentSize.height - (contentOffset.y + layoutMeasurement.height) < 48;
                 }}
-                placeholder="Mensagem para o amigo"
-                maxLength={MESSAGE_MAX}
-                multiline
-                style={{ flex: 1, maxHeight: 116 }}
+                onContentSizeChange={() => {
+                  if (atBottom.current) {
+                    scrollToEnd(false);
+                  }
+                }}
+                ListHeaderComponent={
+                  nextCursor ? (
+                    <View style={{ alignItems: 'center', paddingVertical: 2, gap: 4 }}>
+                      {olderError ? (
+                        <Txt variant="tiny" color="red">
+                          {olderError}
+                        </Txt>
+                      ) : null}
+                      <TextBtn muted disabled={olderBusy} onPress={() => void loadOlder()}>
+                        {olderBusy ? 'Carregando mensagens…' : 'Carregar mensagens anteriores'}
+                      </TextBtn>
+                    </View>
+                  ) : undefined
+                }
+                ListEmptyComponent={
+                  <Card tone="flat" padding={12}>
+                    <Txt variant="tiny">
+                      Nenhuma mensagem ainda. Escreva a primeira para começar a conversa.
+                    </Txt>
+                  </Card>
+                }
+                renderItem={({ item }) => {
+                  const mine = item.senderId === selfUserId;
+                  const failed = item.status === 'failed';
+                  return (
+                    <View style={{ alignItems: mine ? 'flex-end' : 'flex-start', gap: 4 }}>
+                      <View
+                        style={{
+                          maxWidth: '86%',
+                          flexDirection: 'row',
+                          alignItems: 'flex-end',
+                          gap: 6,
+                        }}
+                      >
+                        {mine ? null : (
+                          <IdentityBadge
+                            size={26}
+                            identity={identityFromSeed(item.senderId)}
+                            palette={palette}
+                          />
+                        )}
+                        <View
+                          style={{
+                            paddingHorizontal: 12,
+                            paddingVertical: 9,
+                            borderRadius: 18,
+                            borderWidth: 1,
+                            borderColor: palette.line,
+                            backgroundColor: mine ? palette.limeSoft : palette.surface,
+                            opacity: item.status === 'sending' ? 0.72 : 1,
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 14,
+                              lineHeight: 20,
+                              fontWeight: '500',
+                              color: palette.ink,
+                            }}
+                          >
+                            {item.body}
+                          </Text>
+                          <Text
+                            style={{
+                              marginTop: 3,
+                              fontSize: 10.5,
+                              lineHeight: 14,
+                              color: palette.muted,
+                              fontVariant: ['tabular-nums'],
+                            }}
+                          >
+                            {[
+                              formatTime(item.createdAt),
+                              item.status === 'sending' ? 'Enviando…' : null,
+                              failed ? 'Não enviada' : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </Text>
+                        </View>
+                      </View>
+                      {failed ? (
+                        <Pressable
+                          onPress={() => retrySend(item)}
+                          accessibilityRole="button"
+                          accessibilityLabel="Tentar enviar novamente"
+                          hitSlop={6}
+                          style={({ pressed }) => ({ opacity: pressed ? 0.65 : 1 })}
+                        >
+                          <Txt variant="tiny" color="red">
+                            {item.errorText ?? friendChatErrorCopy('')} · Tentar de novo
+                          </Txt>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  );
+                }}
               />
-              <IconBtn
-                icon="send"
-                label="Enviar mensagem"
-                ink
-                disabled={draft.trim().length === 0}
-                onPress={send}
-              />
-            </View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Txt variant="tiny" style={{ flex: 1 }}>
-                Texto apenas · 1–2.000 caracteres
-              </Txt>
-              <Txt variant="tiny">{`${draft.length}/${MESSAGE_MAX}`}</Txt>
-            </View>
-          </View>
-        </>
+              <View style={{ gap: 6 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
+                  <Input
+                    value={draft}
+                    onChangeText={(value) => {
+                      draftRef.current = value;
+                      setDraft(value);
+                    }}
+                    placeholder="Mensagem para o amigo"
+                    maxLength={MESSAGE_MAX}
+                    multiline
+                    style={{ flex: 1, maxHeight: 116 }}
+                  />
+                  <IconBtn
+                    icon="send"
+                    label="Enviar mensagem"
+                    ink
+                    disabled={draft.trim().length === 0}
+                    onPress={send}
+                  />
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Txt variant="tiny" style={{ flex: 1 }}>
+                    Texto apenas · 1–2.000 caracteres
+                  </Txt>
+                  <Txt variant="tiny">{`${draft.length}/${MESSAGE_MAX}`}</Txt>
+                </View>
+              </View>
+            </>
+          )}
+        </SkeletonSwap>
       )}
     </Page>
   );

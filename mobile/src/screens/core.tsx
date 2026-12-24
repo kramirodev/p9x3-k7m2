@@ -151,6 +151,8 @@ import {
 } from '../ui/CardShareSheet';
 import { CardThemePicker } from '../ui/CardThemePicker';
 import { SkeletonSwap } from '../ui/SkeletonTransition';
+import { HomeLoadingSlider } from '../ui/HomeLoadingSlider';
+import { profileCardSeasonLabel } from '../ui/profileCardModel';
 import { ProfileCard, type ProfileCardData } from '../ui/ProfileCard';
 import { PlayerAvatar } from '../ui/PlayerAvatar';
 import { AvatarSheet } from '../ui/AvatarSheet';
@@ -352,10 +354,7 @@ function Home() {
   const homeLoading = Boolean(session && !hydrated);
   return (
     <Page brandHeader rightNode={bellNode}>
-      <SkeletonSwap
-        loading={homeLoading}
-        skeleton={<LoadingState label="Buscando sua próxima partida." variant="home" />}
-      >
+      <SkeletonSwap loading={homeLoading} skeleton={<HomeLoadingSlider />} skeletonAccessible>
         {coreCacheFailed ? (
           <View style={{ gap: 8 }}>
             <Notice tone="orange" icon="wifi-off">
@@ -2552,11 +2551,6 @@ function LobbyFull() {
   );
 }
 
-/** Rótulo de temporada do cartão (trimestre corrente), igual no próprio perfil e na prévia pública. */
-function seasonLabelFor(date: Date = new Date()): string {
-  return `T${Math.floor(date.getMonth() / 3) + 1} ${date.getFullYear()}`;
-}
-
 function ProfileMe() {
   const nav = useNav();
   const { palette, cardThemeId } = useTheme();
@@ -2650,7 +2644,11 @@ function ProfileMe() {
       ? divisionLabel(rating.division)
       : '—';
   const tag = profileTagForCard(profile?.tag);
-  const seasonLabel = seasonLabelFor();
+  // Topo do card e prévia pública usam o código real da temporada do servidor.
+  const seasonLabel = profileCardSeasonLabel({
+    progressCode: progress?.season.code,
+    trackCode: track?.season.code,
+  });
   const qualifier = rating && !rating.provisional ? division.toUpperCase() : 'PROVISÓRIO';
   const record = stats?.totals.matches ?? 0;
   const seasonEndsAt = progress?.season?.ends_at ?? null;
@@ -2990,6 +2988,7 @@ function ProfileOther() {
     hydrated,
     visual,
     progress,
+    track,
     ratings,
     stats,
     badges,
@@ -3144,7 +3143,12 @@ function ProfileOther() {
     tier: isSelf ? (progress ? tierLabel(progress.tier) : null) : publicCard.tier,
     level: isSelf ? (progress?.level ?? null) : publicCard.level,
     qualifier: isSelf ? selfQualifier : publicCard.qualifier,
-    seasonLabel: isSelf ? seasonLabelFor() : publicCard.seasonLabel,
+    seasonLabel: isSelf
+      ? profileCardSeasonLabel({
+          progressCode: progress?.season.code,
+          trackCode: track?.season.code,
+        })
+      : publicCard.seasonLabel,
     position: isSelf ? selfPosition : publicCard.position,
     sportLabel: isSelf ? profileMainSportLabel(profile, primaryFormatId) : publicCard.sportLabel,
     op: isSelf ? (selfRating?.op ?? null) : publicCard.op,
@@ -3988,63 +3992,67 @@ function Sports() {
           {error}
         </Notice>
       ) : null}
-      {loading ? <LoadingState label="Buscando o catálogo de esportes." variant="generic" /> : null}
-      {!loading && catalog.length === 0 ? (
-        <Card>
-          <Txt variant="h3">Catálogo indisponível</Txt>
-          <Txt variant="tiny" style={{ marginTop: 4 }}>
-            Não foi possível carregar os esportes agora.
-          </Txt>
-          <View style={{ marginTop: 10 }}>
-            <Btn
-              tone="ghost"
-              small
-              block={false}
-              onPress={() => loadCatalog().catch(() => undefined)}
-            >
-              Tentar novamente
-            </Btn>
-          </View>
-        </Card>
-      ) : null}
-      {catalog.map((sport) => (
-        <Card key={sport.id}>
-          <Txt variant="h3">{sport.name}</Txt>
-          <ChipRow style={{ marginTop: 8 }}>
-            {sport.formats.map((format) => (
-              <Chip
-                key={format.id}
-                on={!!selected[format.id]}
-                onPress={() => toggleFormat(format.id)}
+      <SkeletonSwap
+        loading={loading}
+        skeleton={<LoadingState label="Buscando o catálogo de esportes." variant="generic" />}
+      >
+        {catalog.length === 0 ? (
+          <Card>
+            <Txt variant="h3">Catálogo indisponível</Txt>
+            <Txt variant="tiny" style={{ marginTop: 4 }}>
+              Não foi possível carregar os esportes agora.
+            </Txt>
+            <View style={{ marginTop: 10 }}>
+              <Btn
+                tone="ghost"
+                small
+                block={false}
+                onPress={() => loadCatalog().catch(() => undefined)}
               >
-                {format.name}
-              </Chip>
-            ))}
-          </ChipRow>
-          {sport.formats.map((format) => {
-            const current = selected[format.id];
-            if (!current) {
-              return null;
-            }
-            return (
-              <View
-                key={format.id}
-                style={{
-                  marginTop: 14,
-                  paddingTop: 12,
-                  borderTopWidth: 1,
-                  borderTopColor: palette.line,
-                }}
-              >
-                <CardHeader title={format.name} badge={<Badge tone="green">ATIVO</Badge>} />
-                <Txt variant="tiny" style={{ marginTop: 4 }}>
-                  {format.total_participants} jogadores · {format.play_minutes} min de jogo
-                </Txt>
-              </View>
-            );
-          })}
-        </Card>
-      ))}
+                Tentar novamente
+              </Btn>
+            </View>
+          </Card>
+        ) : null}
+        {catalog.map((sport) => (
+          <Card key={sport.id}>
+            <Txt variant="h3">{sport.name}</Txt>
+            <ChipRow style={{ marginTop: 8 }}>
+              {sport.formats.map((format) => (
+                <Chip
+                  key={format.id}
+                  on={!!selected[format.id]}
+                  onPress={() => toggleFormat(format.id)}
+                >
+                  {format.name}
+                </Chip>
+              ))}
+            </ChipRow>
+            {sport.formats.map((format) => {
+              const current = selected[format.id];
+              if (!current) {
+                return null;
+              }
+              return (
+                <View
+                  key={format.id}
+                  style={{
+                    marginTop: 14,
+                    paddingTop: 12,
+                    borderTopWidth: 1,
+                    borderTopColor: palette.line,
+                  }}
+                >
+                  <CardHeader title={format.name} badge={<Badge tone="green">ATIVO</Badge>} />
+                  <Txt variant="tiny" style={{ marginTop: 4 }}>
+                    {format.total_participants} jogadores · {format.play_minutes} min de jogo
+                  </Txt>
+                </View>
+              );
+            })}
+          </Card>
+        ))}
+      </SkeletonSwap>
       <Btn tone="primary" onPress={save} disabled={busy || loading}>
         {busy ? 'Salvando…' : 'Salvar modalidades'}
       </Btn>

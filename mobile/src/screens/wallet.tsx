@@ -28,6 +28,7 @@ import {
   seasonPassEntryTone,
 } from '../ui/seasonPass';
 import { Text } from '../ui/text';
+import { SkeletonSwap } from '../ui/SkeletonTransition';
 import {
   cycleStatusLabel,
   freeTickets,
@@ -570,7 +571,12 @@ function Wallet() {
   if (loading) {
     return (
       <Page brandHeader title="Ingressos">
-        <LoadingState label="Buscando seus ingressos." variant="wallet" />
+        <SkeletonSwap
+          loading
+          skeleton={<LoadingState label="Buscando seus ingressos." variant="wallet" />}
+        >
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -591,217 +597,226 @@ function Wallet() {
         </Btn>
       }
     >
-      <TutorialAnchor id="wallet-balance">
-        <ScreenHero
-          art="wallet"
-          artWidth={200}
-          artHeight={175}
-          artRight={-20}
-          titleWidth="52%"
-          title={`${wallet ? wallet.balance : '—'} INGRESSOS`}
-          titleSize={40}
-          kicker="Carteira · saldo disponível"
-          subtitle="Prontos para as próximas partidas"
-          actions={
-            <Btn
-              small
-              block={false}
-              tone="primary"
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Buscando seus ingressos." variant="wallet" />}
+      >
+        <TutorialAnchor id="wallet-balance">
+          <ScreenHero
+            art="wallet"
+            artWidth={200}
+            artHeight={175}
+            artRight={-20}
+            titleWidth="52%"
+            title={`${wallet ? wallet.balance : '—'} INGRESSOS`}
+            titleSize={40}
+            kicker="Carteira · saldo disponível"
+            subtitle="Prontos para as próximas partidas"
+            actions={
+              <Btn
+                small
+                block={false}
+                tone="primary"
+                onPress={() => {
+                  if (!gate('catalog-checkout')) {
+                    nav.go('pass');
+                  }
+                }}
+              >
+                Ver assinatura
+              </Btn>
+            }
+          />
+        </TutorialAnchor>
+
+        <TicketBalance balance={wallet?.balance ?? null} variant="row" />
+
+        <Card padding={16}>
+          <View
+            style={{
+              flexDirection: 'row',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: 12,
+            }}
+          >
+            <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: '60%', minWidth: 0 }}>
+              <Text
+                style={{
+                  fontSize: 11,
+                  lineHeight: 15,
+                  fontWeight: '800',
+                  letterSpacing: 0.4,
+                  textTransform: 'uppercase',
+                  color: palette.limeDeep,
+                }}
+              >
+                {`Assinatura mensal${pass?.plan_label ? ` · ${pass.plan_label}` : ''}`}
+              </Text>
+              <Text
+                style={{ fontSize: 14.5, lineHeight: 20, fontWeight: '800', color: palette.ink }}
+              >
+                {pass ? `Status: ${passStatusLabel(pass.status)}` : 'Em breve no beta'}
+              </Text>
+              <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
+                {pass
+                  ? `${pass.tickets_per_month} ingressos por mês · ${pass.deliveries.length} entregas`
+                  : BETA_SUBSCRIPTION_NOTICE}
+              </Text>
+            </View>
+            <Pressable
               onPress={() => {
-                if (!gate('catalog-checkout')) {
+                if (!gate(pass ? 'pass-manage' : 'pass-subscribe')) {
                   nav.go('pass');
                 }
               }}
+              accessibilityRole="button"
+              style={({ pressed }) => ({
+                marginLeft: 'auto',
+                paddingHorizontal: 12,
+                paddingVertical: 8,
+                borderRadius: 999,
+                backgroundColor: palette.ink,
+                opacity: pressed ? 0.85 : 1,
+              })}
             >
-              Ver assinatura
+              <Text
+                style={{
+                  fontSize: 12,
+                  lineHeight: 15,
+                  fontWeight: '800',
+                  color: inkTextColor(palette, dark),
+                }}
+              >
+                {pass ? 'Gerenciar' : BETA_SUBSCRIPTION_CTA}
+              </Text>
+            </Pressable>
+          </View>
+        </Card>
+
+        {billingCatalog ? (
+          <CatalogSubscriptionCard catalog={billingCatalog} />
+        ) : billingLegacy ? (
+          <LegacySubscriptionCard
+            pass={pass}
+            cycle={cycle}
+            passFailure={passFailure}
+            onRetry={retry}
+          />
+        ) : catalogFailure ? (
+          <Card>
+            <Row between>
+              <Txt variant="h3">Assinatura</Txt>
+              <Badge tone="orange">NÃO CARREGOU</Badge>
+            </Row>
+            <Txt variant="tiny" style={{ marginTop: 4 }}>
+              Não foi possível carregar os planos agora. Seu saldo e o crédito legado não foram
+              alterados.
+            </Txt>
+            <Btn
+              tone="ghost"
+              onPress={() => {
+                setCatalogFailure(false);
+                loadBillingCatalog().catch(() => setCatalogFailure(true));
+              }}
+            >
+              Tentar novamente
             </Btn>
-          }
-        />
-      </TutorialAnchor>
+          </Card>
+        ) : null}
 
-      <TicketBalance balance={wallet?.balance ?? null} variant="row" />
+        <ElitePassCard catalog={billingCatalog} />
 
-      <Card padding={16}>
+        <View style={{ gap: 10 }}>
+          <SectionTitle
+            right={
+              <Text
+                style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}
+              >{`${lots.length} lotes`}</Text>
+            }
+          >
+            Seus lotes
+          </SectionTitle>
+          <LotList lots={lots} />
+        </View>
+
         <View
           style={{
             flexDirection: 'row',
-            flexWrap: 'wrap',
             alignItems: 'center',
-            gap: 12,
+            justifyContent: 'space-between',
+            gap: 8,
           }}
         >
-          <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: '60%', minWidth: 0 }}>
-            <Text
-              style={{
-                fontSize: 11,
-                lineHeight: 15,
-                fontWeight: '800',
-                letterSpacing: 0.4,
-                textTransform: 'uppercase',
-                color: palette.limeDeep,
-              }}
+          {[
+            { label: 'Extrato', go: 'wallet-breakdown' },
+            { label: 'Histórico de reservas', go: 'booking-history' },
+            { label: 'Custo por formato', go: 'match-cost' },
+          ].map((item) => (
+            <Pressable
+              key={item.label}
+              onPress={() => nav.go(item.go)}
+              accessibilityRole="button"
+              style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
             >
-              {`Assinatura mensal${pass?.plan_label ? ` · ${pass.plan_label}` : ''}`}
-            </Text>
-            <Text style={{ fontSize: 14.5, lineHeight: 20, fontWeight: '800', color: palette.ink }}>
-              {pass ? `Status: ${passStatusLabel(pass.status)}` : 'Em breve no beta'}
-            </Text>
-            <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
-              {pass
-                ? `${pass.tickets_per_month} ingressos por mês · ${pass.deliveries.length} entregas`
-                : BETA_SUBSCRIPTION_NOTICE}
-            </Text>
-          </View>
-          <Pressable
-            onPress={() => {
-              if (!gate(pass ? 'pass-manage' : 'pass-subscribe')) {
-                nav.go('pass');
-              }
-            }}
-            accessibilityRole="button"
-            style={({ pressed }) => ({
-              marginLeft: 'auto',
-              paddingHorizontal: 12,
-              paddingVertical: 8,
-              borderRadius: 999,
-              backgroundColor: palette.ink,
-              opacity: pressed ? 0.85 : 1,
-            })}
-          >
-            <Text
-              style={{
-                fontSize: 12,
-                lineHeight: 15,
-                fontWeight: '800',
-                color: inkTextColor(palette, dark),
-              }}
-            >
-              {pass ? 'Gerenciar' : BETA_SUBSCRIPTION_CTA}
-            </Text>
-          </Pressable>
+              <Text
+                style={{ fontSize: 12, lineHeight: 16, fontWeight: '600', color: palette.muted }}
+              >
+                {item.label}
+              </Text>
+            </Pressable>
+          ))}
         </View>
-      </Card>
 
-      {billingCatalog ? (
-        <CatalogSubscriptionCard catalog={billingCatalog} />
-      ) : billingLegacy ? (
-        <LegacySubscriptionCard
-          pass={pass}
-          cycle={cycle}
-          passFailure={passFailure}
-          onRetry={retry}
-        />
-      ) : catalogFailure ? (
-        <Card>
-          <Row between>
-            <Txt variant="h3">Assinatura</Txt>
-            <Badge tone="orange">NÃO CARREGOU</Badge>
-          </Row>
-          <Txt variant="tiny" style={{ marginTop: 4 }}>
-            Não foi possível carregar os planos agora. Seu saldo e o crédito legado não foram
-            alterados.
-          </Txt>
-          <Btn
-            tone="ghost"
-            onPress={() => {
-              setCatalogFailure(false);
-              loadBillingCatalog().catch(() => setCatalogFailure(true));
-            }}
+        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+          <Badge>PASSE {sums.pass}</Badge>
+          <Badge>ASSINATURA {subscriptionRemaining}</Badge>
+          <Badge>COMPRADOS {sums.bought}</Badge>
+          <Badge>GRÁTIS {sums.free}</Badge>
+        </View>
+
+        <View style={{ gap: 10 }}>
+          <SectionTitle
+            right={<Text style={{ fontSize: 12, color: palette.muted }}>últimos 30 dias</Text>}
           >
-            Tentar novamente
-          </Btn>
-        </Card>
-      ) : null}
+            Extrato
+          </SectionTitle>
+          {entries.length ? (
+            <CardList>
+              {entries.map((entry, index) => (
+                <ListRow key={`${entry.label}-${index}`} last={index === entries.length - 1}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+                      {entry.label}
+                    </Text>
+                    <Text style={{ fontSize: 13, color: palette.muted }}>{entry.date}</Text>
+                  </View>
+                  <View style={{ alignItems: 'flex-end', gap: 2 }}>
+                    <Txt variant="num" style={{ fontSize: 18 }}>
+                      {entry.amount > 0
+                        ? `+${entry.amount}`
+                        : entry.amount < 0
+                          ? `−${Math.abs(entry.amount)}`
+                          : '0'}
+                    </Txt>
+                    <SourceBadge source={entry.source} />
+                  </View>
+                </ListRow>
+              ))}
+            </CardList>
+          ) : (
+            <EmptyState
+              title="Nenhuma movimentação"
+              text="Uso em partidas, franquia da assinatura e devoluções aparecem aqui."
+            />
+          )}
+        </View>
 
-      <ElitePassCard catalog={billingCatalog} />
-
-      <View style={{ gap: 10 }}>
-        <SectionTitle
-          right={
-            <Text
-              style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}
-            >{`${lots.length} lotes`}</Text>
-          }
-        >
-          Seus lotes
-        </SectionTitle>
-        <LotList lots={lots} />
-      </View>
-
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 8,
-        }}
-      >
-        {[
-          { label: 'Extrato', go: 'wallet-breakdown' },
-          { label: 'Histórico de reservas', go: 'booking-history' },
-          { label: 'Custo por formato', go: 'match-cost' },
-        ].map((item) => (
-          <Pressable
-            key={item.label}
-            onPress={() => nav.go(item.go)}
-            accessibilityRole="button"
-            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
-          >
-            <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: '600', color: palette.muted }}>
-              {item.label}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
-
-      <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-        <Badge>PASSE {sums.pass}</Badge>
-        <Badge>ASSINATURA {subscriptionRemaining}</Badge>
-        <Badge>COMPRADOS {sums.bought}</Badge>
-        <Badge>GRÁTIS {sums.free}</Badge>
-      </View>
-
-      <View style={{ gap: 10 }}>
-        <SectionTitle
-          right={<Text style={{ fontSize: 12, color: palette.muted }}>últimos 30 dias</Text>}
-        >
-          Extrato
-        </SectionTitle>
-        {entries.length ? (
-          <CardList>
-            {entries.map((entry, index) => (
-              <ListRow key={`${entry.label}-${index}`} last={index === entries.length - 1}>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                    {entry.label}
-                  </Text>
-                  <Text style={{ fontSize: 13, color: palette.muted }}>{entry.date}</Text>
-                </View>
-                <View style={{ alignItems: 'flex-end', gap: 2 }}>
-                  <Txt variant="num" style={{ fontSize: 18 }}>
-                    {entry.amount > 0
-                      ? `+${entry.amount}`
-                      : entry.amount < 0
-                        ? `−${Math.abs(entry.amount)}`
-                        : '0'}
-                  </Txt>
-                  <SourceBadge source={entry.source} />
-                </View>
-              </ListRow>
-            ))}
-          </CardList>
-        ) : (
-          <EmptyState
-            title="Nenhuma movimentação"
-            text="Uso em partidas, franquia da assinatura e devoluções aparecem aqui."
-          />
-        )}
-      </View>
-
-      <Text style={{ fontSize: 12, lineHeight: 17, color: palette.muted }}>
-        Consumo: passe → nível → comprado. Ingresso comprado nunca expira; franquia do passe e
-        ingressos grátis têm validade própria.
-      </Text>
+        <Text style={{ fontSize: 12, lineHeight: 17, color: palette.muted }}>
+          Consumo: passe → nível → comprado. Ingresso comprado nunca expira; franquia do passe e
+          ingressos grátis têm validade própria.
+        </Text>
+      </SkeletonSwap>
     </Page>
   );
 }
@@ -874,7 +889,12 @@ function WalletBreakdown() {
   if (loading || !wallet) {
     return (
       <Page brandHeader title="Seus ingressos">
-        <LoadingState label="Buscando seus ingressos." variant="wallet" />
+        <SkeletonSwap
+          loading
+          skeleton={<LoadingState label="Buscando seus ingressos." variant="wallet" />}
+        >
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -886,52 +906,57 @@ function WalletBreakdown() {
   const subscriptionExpiry = cycle?.expires_at ?? cycle?.ends_at ?? null;
   return (
     <Page brandHeader title="Seus ingressos">
-      <Card tone="lime">
-        <Row between>
-          <Txt variant="h3">Franquia da assinatura</Txt>
-          <Txt variant="num" style={{ fontSize: 28 }}>
-            {subscriptionRemaining}
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Buscando seus ingressos." variant="wallet" />}
+      >
+        <Card tone="lime">
+          <Row between>
+            <Txt variant="h3">Franquia da assinatura</Txt>
+            <Txt variant="num" style={{ fontSize: 28 }}>
+              {subscriptionRemaining}
+            </Txt>
+          </Row>
+          <Txt variant="tiny" style={{ marginTop: 4 }}>
+            {cycle
+              ? `${pass?.plan_label ?? 'Assinatura'} · ciclo ${cycle.period} · expira em ${
+                  subscriptionExpiry ? dateOnly(subscriptionExpiry) : 'fim do ciclo'
+                } · não acumula`
+              : passFailure
+                ? 'Assinatura temporariamente indisponível'
+                : pass?.status === 'pending'
+                  ? 'Pagamento pendente · a franquia começa após a confirmação'
+                  : 'Sem franquia ativa'}
           </Txt>
-        </Row>
-        <Txt variant="tiny" style={{ marginTop: 4 }}>
-          {cycle
-            ? `${pass?.plan_label ?? 'Assinatura'} · ciclo ${cycle.period} · expira em ${
-                subscriptionExpiry ? dateOnly(subscriptionExpiry) : 'fim do ciclo'
-              } · não acumula`
-            : passFailure
-              ? 'Assinatura temporariamente indisponível'
-              : pass?.status === 'pending'
-                ? 'Pagamento pendente · a franquia começa após a confirmação'
-                : 'Sem franquia ativa'}
-        </Txt>
-      </Card>
-      <Card>
-        <Row between>
-          <Txt variant="h3">Crédito legado</Txt>
-          <Txt variant="num" style={{ fontSize: 28 }}>
-            {legacy}
+        </Card>
+        <Card>
+          <Row between>
+            <Txt variant="h3">Crédito legado</Txt>
+            <Txt variant="num" style={{ fontSize: 28 }}>
+              {legacy}
+            </Txt>
+          </Row>
+          <Txt variant="tiny" style={{ marginTop: 4 }}>
+            Comprado antes da assinatura · nunca expira e não é convertido
           </Txt>
-        </Row>
-        <Txt variant="tiny" style={{ marginTop: 4 }}>
-          Comprado antes da assinatura · nunca expira e não é convertido
-        </Txt>
-      </Card>
-      <Card tone="blue">
-        <Row between>
-          <Txt variant="h3">Ingressos grátis</Txt>
-          <Txt variant="num" style={{ fontSize: 28 }}>
-            {free}
+        </Card>
+        <Card tone="blue">
+          <Row between>
+            <Txt variant="h3">Ingressos grátis</Txt>
+            <Txt variant="num" style={{ fontSize: 28 }}>
+              {free}
+            </Txt>
+          </Row>
+          <Txt variant="tiny" style={{ marginTop: 4 }}>
+            Expira no fim da temporada · não converte em dinheiro
           </Txt>
+        </Card>
+        <Row between>
+          <Txt variant="h3">Lotes e validade</Txt>
+          <Badge tone="blue">{lots.length}</Badge>
         </Row>
-        <Txt variant="tiny" style={{ marginTop: 4 }}>
-          Expira no fim da temporada · não converte em dinheiro
-        </Txt>
-      </Card>
-      <Row between>
-        <Txt variant="h3">Lotes e validade</Txt>
-        <Badge tone="blue">{lots.length}</Badge>
-      </Row>
-      <LotList lots={lots} />
+        <LotList lots={lots} />
+      </SkeletonSwap>
     </Page>
   );
 }
@@ -1149,7 +1174,12 @@ function LegacyPass() {
   if (loading) {
     return (
       <Page brandHeader title="Passe JOGA">
-        <LoadingState label="Buscando planos do passe." variant="heroList" />
+        <SkeletonSwap
+          loading
+          skeleton={<LoadingState label="Buscando planos do passe." variant="heroList" />}
+        >
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -1171,136 +1201,149 @@ function LegacyPass() {
   }
   return (
     <Page brandHeader title="Passe JOGA">
-      <Card tone="ink">
-        <Badge tone="lime">ASSINATURA JOGA</Badge>
-        <Txt
-          variant="display"
-          color="onInk"
-          style={{ fontSize: 30, marginTop: 10, marginBottom: 4 }}
-        >
-          Sua franquia{'\n'}a cada ciclo.
-        </Txt>
-        <Txt variant="tiny" color="softOnInk">
-          Cobrança única por ciclo. A franquia cai mês a mês e expira no fim de cada ciclo.
-        </Txt>
-      </Card>
-      <Notice tone="blue" icon="lock">
-        {BETA_SUBSCRIPTION_NOTICE} {BETA_SUBSCRIPTION_DETAIL}
-      </Notice>
-      {pass ? (
-        <Card tone={pass.status === 'active' ? 'lime' : 'surface'}>
-          <Row between>
-            <Txt variant="h3">Sua assinatura</Txt>
-            <Badge tone={pass.status === 'active' ? 'lime' : 'orange'}>
-              {passStatusLabel(pass.status)}
-            </Badge>
-          </Row>
-          <Txt variant="tiny" style={{ marginTop: 4 }}>
-            {pass.plan_label} · {pass.tickets_per_month} ingressos/mês ·{' '}
-            {planDurationLabel(pass.cycle_months)}
-          </Txt>
-          {pass.current_cycle ? (
-            <Kv
-              label="Franquia restante"
-              value={`${pass.current_cycle.tickets_remaining} de ${pass.current_cycle.tickets_granted}`}
-            />
-          ) : null}
-          <Btn tone="ghost" go="pass-manage">
-            Gerenciar assinatura
-          </Btn>
-        </Card>
-      ) : null}
-      <Row between>
-        <Txt variant="h3">Planos</Txt>
-        <Badge>{BETA_SUBSCRIPTION_BADGE}</Badge>
-      </Row>
-      <CardList>
-        {plans.map((plan, index) => (
-          <ListRow
-            key={plan.code}
-            last={index === plans.length - 1}
-            onPress={() => {
-              if (gate('pass-subscribe')) {
-                return;
-              }
-              nav.go('checkout-pass', { planCode: plan.code });
-            }}
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Buscando planos do passe." variant="heroList" />}
+      >
+        <Card tone="ink">
+          <Badge tone="lime">ASSINATURA JOGA</Badge>
+          <Txt
+            variant="display"
+            color="onInk"
+            style={{ fontSize: 30, marginTop: 10, marginBottom: 4 }}
           >
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                {plan.label}
-              </Text>
-              <Text style={{ fontSize: 13, color: palette.muted }}>
-                {plan.tickets_per_month} ingressos/mês · {planDurationLabel(plan.months)} ·{' '}
-                {planCycleName(plan.months)}
-              </Text>
-              <Text style={{ fontSize: 12, color: palette.muted }}>
-                {planInstallmentsLabel(plan.installments)} · não acumula entre ciclos
-              </Text>
-            </View>
-            <View style={{ alignItems: 'flex-end' }}>
-              <Txt variant="num" style={{ fontSize: 18 }}>
-                {cents(plan.cycle_total_cents)}
-              </Txt>
-              <Txt variant="tiny" color="soft">
-                {cents(plan.unit_price_cents)}/ingresso
-              </Txt>
-            </View>
-          </ListRow>
-        ))}
-      </CardList>
-      <Card>
-        <Txt variant="h3">O que vem junto</Txt>
-        <View style={{ marginTop: 6 }}>
-          {[
-            {
-              icon: 'trophy' as const,
-              title: 'Trilha de temporada',
-              sub: 'Itens de passe e retrospectiva',
-            },
-            { icon: 'globe' as const, title: 'Busca por CEP', sub: 'Intenção em qualquer região' },
-            { icon: 'lock' as const, title: 'Lobby privado', sub: 'Feche a partida para o grupo' },
-            {
-              icon: 'shield' as const,
-              title: 'Estatísticas avançadas',
-              sub: 'Evolução, passaporte e rede',
-            },
-          ].map((item, index) => (
-            <View
-              key={item.title}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'flex-start',
-                gap: 10,
-                paddingVertical: 11,
-                borderBottomWidth: index === 3 ? 0 : 1,
-                borderBottomColor: palette.line,
+            Sua franquia{'\n'}a cada ciclo.
+          </Txt>
+          <Txt variant="tiny" color="softOnInk">
+            Cobrança única por ciclo. A franquia cai mês a mês e expira no fim de cada ciclo.
+          </Txt>
+        </Card>
+        <Notice tone="blue" icon="lock">
+          {BETA_SUBSCRIPTION_NOTICE} {BETA_SUBSCRIPTION_DETAIL}
+        </Notice>
+        {pass ? (
+          <Card tone={pass.status === 'active' ? 'lime' : 'surface'}>
+            <Row between>
+              <Txt variant="h3">Sua assinatura</Txt>
+              <Badge tone={pass.status === 'active' ? 'lime' : 'orange'}>
+                {passStatusLabel(pass.status)}
+              </Badge>
+            </Row>
+            <Txt variant="tiny" style={{ marginTop: 4 }}>
+              {pass.plan_label} · {pass.tickets_per_month} ingressos/mês ·{' '}
+              {planDurationLabel(pass.cycle_months)}
+            </Txt>
+            {pass.current_cycle ? (
+              <Kv
+                label="Franquia restante"
+                value={`${pass.current_cycle.tickets_remaining} de ${pass.current_cycle.tickets_granted}`}
+              />
+            ) : null}
+            <Btn tone="ghost" go="pass-manage">
+              Gerenciar assinatura
+            </Btn>
+          </Card>
+        ) : null}
+        <Row between>
+          <Txt variant="h3">Planos</Txt>
+          <Badge>{BETA_SUBSCRIPTION_BADGE}</Badge>
+        </Row>
+        <CardList>
+          {plans.map((plan, index) => (
+            <ListRow
+              key={plan.code}
+              last={index === plans.length - 1}
+              onPress={() => {
+                if (gate('pass-subscribe')) {
+                  return;
+                }
+                nav.go('checkout-pass', { planCode: plan.code });
               }}
             >
-              <Icon name={item.icon} size={16} color={palette.ink} />
               <View style={{ flex: 1 }}>
                 <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                  {item.title}
+                  {plan.label}
                 </Text>
-                <Text style={{ fontSize: 13, color: palette.muted }}>{item.sub}</Text>
+                <Text style={{ fontSize: 13, color: palette.muted }}>
+                  {plan.tickets_per_month} ingressos/mês · {planDurationLabel(plan.months)} ·{' '}
+                  {planCycleName(plan.months)}
+                </Text>
+                <Text style={{ fontSize: 12, color: palette.muted }}>
+                  {planInstallmentsLabel(plan.installments)} · não acumula entre ciclos
+                </Text>
               </View>
-            </View>
+              <View style={{ alignItems: 'flex-end' }}>
+                <Txt variant="num" style={{ fontSize: 18 }}>
+                  {cents(plan.cycle_total_cents)}
+                </Txt>
+                <Txt variant="tiny" color="soft">
+                  {cents(plan.unit_price_cents)}/ingresso
+                </Txt>
+              </View>
+            </ListRow>
           ))}
-        </View>
-      </Card>
-      {plans.length === 0 ? (
-        <EmptyState
-          title="Nenhum plano disponível"
-          text="Os planos da assinatura aparecem aqui quando estiverem à venda."
-        />
-      ) : null}
-      <Notice tone="blue" icon="info">
-        A franquia de cada ciclo expira no fim do ciclo e não acumula. O crédito legado continua
-        válido e não expira.
-      </Notice>
-      <TextBtn go="pass-past-due" muted>
-        Minha assinatura está em atraso
-      </TextBtn>
+        </CardList>
+        <Card>
+          <Txt variant="h3">O que vem junto</Txt>
+          <View style={{ marginTop: 6 }}>
+            {[
+              {
+                icon: 'trophy' as const,
+                title: 'Trilha de temporada',
+                sub: 'Itens de passe e retrospectiva',
+              },
+              {
+                icon: 'globe' as const,
+                title: 'Busca por CEP',
+                sub: 'Intenção em qualquer região',
+              },
+              {
+                icon: 'lock' as const,
+                title: 'Lobby privado',
+                sub: 'Feche a partida para o grupo',
+              },
+              {
+                icon: 'shield' as const,
+                title: 'Estatísticas avançadas',
+                sub: 'Evolução, passaporte e rede',
+              },
+            ].map((item, index) => (
+              <View
+                key={item.title}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'flex-start',
+                  gap: 10,
+                  paddingVertical: 11,
+                  borderBottomWidth: index === 3 ? 0 : 1,
+                  borderBottomColor: palette.line,
+                }}
+              >
+                <Icon name={item.icon} size={16} color={palette.ink} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+                    {item.title}
+                  </Text>
+                  <Text style={{ fontSize: 13, color: palette.muted }}>{item.sub}</Text>
+                </View>
+              </View>
+            ))}
+          </View>
+        </Card>
+        {plans.length === 0 ? (
+          <EmptyState
+            title="Nenhum plano disponível"
+            text="Os planos da assinatura aparecem aqui quando estiverem à venda."
+          />
+        ) : null}
+        <Notice tone="blue" icon="info">
+          A franquia de cada ciclo expira no fim do ciclo e não acumula. O crédito legado continua
+          válido e não expira.
+        </Notice>
+        <TextBtn go="pass-past-due" muted>
+          Minha assinatura está em atraso
+        </TextBtn>
+      </SkeletonSwap>
     </Page>
   );
 }
@@ -1645,7 +1688,12 @@ function CheckoutPass() {
   if (!emailReady || !termsReady || creating) {
     return (
       <Page brandHeader title="Checkout da assinatura">
-        <LoadingState label="Abrindo cobrança Pix da assinatura." variant="cards" />
+        <SkeletonSwap
+          loading
+          skeleton={<LoadingState label="Abrindo cobrança Pix da assinatura." variant="cards" />}
+        >
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -1747,64 +1795,69 @@ function CheckoutPass() {
 
   return (
     <Page brandHeader title="Checkout da assinatura">
-      <Card>
-        <Row between>
-          <Txt variant="h3">{subscription.plan_label || plan.label}</Txt>
-          <Badge tone="blue">{subscription.tickets_per_month}/mês</Badge>
-        </Row>
-        <Row between style={{ marginTop: 10 }}>
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Abrindo cobrança Pix da assinatura." variant="cards" />}
+      >
+        <Card>
+          <Row between>
+            <Txt variant="h3">{subscription.plan_label || plan.label}</Txt>
+            <Badge tone="blue">{subscription.tickets_per_month}/mês</Badge>
+          </Row>
+          <Row between style={{ marginTop: 10 }}>
+            <Txt variant="tiny">
+              {planCycleName(subscription.cycle_months)} ·{' '}
+              {planDurationLabel(subscription.cycle_months)}
+            </Txt>
+            <Txt variant="num" style={{ fontSize: 28 }}>
+              {cents(amountCents)}
+            </Txt>
+          </Row>
           <Txt variant="tiny">
-            {planCycleName(subscription.cycle_months)} ·{' '}
-            {planDurationLabel(subscription.cycle_months)}
+            {subscription.tickets_per_month * subscription.cycle_months} ingressos no total,
+            entregues mês a mês
           </Txt>
-          <Txt variant="num" style={{ fontSize: 28 }}>
-            {cents(amountCents)}
-          </Txt>
-        </Row>
-        <Txt variant="tiny">
-          {subscription.tickets_per_month * subscription.cycle_months} ingressos no total, entregues
-          mês a mês
-        </Txt>
-      </Card>
-      <PaymentPix
-        payment={subscription.payment}
-        purchaseStatus={subscription.status}
-        amountCents={amountCents}
-        onRefresh={refresh}
-        refreshing={refreshing}
-      />
-      {state === 'paid' ? (
-        <>
-          <Notice tone="green" icon="check">
-            Pagamento confirmado. A assinatura está ativa e a franquia do ciclo já foi entregue.
-          </Notice>
-          <Btn tone="primary" go="pass-manage">
-            Ver minha assinatura
-          </Btn>
-          {receiptAvailable(subscription) ? (
-            <Btn
-              tone="ghost"
-              onPress={() => nav.go('pass-receipt', { subscriptionId: subscription.id })}
-            >
-              Ver recibo
+        </Card>
+        <PaymentPix
+          payment={subscription.payment}
+          purchaseStatus={subscription.status}
+          amountCents={amountCents}
+          onRefresh={refresh}
+          refreshing={refreshing}
+        />
+        {state === 'paid' ? (
+          <>
+            <Notice tone="green" icon="check">
+              Pagamento confirmado. A assinatura está ativa e a franquia do ciclo já foi entregue.
+            </Notice>
+            <Btn tone="primary" go="pass-manage">
+              Ver minha assinatura
             </Btn>
-          ) : null}
-        </>
-      ) : state === 'expired' || state === 'failed' ? (
-        <>
-          <Notice tone="orange" icon="alert">
-            O Pix da assinatura expirou ou não foi concluído. Nenhuma cobrança foi ativada.
+            {receiptAvailable(subscription) ? (
+              <Btn
+                tone="ghost"
+                onPress={() => nav.go('pass-receipt', { subscriptionId: subscription.id })}
+              >
+                Ver recibo
+              </Btn>
+            ) : null}
+          </>
+        ) : state === 'expired' || state === 'failed' ? (
+          <>
+            <Notice tone="orange" icon="alert">
+              O Pix da assinatura expirou ou não foi concluído. Nenhuma cobrança foi ativada.
+            </Notice>
+            <Btn tone="primary" onPress={retryNewCharge}>
+              Gerar novo Pix
+            </Btn>
+          </>
+        ) : (
+          <Notice tone="blue" icon="lock">
+            A franquia é entregue mês a mês. Cada ciclo expira no próprio período e não acumula. A
+            tela atualiza automaticamente.
           </Notice>
-          <Btn tone="primary" onPress={retryNewCharge}>
-            Gerar novo Pix
-          </Btn>
-        </>
-      ) : (
-        <Notice tone="blue" icon="lock">
-          A franquia é entregue mês a mês. Cada ciclo expira no próprio período e não acumula. A
-          tela atualiza automaticamente.
-        </Notice>
-      )}
+        )}
+      </SkeletonSwap>
     </Page>
   );
 }
@@ -2011,7 +2064,12 @@ function PassReceiptScreen() {
   if (loading) {
     return (
       <Page brandHeader title="Recibo">
-        <LoadingState label="Buscando o recibo." variant="cards" />
+        <SkeletonSwap
+          loading
+          skeleton={<LoadingState label="Buscando o recibo." variant="cards" />}
+        >
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -2038,39 +2096,44 @@ function PassReceiptScreen() {
   }
   return (
     <Page brandHeader title="Recibo">
-      <Card tone="ink">
-        <Badge tone="lime">RECIBO INTERNO</Badge>
-        <Txt
-          variant="display"
-          color="onInk"
-          style={{ fontSize: 28, marginTop: 10, marginBottom: 4 }}
-        >
-          {cents(receipt.amount_cents)}
-        </Txt>
-        <Txt variant="tiny" color="softOnInk">
-          {receipt.plan_label} · pago em {shortDateTime(receipt.paid_at)}
-        </Txt>
-      </Card>
-      <Card>
-        <Kv label="Plano" value={receipt.plan_label} />
-        <Kv
-          label="Ciclo"
-          value={`${planCycleName(receipt.cycle_months)} · ${planDurationLabel(receipt.cycle_months)}`}
-        />
-        <Kv label="Franquia mensal" value={`${receipt.tickets_per_month} ingressos`} />
-        <Kv label="Total do ciclo" value={cents(receipt.cycle_total_cents)} />
-        <Kv label="Valor pago" value={cents(receipt.amount_cents)} />
-        <Kv label="Data do pagamento" value={shortDateTime(receipt.paid_at)} />
-        <Kv label="Identificador" value={receipt.receipt_id} />
-        <Kv label="Situação" value={receipt.status.toUpperCase()} />
-        {receipt.provider ? <Kv label="Meio de pagamento" value={receipt.provider} /> : null}
-      </Card>
-      <Notice tone="blue" icon="info">
-        Recibo interno — sem documento fiscal. Comprova a compra no JOGA.
-      </Notice>
-      <Btn tone="ghost" go="pass-manage">
-        Voltar à assinatura
-      </Btn>
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Buscando o recibo." variant="cards" />}
+      >
+        <Card tone="ink">
+          <Badge tone="lime">RECIBO INTERNO</Badge>
+          <Txt
+            variant="display"
+            color="onInk"
+            style={{ fontSize: 28, marginTop: 10, marginBottom: 4 }}
+          >
+            {cents(receipt.amount_cents)}
+          </Txt>
+          <Txt variant="tiny" color="softOnInk">
+            {receipt.plan_label} · pago em {shortDateTime(receipt.paid_at)}
+          </Txt>
+        </Card>
+        <Card>
+          <Kv label="Plano" value={receipt.plan_label} />
+          <Kv
+            label="Ciclo"
+            value={`${planCycleName(receipt.cycle_months)} · ${planDurationLabel(receipt.cycle_months)}`}
+          />
+          <Kv label="Franquia mensal" value={`${receipt.tickets_per_month} ingressos`} />
+          <Kv label="Total do ciclo" value={cents(receipt.cycle_total_cents)} />
+          <Kv label="Valor pago" value={cents(receipt.amount_cents)} />
+          <Kv label="Data do pagamento" value={shortDateTime(receipt.paid_at)} />
+          <Kv label="Identificador" value={receipt.receipt_id} />
+          <Kv label="Situação" value={receipt.status.toUpperCase()} />
+          {receipt.provider ? <Kv label="Meio de pagamento" value={receipt.provider} /> : null}
+        </Card>
+        <Notice tone="blue" icon="info">
+          Recibo interno — sem documento fiscal. Comprova a compra no JOGA.
+        </Notice>
+        <Btn tone="ghost" go="pass-manage">
+          Voltar à assinatura
+        </Btn>
+      </SkeletonSwap>
     </Page>
   );
 }

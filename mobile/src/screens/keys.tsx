@@ -28,6 +28,7 @@ import {
   Txt,
 } from '../ui/kit';
 import { Text } from '../ui/text';
+import { SkeletonSwap } from '../ui/SkeletonTransition';
 import { displayFamily } from '../ui/theme';
 
 type LedgerFilter = 'all' | 'gained' | 'used';
@@ -246,183 +247,195 @@ export function LobbyKeysScreen() {
 
   if (status === 'loading') {
     return (
-      <Page brandHeader title="Chaves de lobby">
-        <LoadingState label="Consultando suas chaves." variant="cards" />
+      <Page brandHeader>
+        <SkeletonSwap
+          loading
+          skeleton={<LoadingState label="Consultando suas chaves." variant="cards" />}
+        >
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
 
   return (
     <Page brandHeader>
-      <ScreenHero
-        title={'CHAVES\nDE LOBBY'}
-        titleSize={54}
-        titleLines={2}
-        titleWidth="68%"
-        kicker={`${seasonLabel} · Passe de Elite`}
-        subtitle="Cada chave abre um lobby na fila casual. Quem entra só por convite não gasta."
-      />
-      <Row between wrap gap={8}>
-        <Badge tone="lime">{balance == null ? 'SEM SALDO REGISTRADO' : `${balance} CHAVES`}</Badge>
-        <Txt variant="tiny" style={{ fontVariant: ['tabular-nums'] }}>
-          {expiresAt ? `Expira em ${dateOnly(expiresAt)}` : 'Expira no fim da temporada'}
-        </Txt>
-      </Row>
-
-      {stale && data ? (
-        <View style={{ gap: 8 }}>
-          <Notice tone="orange" icon="wifi-off">
-            Mostrando o extrato salvo neste aparelho. Não foi possível atualizar agora.
-          </Notice>
-          <TextBtn onPress={retryCached}>Tentar atualizar</TextBtn>
-        </View>
-      ) : null}
-
-      {status === 'error' ? (
-        <View style={{ gap: 8 }}>
-          <Notice tone="orange" icon="alert">
-            Não foi possível consultar suas chaves agora.
-          </Notice>
-          <TextBtn onPress={retryLoad}>Tentar de novo</TextBtn>
-        </View>
-      ) : null}
-
-      <Card tone="flat" padding={16}>
-        <KeyBalance balance={balance} variant="card" />
-        <Txt variant="tiny" style={{ marginTop: 10 }}>
-          1 chave = 1 lobby aberto na fila casual. Lobby só de convidados é grátis.
-        </Txt>
-      </Card>
-
-      {balance === 0 ? (
-        <Card tone="flat" padding={14}>
-          <Txt variant="label">Você está sem chaves no momento</Txt>
-          <Txt variant="tiny" style={{ marginTop: 4 }}>
-            Ganhe no Passe de Elite ou indique um amigo para abrir lobbies à fila.
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Consultando suas chaves." variant="cards" />}
+      >
+        <ScreenHero
+          title={'CHAVES\nDE LOBBY'}
+          titleSize={54}
+          titleLines={2}
+          titleWidth="68%"
+          kicker={`${seasonLabel} · Passe de Elite`}
+          subtitle="Cada chave abre um lobby na fila casual. Quem entra só por convite não gasta."
+        />
+        <Row between wrap gap={8}>
+          <Badge tone="lime">
+            {balance == null ? 'SEM SALDO REGISTRADO' : `${balance} CHAVES`}
+          </Badge>
+          <Txt variant="tiny" style={{ fontVariant: ['tabular-nums'] }}>
+            {expiresAt ? `Expira em ${dateOnly(expiresAt)}` : 'Expira no fim da temporada'}
           </Txt>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
-            <Btn small block={false} tone="primary" onPress={() => nav.go('season-track')}>
-              Ganhar no Passe de Elite
-            </Btn>
-            <Btn small block={false} tone="ghost" onPress={() => nav.go('add-friend')}>
-              Indicar amigo
-            </Btn>
-          </View>
-        </Card>
-      ) : null}
-
-      <View style={{ gap: 10 }}>
-        <SectionTitle right={<Badge>{`${gained} ganhas · ${used} usadas`}</Badge>}>
-          Como ganhar
-        </SectionTitle>
-        <Card tone="flat" padding={14}>
-          <Row between gap={12} style={{ alignItems: 'flex-start' }}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Txt variant="label">Passe de Elite: níveis 12, 20 e 28</Txt>
-              <Txt variant="tiny" style={{ marginTop: 3 }}>
-                Cada marco da trilha libera 1 chave de lobby para esta temporada.
-              </Txt>
-            </View>
-            <TextBtn onPress={() => nav.go('season-track')}>Ver trilha</TextBtn>
-          </Row>
-        </Card>
-      </View>
-
-      <View style={{ gap: 10 }}>
-        <SectionTitle>Indicação</SectionTitle>
-        <ReferralBlock key={session?.userId ?? 'anon'} />
-      </View>
-
-      <View style={{ gap: 10 }}>
-        <Row between>
-          <SectionTitle>Extrato de chaves</SectionTitle>
-          <Txt variant="tiny">{ledger.length}</Txt>
         </Row>
-        <ChipRow>
-          <Chip on={filter === 'all'} onPress={() => setFilter('all')}>
-            Todas
-          </Chip>
-          <Chip on={filter === 'gained'} onPress={() => setFilter('gained')}>
-            Ganhas
-          </Chip>
-          <Chip on={filter === 'used'} onPress={() => setFilter('used')}>
-            Usadas
-          </Chip>
-        </ChipRow>
-        {filtered.length === 0 ? (
-          <EmptyState
-            title={ledger.length === 0 ? 'Nenhum movimento ainda' : 'Nada neste filtro'}
-            text={
-              ledger.length === 0
-                ? 'Ganhos e usos de chave aparecem aqui assim que acontecem.'
-                : 'Seus outros movimentos continuam no extrato completo.'
-            }
-            actions={
-              filter !== 'all' ? (
-                <Btn tone="ghost" onPress={() => setFilter('all')}>
-                  Ver todas
-                </Btn>
-              ) : undefined
-            }
-          />
-        ) : (
-          <Card tone="flat" padding={0}>
-            {filtered.map((entry, index) => {
-              const delta = entryDelta(entry);
-              return (
-                <View
-                  key={entry.id ?? `${entryLabel(entry)}-${index}`}
-                  style={{
-                    paddingHorizontal: 14,
-                    paddingVertical: 12,
-                    borderBottomWidth: index === filtered.length - 1 ? 0 : 1,
-                    borderBottomColor: palette.line,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 10,
-                  }}
-                >
-                  <Icon
-                    name={delta < 0 ? 'key' : 'check'}
-                    size={18}
-                    color={delta < 0 ? palette.muted : palette.limeDeep}
-                  />
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text
-                      numberOfLines={1}
-                      style={{
-                        fontSize: 13.5,
-                        lineHeight: 18,
-                        fontWeight: '800',
-                        color: palette.ink,
-                      }}
-                    >
-                      {entryLabel(entry)}
-                    </Text>
-                    {entryDate(entry) ? <Txt variant="tiny">{entryDate(entry)}</Txt> : null}
-                  </View>
-                  <Text
+
+        {stale && data ? (
+          <View style={{ gap: 8 }}>
+            <Notice tone="orange" icon="wifi-off">
+              Mostrando o extrato salvo neste aparelho. Não foi possível atualizar agora.
+            </Notice>
+            <TextBtn onPress={retryCached}>Tentar atualizar</TextBtn>
+          </View>
+        ) : null}
+
+        {status === 'error' ? (
+          <View style={{ gap: 8 }}>
+            <Notice tone="orange" icon="alert">
+              Não foi possível consultar suas chaves agora.
+            </Notice>
+            <TextBtn onPress={retryLoad}>Tentar de novo</TextBtn>
+          </View>
+        ) : null}
+
+        <Card tone="flat" padding={16}>
+          <KeyBalance balance={balance} variant="card" />
+          <Txt variant="tiny" style={{ marginTop: 10 }}>
+            1 chave = 1 lobby aberto na fila casual. Lobby só de convidados é grátis.
+          </Txt>
+        </Card>
+
+        {balance === 0 ? (
+          <Card tone="flat" padding={14}>
+            <Txt variant="label">Você está sem chaves no momento</Txt>
+            <Txt variant="tiny" style={{ marginTop: 4 }}>
+              Ganhe no Passe de Elite ou indique um amigo para abrir lobbies à fila.
+            </Txt>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+              <Btn small block={false} tone="primary" onPress={() => nav.go('season-track')}>
+                Ganhar no Passe de Elite
+              </Btn>
+              <Btn small block={false} tone="ghost" onPress={() => nav.go('add-friend')}>
+                Indicar amigo
+              </Btn>
+            </View>
+          </Card>
+        ) : null}
+
+        <View style={{ gap: 10 }}>
+          <SectionTitle right={<Badge>{`${gained} ganhas · ${used} usadas`}</Badge>}>
+            Como ganhar
+          </SectionTitle>
+          <Card tone="flat" padding={14}>
+            <Row between gap={12} style={{ alignItems: 'flex-start' }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Txt variant="label">Passe de Elite: níveis 12, 20 e 28</Txt>
+                <Txt variant="tiny" style={{ marginTop: 3 }}>
+                  Cada marco da trilha libera 1 chave de lobby para esta temporada.
+                </Txt>
+              </View>
+              <TextBtn onPress={() => nav.go('season-track')}>Ver trilha</TextBtn>
+            </Row>
+          </Card>
+        </View>
+
+        <View style={{ gap: 10 }}>
+          <SectionTitle>Indicação</SectionTitle>
+          <ReferralBlock key={session?.userId ?? 'anon'} />
+        </View>
+
+        <View style={{ gap: 10 }}>
+          <Row between>
+            <SectionTitle>Extrato de chaves</SectionTitle>
+            <Txt variant="tiny">{ledger.length}</Txt>
+          </Row>
+          <ChipRow>
+            <Chip on={filter === 'all'} onPress={() => setFilter('all')}>
+              Todas
+            </Chip>
+            <Chip on={filter === 'gained'} onPress={() => setFilter('gained')}>
+              Ganhas
+            </Chip>
+            <Chip on={filter === 'used'} onPress={() => setFilter('used')}>
+              Usadas
+            </Chip>
+          </ChipRow>
+          {filtered.length === 0 ? (
+            <EmptyState
+              title={ledger.length === 0 ? 'Nenhum movimento ainda' : 'Nada neste filtro'}
+              text={
+                ledger.length === 0
+                  ? 'Ganhos e usos de chave aparecem aqui assim que acontecem.'
+                  : 'Seus outros movimentos continuam no extrato completo.'
+              }
+              actions={
+                filter !== 'all' ? (
+                  <Btn tone="ghost" onPress={() => setFilter('all')}>
+                    Ver todas
+                  </Btn>
+                ) : undefined
+              }
+            />
+          ) : (
+            <Card tone="flat" padding={0}>
+              {filtered.map((entry, index) => {
+                const delta = entryDelta(entry);
+                return (
+                  <View
+                    key={entry.id ?? `${entryLabel(entry)}-${index}`}
                     style={{
-                      fontFamily: displayFamily,
-                      fontSize: 20,
-                      lineHeight: 22,
-                      color: delta < 0 ? palette.muted : palette.ink,
-                      fontVariant: ['tabular-nums'],
+                      paddingHorizontal: 14,
+                      paddingVertical: 12,
+                      borderBottomWidth: index === filtered.length - 1 ? 0 : 1,
+                      borderBottomColor: palette.line,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 10,
                     }}
                   >
-                    {delta > 0 ? `+${delta}` : String(delta)}
-                  </Text>
-                </View>
-              );
-            })}
-          </Card>
-        )}
-      </View>
+                    <Icon
+                      name={delta < 0 ? 'key' : 'check'}
+                      size={18}
+                      color={delta < 0 ? palette.muted : palette.limeDeep}
+                    />
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text
+                        numberOfLines={1}
+                        style={{
+                          fontSize: 13.5,
+                          lineHeight: 18,
+                          fontWeight: '800',
+                          color: palette.ink,
+                        }}
+                      >
+                        {entryLabel(entry)}
+                      </Text>
+                      {entryDate(entry) ? <Txt variant="tiny">{entryDate(entry)}</Txt> : null}
+                    </View>
+                    <Text
+                      style={{
+                        fontFamily: displayFamily,
+                        fontSize: 20,
+                        lineHeight: 22,
+                        color: delta < 0 ? palette.muted : palette.ink,
+                        fontVariant: ['tabular-nums'],
+                      }}
+                    >
+                      {delta > 0 ? `+${delta}` : String(delta)}
+                    </Text>
+                  </View>
+                );
+              })}
+            </Card>
+          )}
+        </View>
 
-      <Btn tone="primary" icon="plus" onPress={() => nav.go('lobby-create')}>
-        Usar chave em um lobby
-      </Btn>
-      <Txt variant="tiny">A chave volta para você se o lobby for cancelado.</Txt>
+        <Btn tone="primary" icon="plus" onPress={() => nav.go('lobby-create')}>
+          Usar chave em um lobby
+        </Btn>
+        <Txt variant="tiny">A chave volta para você se o lobby for cancelado.</Txt>
+      </SkeletonSwap>
     </Page>
   );
 }

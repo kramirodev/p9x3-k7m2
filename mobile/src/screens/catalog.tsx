@@ -78,6 +78,7 @@ import {
   seasonPassEntryTone,
 } from '../ui/seasonPass';
 import { Text } from '../ui/text';
+import { SkeletonSwap } from '../ui/SkeletonTransition';
 import type { ScreenDef } from './types';
 import { SeasonPassScreen } from './seasonPass';
 
@@ -299,7 +300,12 @@ export function CatalogSubscriptionScreen() {
   if (loading) {
     return (
       <Page title="Assinatura">
-        <LoadingState label="Buscando os planos do JOGA." variant="heroList" />
+        <SkeletonSwap
+          loading
+          skeleton={<LoadingState label="Buscando os planos do JOGA." variant="heroList" />}
+        >
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -354,110 +360,115 @@ export function CatalogSubscriptionScreen() {
 
   return (
     <Page title="Assinatura">
-      <CatalogHeader catalog={catalog} />
-      <Notice tone="blue" icon="lock">
-        {BETA_SUBSCRIPTION_NOTICE} {BETA_SUBSCRIPTION_DETAIL}
-      </Notice>
-      {current ? (
-        <CurrentSubscriptionCard
-          subscription={current}
-          onManage={() => {
-            if (!gate('catalog-manage')) {
-              nav.go('catalog-manage', { kind: 'subscription', id: current.id });
-            }
-          }}
-        />
-      ) : null}
-      <Row between>
-        <Txt variant="h3">Planos</Txt>
-        <Txt variant="tiny">{plans.length} planos mensais</Txt>
-      </Row>
-      {plans.length ? (
-        plans.map((plan) => {
-          const isCurrent = current?.plan_code === plan.code && active;
-          return (
-            <Card
-              key={plan.code}
-              onPress={() => openPlan(plan.code)}
-              accessibilityLabel={`${plan.label}, ${cents(plan.pix_cents)} no Pix`}
-            >
-              <Row between>
-                <Txt variant="h3">{plan.tickets_per_month} ingressos por mês</Txt>
-                <Badge tone={isCurrent ? 'lime' : 'default'}>
-                  {isCurrent ? 'ATUAL' : BETA_SUBSCRIPTION_BADGE}
-                </Badge>
-              </Row>
-              <View style={{ marginTop: 8 }}>
-                <Row between>
-                  <Text style={{ fontSize: 13, color: palette.muted }}>Pix</Text>
-                  <Txt variant="num" style={{ fontSize: 20 }}>
-                    {cents(plan.pix_cents)}
-                  </Txt>
-                </Row>
-                <Row between style={{ marginTop: 2 }}>
-                  <Text style={{ fontSize: 13, color: palette.muted }}>Cartão 1x</Text>
-                  <Txt variant="num" style={{ fontSize: 16 }}>
-                    {cents(plan.card_1x_cents)}
-                  </Txt>
-                </Row>
-              </View>
-              <Txt variant="tiny" style={{ marginTop: 6 }}>
-                Ingressos pessoais, entregues mês a mês, sem acumular.
-              </Txt>
-            </Card>
-          );
-        })
-      ) : (
-        <EmptyState
-          title="Nenhum plano disponível"
-          text="Os planos aparecem aqui quando estiverem à venda."
-        />
-      )}
-      {active ? (
-        <Notice tone="blue" icon="info">
-          Um novo plano só pode ser aberto quando o atual terminar.
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Buscando os planos do JOGA." variant="heroList" />}
+      >
+        <CatalogHeader catalog={catalog} />
+        <Notice tone="blue" icon="lock">
+          {BETA_SUBSCRIPTION_NOTICE} {BETA_SUBSCRIPTION_DETAIL}
         </Notice>
-      ) : null}
-      {!seasonPassUnavailable || catalog.season_pass ? (
-        <Card tone="blue" onPress={() => nav.go('season-pass')}>
-          <Row between>
-            <Txt variant="h3">Passe de Elite</Txt>
-            <Badge tone={seasonPassEntryTone(eliteEntryLabel)}>{eliteEntryLabel}</Badge>
-          </Row>
-          <Txt variant="tiny" style={{ marginTop: 4 }}>
-            {eliteLoading
-              ? 'Buscando o Passe de Elite.'
-              : seasonPass?.active
-                ? `Ativo${seasonPass.expires_at ? ` até ${dateOnly(seasonPass.expires_at)}` : ''}.`
-                : 'Recompensas e benefícios da temporada inteira, em um pagamento só.'}
-          </Txt>
-          {seasonPass?.offer ? (
-            <>
-              <Txt variant="tiny" style={{ marginTop: 3 }}>
-                Pix {cents(seasonPass.offer.pix_cents)} · cartão a partir de{' '}
-                {cents(seasonPass.offer.card_1x_cents)}
-              </Txt>
-              <Txt variant="tiny" style={{ marginTop: 2 }}>
-                {SEASON_PASS_ONE_PAYMENT_COPY}
-              </Txt>
-            </>
-          ) : seasonPassUnavailable && catalog.season_pass ? (
-            <>
-              <Txt variant="tiny" style={{ marginTop: 3 }}>
-                Pix {cents(catalog.season_pass.pix_cents)} · cartão a partir de{' '}
-                {cents(catalog.season_pass.card_1x_cents)}
-              </Txt>
-              <Txt variant="tiny" style={{ marginTop: 2 }}>
-                {SEASON_PASS_ONE_PAYMENT_COPY}
-              </Txt>
-            </>
-          ) : null}
-        </Card>
-      ) : null}
-      <Notice tone="blue" icon="lock">
-        A franquia de cada mês é pessoal e não vira crédito. O crédito antigo continua válido.
-      </Notice>
-      <TextBtn go="wallet">Voltar aos ingressos</TextBtn>
+        {current ? (
+          <CurrentSubscriptionCard
+            subscription={current}
+            onManage={() => {
+              if (!gate('catalog-manage')) {
+                nav.go('catalog-manage', { kind: 'subscription', id: current.id });
+              }
+            }}
+          />
+        ) : null}
+        <Row between>
+          <Txt variant="h3">Planos</Txt>
+          <Txt variant="tiny">{plans.length} planos mensais</Txt>
+        </Row>
+        {plans.length ? (
+          plans.map((plan) => {
+            const isCurrent = current?.plan_code === plan.code && active;
+            return (
+              <Card
+                key={plan.code}
+                onPress={() => openPlan(plan.code)}
+                accessibilityLabel={`${plan.label}, ${cents(plan.pix_cents)} no Pix`}
+              >
+                <Row between>
+                  <Txt variant="h3">{plan.tickets_per_month} ingressos por mês</Txt>
+                  <Badge tone={isCurrent ? 'lime' : 'default'}>
+                    {isCurrent ? 'ATUAL' : BETA_SUBSCRIPTION_BADGE}
+                  </Badge>
+                </Row>
+                <View style={{ marginTop: 8 }}>
+                  <Row between>
+                    <Text style={{ fontSize: 13, color: palette.muted }}>Pix</Text>
+                    <Txt variant="num" style={{ fontSize: 20 }}>
+                      {cents(plan.pix_cents)}
+                    </Txt>
+                  </Row>
+                  <Row between style={{ marginTop: 2 }}>
+                    <Text style={{ fontSize: 13, color: palette.muted }}>Cartão 1x</Text>
+                    <Txt variant="num" style={{ fontSize: 16 }}>
+                      {cents(plan.card_1x_cents)}
+                    </Txt>
+                  </Row>
+                </View>
+                <Txt variant="tiny" style={{ marginTop: 6 }}>
+                  Ingressos pessoais, entregues mês a mês, sem acumular.
+                </Txt>
+              </Card>
+            );
+          })
+        ) : (
+          <EmptyState
+            title="Nenhum plano disponível"
+            text="Os planos aparecem aqui quando estiverem à venda."
+          />
+        )}
+        {active ? (
+          <Notice tone="blue" icon="info">
+            Um novo plano só pode ser aberto quando o atual terminar.
+          </Notice>
+        ) : null}
+        {!seasonPassUnavailable || catalog.season_pass ? (
+          <Card tone="blue" onPress={() => nav.go('season-pass')}>
+            <Row between>
+              <Txt variant="h3">Passe de Elite</Txt>
+              <Badge tone={seasonPassEntryTone(eliteEntryLabel)}>{eliteEntryLabel}</Badge>
+            </Row>
+            <Txt variant="tiny" style={{ marginTop: 4 }}>
+              {eliteLoading
+                ? 'Buscando o Passe de Elite.'
+                : seasonPass?.active
+                  ? `Ativo${seasonPass.expires_at ? ` até ${dateOnly(seasonPass.expires_at)}` : ''}.`
+                  : 'Recompensas e benefícios da temporada inteira, em um pagamento só.'}
+            </Txt>
+            {seasonPass?.offer ? (
+              <>
+                <Txt variant="tiny" style={{ marginTop: 3 }}>
+                  Pix {cents(seasonPass.offer.pix_cents)} · cartão a partir de{' '}
+                  {cents(seasonPass.offer.card_1x_cents)}
+                </Txt>
+                <Txt variant="tiny" style={{ marginTop: 2 }}>
+                  {SEASON_PASS_ONE_PAYMENT_COPY}
+                </Txt>
+              </>
+            ) : seasonPassUnavailable && catalog.season_pass ? (
+              <>
+                <Txt variant="tiny" style={{ marginTop: 3 }}>
+                  Pix {cents(catalog.season_pass.pix_cents)} · cartão a partir de{' '}
+                  {cents(catalog.season_pass.card_1x_cents)}
+                </Txt>
+                <Txt variant="tiny" style={{ marginTop: 2 }}>
+                  {SEASON_PASS_ONE_PAYMENT_COPY}
+                </Txt>
+              </>
+            ) : null}
+          </Card>
+        ) : null}
+        <Notice tone="blue" icon="lock">
+          A franquia de cada mês é pessoal e não vira crédito. O crédito antigo continua válido.
+        </Notice>
+        <TextBtn go="wallet">Voltar aos ingressos</TextBtn>
+      </SkeletonSwap>
     </Page>
   );
 }
@@ -508,7 +519,12 @@ export function LegacySeasonPassScreen() {
   if (loading) {
     return (
       <Page title="Passe de Elite">
-        <LoadingState label="Buscando o Passe de Elite." variant="season" />
+        <SkeletonSwap
+          loading
+          skeleton={<LoadingState label="Buscando o Passe de Elite." variant="season" />}
+        >
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -572,108 +588,113 @@ export function LegacySeasonPassScreen() {
 
   return (
     <Page title="Passe de Elite">
-      <Card tone="ink">
-        <Row between>
-          <Badge tone="lime">TEMPORADA INTEIRA</Badge>
-          <Badge>{product.months} MESES</Badge>
-        </Row>
-        <Txt
-          variant="display"
-          color="onInk"
-          style={{ fontSize: 30, marginTop: 10, marginBottom: 4 }}
-        >
-          Sua temporada{'\n'}completa.
-        </Txt>
-        <Txt variant="tiny" color="softOnInk">
-          Um pagamento só, pela temporada inteira. Recompensas e benefícios do Passe de Elite.
-        </Txt>
-        <Txt variant="num" color="onInk" style={{ fontSize: 26, marginTop: 10 }}>
-          {cents(product.pix_cents)}
-        </Txt>
-        <Txt variant="tiny" color="softOnInk">
-          {`no Pix, ${SEASON_PASS_WHOLE_SEASON_COPY}`}
-        </Txt>
-      </Card>
-      <TextBtn onPress={() => nav.go('season-track')}>Ver recompensas da temporada</TextBtn>
-      {current ? (
-        <Card tone={isPaid(current.status) ? 'lime' : 'surface'}>
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Buscando o Passe de Elite." variant="season" />}
+      >
+        <Card tone="ink">
           <Row between>
-            <Txt variant="h3">Seu passe</Txt>
-            <Badge tone={seasonPassEntryTone(seasonPassEntryLabel({ status: current.status }))}>
-              {seasonPassEntryLabel({ status: current.status })}
-            </Badge>
+            <Badge tone="lime">TEMPORADA INTEIRA</Badge>
+            <Badge>{product.months} MESES</Badge>
           </Row>
-          <Txt variant="tiny" style={{ marginTop: 4 }}>
-            Ingressos usados: {current.tickets_redeemed}
+          <Txt
+            variant="display"
+            color="onInk"
+            style={{ fontSize: 30, marginTop: 10, marginBottom: 4 }}
+          >
+            Sua temporada{'\n'}completa.
           </Txt>
-          {current.ends_at ? (
-            <Txt variant="tiny" style={{ marginTop: 3 }}>
-              Vale até {dateOnly(current.ends_at)}.
+          <Txt variant="tiny" color="softOnInk">
+            Um pagamento só, pela temporada inteira. Recompensas e benefícios do Passe de Elite.
+          </Txt>
+          <Txt variant="num" color="onInk" style={{ fontSize: 26, marginTop: 10 }}>
+            {cents(product.pix_cents)}
+          </Txt>
+          <Txt variant="tiny" color="softOnInk">
+            {`no Pix, ${SEASON_PASS_WHOLE_SEASON_COPY}`}
+          </Txt>
+        </Card>
+        <TextBtn onPress={() => nav.go('season-track')}>Ver recompensas da temporada</TextBtn>
+        {current ? (
+          <Card tone={isPaid(current.status) ? 'lime' : 'surface'}>
+            <Row between>
+              <Txt variant="h3">Seu passe</Txt>
+              <Badge tone={seasonPassEntryTone(seasonPassEntryLabel({ status: current.status }))}>
+                {seasonPassEntryLabel({ status: current.status })}
+              </Badge>
+            </Row>
+            <Txt variant="tiny" style={{ marginTop: 4 }}>
+              Ingressos usados: {current.tickets_redeemed}
             </Txt>
-          ) : null}
-          <View style={{ marginTop: 12 }}>
-            <Btn
-              tone="ghost"
-              onPress={() => nav.go('catalog-manage', { kind: 'season_pass', id: current.id })}
-            >
-              Gerenciar passe
-            </Btn>
+            {current.ends_at ? (
+              <Txt variant="tiny" style={{ marginTop: 3 }}>
+                Vale até {dateOnly(current.ends_at)}.
+              </Txt>
+            ) : null}
+            <View style={{ marginTop: 12 }}>
+              <Btn
+                tone="ghost"
+                onPress={() => nav.go('catalog-manage', { kind: 'season_pass', id: current.id })}
+              >
+                Gerenciar passe
+              </Btn>
+            </View>
+          </Card>
+        ) : null}
+        <Card>
+          <Txt variant="h3">O que vem junto</Txt>
+          <View style={{ marginTop: 6 }}>
+            {product.entitlements.length ? (
+              <PassBenefitList codes={product.entitlements} />
+            ) : (
+              <Txt variant="tiny">Recompensas da temporada e benefícios do Passe de Elite.</Txt>
+            )}
           </View>
         </Card>
-      ) : null}
-      <Card>
-        <Txt variant="h3">O que vem junto</Txt>
-        <View style={{ marginTop: 6 }}>
-          {product.entitlements.length ? (
-            <PassBenefitList codes={product.entitlements} />
-          ) : (
-            <Txt variant="tiny">Recompensas da temporada e benefícios do Passe de Elite.</Txt>
-          )}
-        </View>
-      </Card>
-      <Card>
-        <Txt variant="h3">Formas de pagamento</Txt>
-        <ChipRow style={{ marginTop: 8 }}>
-          <Chip on={method === 'pix'} tone="lime" onPress={() => choose('pix')}>
-            Pix {cents(product.pix_cents)}
-          </Chip>
-          {cardOptions.map((option) => {
-            const selected = method === 'card' && installments === option;
-            const price = option === 1 ? product.card_1x_cents : product.card_3x_cents;
-            return (
-              <Chip key={option} on={selected} tone="lime" onPress={() => choose('card', option)}>
-                Cartão {option}x {cents(price)}
-              </Chip>
-            );
-          })}
-        </ChipRow>
-        <Txt variant="tiny" style={{ marginTop: 6 }}>
-          {seasonPassPaymentCopy(parts)}
-        </Txt>
-      </Card>
-      {current && !isPaid(current.status) ? (
-        <Btn
-          tone="primary"
-          onPress={() => nav.go('catalog-manage', { kind: 'season_pass', id: current.id })}
-        >
-          Continuar pagamento
-        </Btn>
-      ) : isPaid(current?.status) ? (
-        <Notice tone="green" icon="check">
-          O Passe de Elite desta temporada já está ativo. Aproveite até o fim dela.
-        </Notice>
-      ) : (
-        <>
-          <Btn tone="primary" onPress={buy}>
-            Quero o Passe de Elite
+        <Card>
+          <Txt variant="h3">Formas de pagamento</Txt>
+          <ChipRow style={{ marginTop: 8 }}>
+            <Chip on={method === 'pix'} tone="lime" onPress={() => choose('pix')}>
+              Pix {cents(product.pix_cents)}
+            </Chip>
+            {cardOptions.map((option) => {
+              const selected = method === 'card' && installments === option;
+              const price = option === 1 ? product.card_1x_cents : product.card_3x_cents;
+              return (
+                <Chip key={option} on={selected} tone="lime" onPress={() => choose('card', option)}>
+                  Cartão {option}x {cents(price)}
+                </Chip>
+              );
+            })}
+          </ChipRow>
+          <Txt variant="tiny" style={{ marginTop: 6 }}>
+            {seasonPassPaymentCopy(parts)}
+          </Txt>
+        </Card>
+        {current && !isPaid(current.status) ? (
+          <Btn
+            tone="primary"
+            onPress={() => nav.go('catalog-manage', { kind: 'season_pass', id: current.id })}
+          >
+            Continuar pagamento
           </Btn>
-          <Notice tone="blue" icon="trophy">
-            {SEASON_PASS_ONE_PAYMENT_COPY} As recompensas são entregues na temporada, e o passe não
-            substitui a assinatura mensal.
+        ) : isPaid(current?.status) ? (
+          <Notice tone="green" icon="check">
+            O Passe de Elite desta temporada já está ativo. Aproveite até o fim dela.
           </Notice>
-        </>
-      )}
-      <TextBtn go="season">Voltar à temporada</TextBtn>
+        ) : (
+          <>
+            <Btn tone="primary" onPress={buy}>
+              Quero o Passe de Elite
+            </Btn>
+            <Notice tone="blue" icon="trophy">
+              {SEASON_PASS_ONE_PAYMENT_COPY} As recompensas são entregues na temporada, e o passe
+              não substitui a assinatura mensal.
+            </Notice>
+          </>
+        )}
+        <TextBtn go="season">Voltar à temporada</TextBtn>
+      </SkeletonSwap>
     </Page>
   );
 }
@@ -1090,7 +1111,12 @@ export function CatalogCheckoutScreen() {
   if ((loadingCatalog && !billingCatalog && session) || (restoring && session)) {
     return (
       <Page title={catalogProductTitle(kind)}>
-        <LoadingState label="Preparando a cobrança." variant="cards" />
+        <SkeletonSwap
+          loading
+          skeleton={<LoadingState label="Preparando a cobrança." variant="cards" />}
+        >
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -1145,82 +1171,87 @@ export function CatalogCheckoutScreen() {
   if (order) {
     return (
       <Page title={catalogProductTitle(kind)}>
-        <OrderSummary order={order} />
-        {state === 'pending' && orderPayment?.method === 'pix' ? (
-          <PaymentPix
-            payment={null}
-            purchaseStatus={order.payment.status}
-            amountCents={order.payment.amount_cents}
-            onRefresh={() => void syncOrder()}
-            refreshing={refreshing}
-            copyPaste={pix?.copyPaste}
-            qrImageBase64={pix?.qrImageBase64}
-            qrImageUri={pix?.qrImageUri}
-            expiresAt={order.payment.pix?.expires_at ?? null}
-          />
-        ) : null}
-        {state === 'pending' && orderPayment?.method !== 'pix' ? (
-          <Card>
-            <Row between>
-              <Txt variant="h3">Pagamento no cartão</Txt>
-              <PaymentStatusBadge order={order} />
-            </Row>
-            <Txt variant="tiny" style={{ marginTop: 6 }}>
-              Você finaliza no ambiente seguro do parceiro. O JOGA não pede nem guarda os dados do
-              seu cartão.
-            </Txt>
-            {cardUrl ? (
-              <Btn tone="primary" icon="wallet" onPress={() => void openCheckout(cardUrl)}>
-                Abrir pagamento
+        <SkeletonSwap
+          loading={false}
+          skeleton={<LoadingState label="Preparando a cobrança." variant="cards" />}
+        >
+          <OrderSummary order={order} />
+          {state === 'pending' && orderPayment?.method === 'pix' ? (
+            <PaymentPix
+              payment={null}
+              purchaseStatus={order.payment.status}
+              amountCents={order.payment.amount_cents}
+              onRefresh={() => void syncOrder()}
+              refreshing={refreshing}
+              copyPaste={pix?.copyPaste}
+              qrImageBase64={pix?.qrImageBase64}
+              qrImageUri={pix?.qrImageUri}
+              expiresAt={order.payment.pix?.expires_at ?? null}
+            />
+          ) : null}
+          {state === 'pending' && orderPayment?.method !== 'pix' ? (
+            <Card>
+              <Row between>
+                <Txt variant="h3">Pagamento no cartão</Txt>
+                <PaymentStatusBadge order={order} />
+              </Row>
+              <Txt variant="tiny" style={{ marginTop: 6 }}>
+                Você finaliza no ambiente seguro do parceiro. O JOGA não pede nem guarda os dados do
+                seu cartão.
+              </Txt>
+              {cardUrl ? (
+                <Btn tone="primary" icon="wallet" onPress={() => void openCheckout(cardUrl)}>
+                  Abrir pagamento
+                </Btn>
+              ) : (
+                <InlineNotice tone="orange" icon="alert" style={{ marginVertical: 8 }}>
+                  O link de pagamento ainda não está pronto. Tente novamente em instantes.
+                </InlineNotice>
+              )}
+              <Btn tone="ghost" onPress={() => void syncOrder()} disabled={refreshing}>
+                {refreshing ? 'Verificando…' : 'Já paguei'}
               </Btn>
-            ) : (
-              <InlineNotice tone="orange" icon="alert" style={{ marginVertical: 8 }}>
-                O link de pagamento ainda não está pronto. Tente novamente em instantes.
-              </InlineNotice>
-            )}
-            <Btn tone="ghost" onPress={() => void syncOrder()} disabled={refreshing}>
-              {refreshing ? 'Verificando…' : 'Já paguei'}
-            </Btn>
-          </Card>
-        ) : null}
-        {state === 'paid' ? (
-          <>
-            <Notice tone="green" icon="check">
-              Pagamento confirmado. O Passe de Elite, válido pela temporada inteira, e as
-              recompensas da temporada já estão na sua conta.
+            </Card>
+          ) : null}
+          {state === 'paid' ? (
+            <>
+              <Notice tone="green" icon="check">
+                Pagamento confirmado. O Passe de Elite, válido pela temporada inteira, e as
+                recompensas da temporada já estão na sua conta.
+              </Notice>
+              <Btn
+                tone="primary"
+                onPress={() => nav.replace('catalog-manage', { kind, id: orderId(order) })}
+              >
+                Ver meu Passe de Elite
+              </Btn>
+              <Btn
+                tone="ghost"
+                onPress={() => nav.go('catalog-receipt', { kind, id: orderId(order) })}
+              >
+                Ver recibo
+              </Btn>
+            </>
+          ) : null}
+          {state === 'expired' || state === 'failed' ? (
+            <>
+              <Notice tone="orange" icon="alert">
+                O pagamento não foi concluído. Nenhuma cobrança foi ativada.
+              </Notice>
+              <Btn tone="primary" onPress={() => void retryNewCharge()}>
+                Tentar novamente
+              </Btn>
+            </>
+          ) : null}
+          {state === 'pending' && orderPayment?.method === 'pix' ? (
+            <Notice tone="blue" icon="lock">
+              A tela atualiza sozinha. Se você pagar em outro aparelho, toque em Atualizar status.
             </Notice>
-            <Btn
-              tone="primary"
-              onPress={() => nav.replace('catalog-manage', { kind, id: orderId(order) })}
-            >
-              Ver meu Passe de Elite
-            </Btn>
-            <Btn
-              tone="ghost"
-              onPress={() => nav.go('catalog-receipt', { kind, id: orderId(order) })}
-            >
-              Ver recibo
-            </Btn>
-          </>
-        ) : null}
-        {state === 'expired' || state === 'failed' ? (
-          <>
-            <Notice tone="orange" icon="alert">
-              O pagamento não foi concluído. Nenhuma cobrança foi ativada.
-            </Notice>
-            <Btn tone="primary" onPress={() => void retryNewCharge()}>
-              Tentar novamente
-            </Btn>
-          </>
-        ) : null}
-        {state === 'pending' && orderPayment?.method === 'pix' ? (
-          <Notice tone="blue" icon="lock">
-            A tela atualiza sozinha. Se você pagar em outro aparelho, toque em Atualizar status.
-          </Notice>
-        ) : null}
-        <Btn tone="ghost" go={backTarget}>
-          Voltar
-        </Btn>
+          ) : null}
+          <Btn tone="ghost" go={backTarget}>
+            Voltar
+          </Btn>
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -1230,94 +1261,99 @@ export function CatalogCheckoutScreen() {
 
   return (
     <Page title={catalogProductTitle(kind)}>
-      <Card>
-        <Row between>
-          <Txt variant="h3">{productTitle}</Txt>
-          <Badge tone="blue">TEMPORADA INTEIRA</Badge>
-        </Row>
-        <Row between style={{ marginTop: 10 }}>
-          <Txt variant="tiny">Total</Txt>
-          <Txt variant="num" style={{ fontSize: 28 }}>
-            {cents(currentPrice)}
-          </Txt>
-        </Row>
-        <Txt variant="tiny">{productDescription}</Txt>
-      </Card>
-      <Card>
-        <Txt variant="h3">Como quer pagar</Txt>
-        <ChipRow style={{ marginTop: 8 }}>
-          <Chip on={method === 'pix'} tone="lime" onPress={() => setMethod('pix')}>
-            Pix
-          </Chip>
-          {cardOptions.map((option) => {
-            const selected = method === 'card' && safeInstallments === option;
-            const price =
-              kind === 'season_pass' && seasonProduct
-                ? option === 1
-                  ? seasonProduct.card_1x_cents
-                  : seasonProduct.card_3x_cents
-                : planProduct
-                  ? catalogPlanPrice(planProduct, 'card')
-                  : 0;
-            return (
-              <Chip
-                key={option}
-                on={selected}
-                tone="lime"
-                onPress={() => {
-                  setMethod('card');
-                  setInstallments(option);
-                }}
-              >
-                Cartão {option}x {cents(price)}
-              </Chip>
-            );
-          })}
-        </ChipRow>
-        <Txt variant="tiny" style={{ marginTop: 6 }}>
-          {kind === 'season_pass' && seasonProduct
-            ? seasonPassPaymentCopy(
-                seasonPassInstallmentValues(seasonProduct, method, safeInstallments),
-              )
-            : method === 'pix'
-              ? 'No Pix, você paga o valor cheio uma vez.'
-              : 'No cartão, a cobrança é feita pelo parceiro de pagamento.'}
-        </Txt>
-      </Card>
-      {terms ? (
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Preparando a cobrança." variant="cards" />}
+      >
         <Card>
           <Row between>
-            <Txt variant="h3">Termos de uso</Txt>
-            <Badge tone="blue">v{terms.version}</Badge>
+            <Txt variant="h3">{productTitle}</Txt>
+            <Badge tone="blue">TEMPORADA INTEIRA</Badge>
           </Row>
-          <Txt variant="tiny" style={{ marginTop: 6 }}>
-            {terms.content}
-          </Txt>
-          <Check checked={termsAccepted} onChange={setTermsAccepted}>
-            Li e aceito a versão vigente dos Termos de uso para esta compra.
-          </Check>
+          <Row between style={{ marginTop: 10 }}>
+            <Txt variant="tiny">Total</Txt>
+            <Txt variant="num" style={{ fontSize: 28 }}>
+              {cents(currentPrice)}
+            </Txt>
+          </Row>
+          <Txt variant="tiny">{productDescription}</Txt>
         </Card>
-      ) : null}
-      {error ? (
-        <Notice tone="orange" icon="alert">
-          {error}
+        <Card>
+          <Txt variant="h3">Como quer pagar</Txt>
+          <ChipRow style={{ marginTop: 8 }}>
+            <Chip on={method === 'pix'} tone="lime" onPress={() => setMethod('pix')}>
+              Pix
+            </Chip>
+            {cardOptions.map((option) => {
+              const selected = method === 'card' && safeInstallments === option;
+              const price =
+                kind === 'season_pass' && seasonProduct
+                  ? option === 1
+                    ? seasonProduct.card_1x_cents
+                    : seasonProduct.card_3x_cents
+                  : planProduct
+                    ? catalogPlanPrice(planProduct, 'card')
+                    : 0;
+              return (
+                <Chip
+                  key={option}
+                  on={selected}
+                  tone="lime"
+                  onPress={() => {
+                    setMethod('card');
+                    setInstallments(option);
+                  }}
+                >
+                  Cartão {option}x {cents(price)}
+                </Chip>
+              );
+            })}
+          </ChipRow>
+          <Txt variant="tiny" style={{ marginTop: 6 }}>
+            {kind === 'season_pass' && seasonProduct
+              ? seasonPassPaymentCopy(
+                  seasonPassInstallmentValues(seasonProduct, method, safeInstallments),
+                )
+              : method === 'pix'
+                ? 'No Pix, você paga o valor cheio uma vez.'
+                : 'No cartão, a cobrança é feita pelo parceiro de pagamento.'}
+          </Txt>
+        </Card>
+        {terms ? (
+          <Card>
+            <Row between>
+              <Txt variant="h3">Termos de uso</Txt>
+              <Badge tone="blue">v{terms.version}</Badge>
+            </Row>
+            <Txt variant="tiny" style={{ marginTop: 6 }}>
+              {terms.content}
+            </Txt>
+            <Check checked={termsAccepted} onChange={setTermsAccepted}>
+              Li e aceito a versão vigente dos Termos de uso para esta compra.
+            </Check>
+          </Card>
+        ) : null}
+        {error ? (
+          <Notice tone="orange" icon="alert">
+            {error}
+          </Notice>
+        ) : null}
+        <Btn
+          tone="primary"
+          onPress={() => void create()}
+          disabled={buying || !termsReady || (!!terms && !termsAccepted)}
+        >
+          {buying
+            ? 'Abrindo cobrança…'
+            : `Continuar com ${paymentMethodLabel(method, safeInstallments)}`}
+        </Btn>
+        <Notice tone="blue" icon="lock">
+          {SEASON_PASS_ONE_PAYMENT_COPY} As recompensas são entregues na temporada.
         </Notice>
-      ) : null}
-      <Btn
-        tone="primary"
-        onPress={() => void create()}
-        disabled={buying || !termsReady || (!!terms && !termsAccepted)}
-      >
-        {buying
-          ? 'Abrindo cobrança…'
-          : `Continuar com ${paymentMethodLabel(method, safeInstallments)}`}
-      </Btn>
-      <Notice tone="blue" icon="lock">
-        {SEASON_PASS_ONE_PAYMENT_COPY} As recompensas são entregues na temporada.
-      </Notice>
-      <Btn tone="ghost" go={backTarget}>
-        Voltar
-      </Btn>
+        <Btn tone="ghost" go={backTarget}>
+          Voltar
+        </Btn>
+      </SkeletonSwap>
     </Page>
   );
 }
@@ -1785,7 +1821,12 @@ export function CatalogManageScreen() {
   if (loading) {
     return (
       <Page title={catalogProductTitle(kind)}>
-        <LoadingState label="Buscando os detalhes." variant="cards" />
+        <SkeletonSwap
+          loading
+          skeleton={<LoadingState label="Buscando os detalhes." variant="cards" />}
+        >
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -1825,57 +1866,62 @@ export function CatalogManageScreen() {
   const state = paymentState(orderStatus(order), order.payment.status);
   return (
     <Page title={catalogProductTitle(kind)}>
-      <Card tone={state === 'paid' ? 'lime' : 'surface'}>
-        <Row between>
-          <Txt variant="h3">
-            {order.kind === 'subscription' ? order.subscription.plan_label : 'Passe de Elite'}
-          </Txt>
-          <Badge tone={state === 'paid' ? 'lime' : state === 'pending' ? 'orange' : 'red'}>
-            {catalogStatusLabel(orderStatus(order))}
-          </Badge>
-        </Row>
-        <View style={{ marginTop: 6 }}>
-          <DetailRows order={order} />
-          <Kv label="Total" value={cents(orderAmount(order))} />
-        </View>
-        {order.kind === 'season_pass' ? (
-          <Txt variant="tiny" style={{ marginTop: 6 }}>
-            {SEASON_PASS_ONE_PAYMENT_COPY}
-          </Txt>
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Buscando os detalhes." variant="cards" />}
+      >
+        <Card tone={state === 'paid' ? 'lime' : 'surface'}>
+          <Row between>
+            <Txt variant="h3">
+              {order.kind === 'subscription' ? order.subscription.plan_label : 'Passe de Elite'}
+            </Txt>
+            <Badge tone={state === 'paid' ? 'lime' : state === 'pending' ? 'orange' : 'red'}>
+              {catalogStatusLabel(orderStatus(order))}
+            </Badge>
+          </Row>
+          <View style={{ marginTop: 6 }}>
+            <DetailRows order={order} />
+            <Kv label="Total" value={cents(orderAmount(order))} />
+          </View>
+          {order.kind === 'season_pass' ? (
+            <Txt variant="tiny" style={{ marginTop: 6 }}>
+              {SEASON_PASS_ONE_PAYMENT_COPY}
+            </Txt>
+          ) : null}
+          {state === 'pending' ? (
+            <Btn tone="ghost" onPress={() => void sync()} disabled={refreshing}>
+              {refreshing ? 'Verificando…' : 'Verificar pagamento'}
+            </Btn>
+          ) : null}
+        </Card>
+        {order.kind === 'subscription' && order.subscription.cycles?.length ? (
+          <Card>
+            <Txt variant="h3">Meses</Txt>
+            {order.subscription.cycles?.map((cycle) => (
+              <Kv
+                key={`${cycle.month_index}-${cycle.period}`}
+                label={`Mês ${cycle.month_index} · ${cycle.period}`}
+                value={`${cycle.tickets} ingressos · ${cycleStatusLabel(cycle.status)}${
+                  cycle.delivered_at ? ` · ${dateOnly(cycle.delivered_at)}` : ''
+                }`}
+              />
+            ))}
+          </Card>
         ) : null}
-        {state === 'pending' ? (
-          <Btn tone="ghost" onPress={() => void sync()} disabled={refreshing}>
-            {refreshing ? 'Verificando…' : 'Verificar pagamento'}
+        {state === 'paid' ? (
+          <Btn tone="ghost" onPress={() => nav.go('catalog-receipt', { kind, id: orderId(order) })}>
+            Ver recibo
           </Btn>
         ) : null}
-      </Card>
-      {order.kind === 'subscription' && order.subscription.cycles?.length ? (
-        <Card>
-          <Txt variant="h3">Meses</Txt>
-          {order.subscription.cycles?.map((cycle) => (
-            <Kv
-              key={`${cycle.month_index}-${cycle.period}`}
-              label={`Mês ${cycle.month_index} · ${cycle.period}`}
-              value={`${cycle.tickets} ingressos · ${cycleStatusLabel(cycle.status)}${
-                cycle.delivered_at ? ` · ${dateOnly(cycle.delivered_at)}` : ''
-              }`}
-            />
-          ))}
-        </Card>
-      ) : null}
-      {state === 'paid' ? (
-        <Btn tone="ghost" onPress={() => nav.go('catalog-receipt', { kind, id: orderId(order) })}>
-          Ver recibo
+        <Notice tone="blue" icon="info">
+          {kind === 'subscription'
+            ? 'A franquia é mensal e não acumula. O crédito antigo continua válido.'
+            : 'As recompensas do Passe de Elite são entregues na temporada.'}
+        </Notice>
+        <Btn tone="ghost" go={kind === 'season_pass' ? 'season-pass' : 'pass'}>
+          Voltar
         </Btn>
-      ) : null}
-      <Notice tone="blue" icon="info">
-        {kind === 'subscription'
-          ? 'A franquia é mensal e não acumula. O crédito antigo continua válido.'
-          : 'As recompensas do Passe de Elite são entregues na temporada.'}
-      </Notice>
-      <Btn tone="ghost" go={kind === 'season_pass' ? 'season-pass' : 'pass'}>
-        Voltar
-      </Btn>
+      </SkeletonSwap>
     </Page>
   );
 }
@@ -1931,7 +1977,12 @@ export function CatalogReceiptScreen() {
   if (loading) {
     return (
       <Page title="Recibo">
-        <LoadingState label="Buscando o recibo." variant="cards" />
+        <SkeletonSwap
+          loading
+          skeleton={<LoadingState label="Buscando o recibo." variant="cards" />}
+        >
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -1960,59 +2011,68 @@ export function CatalogReceiptScreen() {
   const title = receipt.plan_label ?? receipt.product_label ?? receipt.description ?? 'Compra JOGA';
   return (
     <Page title="Recibo">
-      <Card tone="ink">
-        <Badge tone="lime">RECIBO INTERNO</Badge>
-        {receipt.amount_cents != null ? (
-          <Txt
-            variant="display"
-            color="onInk"
-            style={{ fontSize: 28, marginTop: 10, marginBottom: 4 }}
-          >
-            {cents(receipt.amount_cents)}
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Buscando o recibo." variant="cards" />}
+      >
+        <Card tone="ink">
+          <Badge tone="lime">RECIBO INTERNO</Badge>
+          {receipt.amount_cents != null ? (
+            <Txt
+              variant="display"
+              color="onInk"
+              style={{ fontSize: 28, marginTop: 10, marginBottom: 4 }}
+            >
+              {cents(receipt.amount_cents)}
+            </Txt>
+          ) : null}
+          {kind === 'season_pass' ? (
+            <Txt variant="tiny" color="softOnInk" style={{ marginBottom: 3 }}>
+              {SEASON_PASS_ONE_PAYMENT_COPY}
+            </Txt>
+          ) : null}
+          <Txt variant="tiny" color="softOnInk">
+            {title}
+            {receipt.paid_at ? ` · pago em ${shortDateTime(receipt.paid_at)}` : ''}
           </Txt>
-        ) : null}
-        {kind === 'season_pass' ? (
-          <Txt variant="tiny" color="softOnInk" style={{ marginBottom: 3 }}>
-            {SEASON_PASS_ONE_PAYMENT_COPY}
-          </Txt>
-        ) : null}
-        <Txt variant="tiny" color="softOnInk">
-          {title}
-          {receipt.paid_at ? ` · pago em ${shortDateTime(receipt.paid_at)}` : ''}
-        </Txt>
-      </Card>
-      <Card>
-        <Kv label="Item" value={title} />
-        {receipt.payment_method ? (
-          <Kv
-            label="Forma"
-            value={paymentMethodLabel(receipt.payment_method, receipt.installments ?? 1)}
-          />
-        ) : null}
-        {kind === 'subscription' && receipt.tickets_per_month != null ? (
-          <Kv label="Franquia" value={`${receipt.tickets_per_month} ingressos/mês`} />
-        ) : null}
-        {kind === 'subscription' && receipt.tickets != null ? (
-          <Kv label="Ingressos" value={String(receipt.tickets)} />
-        ) : null}
-        {receipt.amount_cents != null ? (
-          <Kv label="Valor pago" value={cents(receipt.amount_cents)} />
-        ) : null}
-        {receipt.starts_at ? <Kv label="Início" value={dateOnly(receipt.starts_at)} /> : null}
-        {receipt.ends_at ? <Kv label="Fim" value={dateOnly(receipt.ends_at)} /> : null}
-        {receipt.paid_at ? (
-          <Kv label="Data do pagamento" value={shortDateTime(receipt.paid_at)} />
-        ) : null}
-        {receipt.issued_at ? <Kv label="Emissão" value={shortDateTime(receipt.issued_at)} /> : null}
-        {receipt.receipt_id ? <Kv label="Identificador" value={receipt.receipt_id} /> : null}
-        {receipt.status ? <Kv label="Situação" value={catalogStatusLabel(receipt.status)} /> : null}
-      </Card>
-      <Notice tone="blue" icon="info">
-        Recibo interno, sem documento fiscal. Comprova a compra no JOGA.
-      </Notice>
-      <Btn tone="ghost" onPress={() => nav.go('catalog-manage', { kind, id })}>
-        Voltar
-      </Btn>
+        </Card>
+        <Card>
+          <Kv label="Item" value={title} />
+          {receipt.payment_method ? (
+            <Kv
+              label="Forma"
+              value={paymentMethodLabel(receipt.payment_method, receipt.installments ?? 1)}
+            />
+          ) : null}
+          {kind === 'subscription' && receipt.tickets_per_month != null ? (
+            <Kv label="Franquia" value={`${receipt.tickets_per_month} ingressos/mês`} />
+          ) : null}
+          {kind === 'subscription' && receipt.tickets != null ? (
+            <Kv label="Ingressos" value={String(receipt.tickets)} />
+          ) : null}
+          {receipt.amount_cents != null ? (
+            <Kv label="Valor pago" value={cents(receipt.amount_cents)} />
+          ) : null}
+          {receipt.starts_at ? <Kv label="Início" value={dateOnly(receipt.starts_at)} /> : null}
+          {receipt.ends_at ? <Kv label="Fim" value={dateOnly(receipt.ends_at)} /> : null}
+          {receipt.paid_at ? (
+            <Kv label="Data do pagamento" value={shortDateTime(receipt.paid_at)} />
+          ) : null}
+          {receipt.issued_at ? (
+            <Kv label="Emissão" value={shortDateTime(receipt.issued_at)} />
+          ) : null}
+          {receipt.receipt_id ? <Kv label="Identificador" value={receipt.receipt_id} /> : null}
+          {receipt.status ? (
+            <Kv label="Situação" value={catalogStatusLabel(receipt.status)} />
+          ) : null}
+        </Card>
+        <Notice tone="blue" icon="info">
+          Recibo interno, sem documento fiscal. Comprova a compra no JOGA.
+        </Notice>
+        <Btn tone="ghost" onPress={() => nav.go('catalog-manage', { kind, id })}>
+          Voltar
+        </Btn>
+      </SkeletonSwap>
     </Page>
   );
 }
@@ -2085,7 +2145,12 @@ export function RefundsScreen() {
   if (loading && !billingCatalog) {
     return (
       <Page title="Reembolso">
-        <LoadingState label="Buscando suas compras." variant="cards" />
+        <SkeletonSwap
+          loading
+          skeleton={<LoadingState label="Buscando suas compras." variant="cards" />}
+        >
+          {null}
+        </SkeletonSwap>
       </Page>
     );
   }
@@ -2143,44 +2208,54 @@ export function RefundsScreen() {
   if (!entries.length) {
     return (
       <Page title="Reembolso">
-        <EmptyState
-          title="Nenhuma compra para reembolso"
-          text="Quando houver uma compra paga, ela aparece aqui com o valor calculado pelo JOGA."
-        />
+        <SkeletonSwap
+          loading={false}
+          skeleton={<LoadingState label="Buscando suas compras." variant="cards" />}
+        >
+          <EmptyState
+            title="Nenhuma compra para reembolso"
+            text="Quando houver uma compra paga, ela aparece aqui com o valor calculado pelo JOGA."
+          />
+        </SkeletonSwap>
       </Page>
     );
   }
 
   return (
     <Page title="Reembolso">
-      <Notice tone="blue" icon="info">
-        Você pode pedir reembolso em até 7 dias úteis após o pagamento. O valor aparece antes do
-        consentimento.
-      </Notice>
-      {entries.map((entry) => (
-        <View key={`${entry.kind}-${entry.id}`} style={{ gap: 10 }}>
-          <Card>
-            <Row between>
-              <Txt variant="h3">{entry.title}</Txt>
-              <Badge tone="green">PAGO</Badge>
-            </Row>
-            <Txt variant="tiny" style={{ marginTop: 4 }}>
-              {entry.sub}
-            </Txt>
-          </Card>
-          {results[entry.id] ? <RefundResultCard refund={results[entry.id]} /> : null}
-          <RefundPanel
-            kind={entry.kind}
-            id={entry.id}
-            hasResult={Boolean(results[entry.id])}
-            onRefunded={(result) => {
-              setResults((previous) => ({ ...previous, [entry.id]: result }));
-              void loadBillingCatalog().catch(() => undefined);
-            }}
-          />
-        </View>
-      ))}
-      <TextBtn go="monetization">Voltar</TextBtn>
+      <SkeletonSwap
+        loading={false}
+        skeleton={<LoadingState label="Buscando suas compras." variant="cards" />}
+      >
+        <Notice tone="blue" icon="info">
+          Você pode pedir reembolso em até 7 dias úteis após o pagamento. O valor aparece antes do
+          consentimento.
+        </Notice>
+        {entries.map((entry) => (
+          <View key={`${entry.kind}-${entry.id}`} style={{ gap: 10 }}>
+            <Card>
+              <Row between>
+                <Txt variant="h3">{entry.title}</Txt>
+                <Badge tone="green">PAGO</Badge>
+              </Row>
+              <Txt variant="tiny" style={{ marginTop: 4 }}>
+                {entry.sub}
+              </Txt>
+            </Card>
+            {results[entry.id] ? <RefundResultCard refund={results[entry.id]} /> : null}
+            <RefundPanel
+              kind={entry.kind}
+              id={entry.id}
+              hasResult={Boolean(results[entry.id])}
+              onRefunded={(result) => {
+                setResults((previous) => ({ ...previous, [entry.id]: result }));
+                void loadBillingCatalog().catch(() => undefined);
+              }}
+            />
+          </View>
+        ))}
+        <TextBtn go="monetization">Voltar</TextBtn>
+      </SkeletonSwap>
     </Page>
   );
 }
