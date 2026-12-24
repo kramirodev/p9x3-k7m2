@@ -5,45 +5,9 @@ from sqlalchemy import create_engine, pool
 
 from app.core.config import get_settings
 from app.infrastructure.database.base import Base
-from app.modules.analytics import models as analytics_models  # noqa: F401
-from app.modules.avatar import models as avatar_models  # noqa: F401
-from app.modules.bookings import models as bookings_models  # noqa: F401
-from app.modules.catalog_v2 import models as catalog_v2_models  # noqa: F401
-from app.modules.chat import models as chat_models  # noqa: F401
-from app.modules.clans import models as clans_models  # noqa: F401
-from app.modules.closed_lobbies import models as closed_lobbies_models  # noqa: F401
-from app.modules.email import models as email_models  # noqa: F401
-from app.modules.finance import models as finance_models  # noqa: F401
-from app.modules.fiscal import models as fiscal_models  # noqa: F401
-from app.modules.geo import models as geo_models  # noqa: F401
-from app.modules.idempotency import models as idempotency_models  # noqa: F401
-from app.modules.identity import models as identity_models  # noqa: F401
-from app.modules.ledger import models as ledger_models  # noqa: F401
-from app.modules.legal import models as legal_models  # noqa: F401
-from app.modules.lobby_keys import models as lobby_keys_models  # noqa: F401
-from app.modules.matches import models as matches_models  # noqa: F401
-from app.modules.matchmaking import models as matchmaking_models  # noqa: F401
-from app.modules.moderation import models as moderation_models  # noqa: F401
-from app.modules.notifications import models as notifications_models  # noqa: F401
-from app.modules.observability import models as observability_models  # noqa: F401
-from app.modules.op import models as op_models  # noqa: F401
-from app.modules.organizations import models as organizations_models  # noqa: F401
-from app.modules.outbox import models as outbox_models  # noqa: F401
-from app.modules.passes import models as passes_models  # noqa: F401
-from app.modules.payments import models as payments_models  # noqa: F401
-from app.modules.pricing import models as pricing_models  # noqa: F401
-from app.modules.privacy import models as privacy_models  # noqa: F401
-from app.modules.profile import models as profile_models  # noqa: F401
-from app.modules.ratelimit import models as ratelimit_models  # noqa: F401
-from app.modules.ratings import models as ratings_models  # noqa: F401
-from app.modules.referrals import models as referral_models  # noqa: F401
-from app.modules.results import models as results_models  # noqa: F401
-from app.modules.season import models as season_models  # noqa: F401
-from app.modules.social import models as social_models  # noqa: F401
-from app.modules.tickets import models as tickets_models  # noqa: F401
-from app.modules.venue_trust import models as venue_trust_models  # noqa: F401
-from app.modules.venues import models as venues_models  # noqa: F401
-from app.modules.visual import models as visual_models  # noqa: F401
+from app.infrastructure.database.models import load_models
+
+load_models()
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

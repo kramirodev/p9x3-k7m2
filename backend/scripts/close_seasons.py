@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.infrastructure.database.engine import build_engine
+from app.infrastructure.database.models import load_models
 from app.modules.clans.service import snapshot_season
 from app.modules.observability.service import log_job
 from app.modules.season.models import Season
@@ -26,6 +27,9 @@ logger = logging.getLogger("joga.season")
 
 
 def run_once(session: Session) -> int:
+    # Worker standalone (deploy/start.sh) não herda os imports do uvicorn:
+    # registra todos os models antes de log_job/snapshot/expire_due.
+    load_models()
     closed = 0
     started = time.perf_counter()
     log_job(session, job="season.close", status="started")
