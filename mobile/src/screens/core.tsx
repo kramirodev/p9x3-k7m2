@@ -80,6 +80,13 @@ import {
   type LobbyChatRow,
 } from '../state/lobbyChat';
 import { AddWindowSheet } from '../ui/AddWindowSheet';
+import {
+  availabilityFailureMessage,
+  availabilityProblem,
+  formatWindowLabel,
+  removeWindowAt,
+  type AvailabilityWindow,
+} from '../ui/availability';
 import { DateField } from '../ui/DateField';
 import { TimeField } from '../ui/TimeField';
 import { TutorialAnchor } from '../ui/tutorialAnchors';
@@ -4051,11 +4058,22 @@ function Availability() {
   const nav = useNav();
   const { palette } = useTheme();
   const { profile, session, applyProfile } = useApp();
-  const [windows, setWindows] = useState(profile?.availability.length ? profile.availability : []);
+  const [windows, setWindows] = useState<AvailabilityWindow[]>(
+    profile?.availability.length ? profile.availability : [],
+  );
   const [editorDay, setEditorDay] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const removeWindow = (index: number) => {
+    setError(null);
+    setWindows((current) => removeWindowAt(current, index));
+  };
   const save = async () => {
+    const problem = availabilityProblem(windows);
+    if (problem) {
+      setError(problem);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -4068,8 +4086,14 @@ function Availability() {
       }
       nav.back();
     } catch (cause) {
-      setError(errorDetail(cause));
-      toastError(nav, cause);
+      const availabilityError = availabilityFailureMessage(cause);
+      const message = availabilityError ?? errorDetail(cause);
+      setError(message);
+      if (availabilityError) {
+        nav.toast(availabilityError);
+      } else {
+        toastError(nav, cause);
+      }
     } finally {
       setBusy(false);
     }
@@ -4086,28 +4110,51 @@ function Availability() {
         <CardList>
           {WEEKDAYS.map((day, index) => {
             const weekday = index + 1;
-            const list = windows.filter((window) => window.weekday === weekday);
+            const entries = windows.flatMap((window, windowIndex) =>
+              window.weekday === weekday ? [{ window, windowIndex }] : [],
+            );
             return (
-              <ListRow key={day} last={index === WEEKDAYS.length - 1}>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>{day}</Text>
-                  <Text style={{ fontSize: 13, color: palette.muted, marginTop: 2 }}>
-                    {list.length
-                      ? list
-                          .map(
-                            (window) =>
-                              `${window.start_time.slice(0, 5)}-${window.end_time.slice(0, 5)}`,
-                          )
-                          .join('\n')
-                      : '—'}
+              <View
+                key={day}
+                style={{
+                  gap: 8,
+                  paddingHorizontal: 18,
+                  paddingVertical: 12,
+                  borderBottomWidth: index === WEEKDAYS.length - 1 ? 0 : 1,
+                  borderBottomColor: palette.line,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                  <Text style={{ flex: 1, fontSize: 14, fontWeight: '800', color: palette.ink }}>
+                    {day}
                   </Text>
+                  <IconBtn
+                    icon="plus"
+                    label={`Adicionar horário de ${day}`}
+                    onPress={() => setEditorDay(weekday)}
+                  />
                 </View>
-                <IconBtn
-                  icon="plus"
-                  label={`Adicionar horário de ${day}`}
-                  onPress={() => setEditorDay(weekday)}
-                />
-              </ListRow>
+                {entries.length === 0 ? (
+                  <Text style={{ fontSize: 13, color: palette.muted }}>—</Text>
+                ) : (
+                  entries.map(({ window, windowIndex }) => {
+                    const label = formatWindowLabel(window);
+                    return (
+                      <View
+                        key={windowIndex}
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}
+                      >
+                        <Text style={{ flex: 1, fontSize: 13, color: palette.ink }}>{label}</Text>
+                        <IconBtn
+                          icon="trash"
+                          label={`Remover horário ${label} de ${day}`}
+                          onPress={() => removeWindow(windowIndex)}
+                        />
+                      </View>
+                    );
+                  })
+                )}
+              </View>
             );
           })}
         </CardList>
@@ -4124,8 +4171,9 @@ function Availability() {
         key={editorDay ?? 'closed'}
         visible={editorDay !== null}
         initialWeekday={editorDay ?? 1}
+        existing={windows}
         onClose={() => setEditorDay(null)}
-        onAdd={(window) => setWindows((current) => [...current, window])}
+        onAdd={(added) => setWindows((current) => [...current, ...added])}
       />
     </>
   );
