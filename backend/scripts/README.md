@@ -1,5 +1,31 @@
 # Scripts operacionais
 
+## `start_season.py`
+
+Inicia uma temporada nova no formato `T{n}` (`T1`, `T2`, ...) por **virada
+forçada/antecipada**, idempotente. Fecha a temporada ativa atual mesmo antes de
+`ends_at` com o mesmo fechamento normal (`season.closed`, snapshot de troféus
+de clã, reset de OP/MMR), cria/garante a temporada com `starts_at=now` UTC,
+`ends_at` no fim do trimestre, `track_version=2`, `SeasonRules(500, 2400, 11)`
+e a trilha curta de 11 níveis (cards + insígnia Fundador). Rodar de novo não
+duplica temporada, níveis, itens nem eventos; grava `log_job` e auditoria
+(`season.start_forced`).
+
+### Como rodar
+
+A partir de `backend/`, com `JOGA_DATABASE_URL` apontando para o banco alvo
+(lido do ambiente ou do `.env` pela configuração do backend; nunca coloque a
+URL no repositório):
+
+```powershell
+cd backend
+$env:JOGA_DATABASE_URL="postgresql+psycopg://..."
+python -m scripts.start_season --code T1 --force
+```
+
+`--force` é obrigatório e confirma o fechamento antecipado da temporada ativa.
+Em produção/beta, aplique apenas com autorização e auditoria da coordenação.
+
 ## `verify_owner_flows.py`
 
 Verificação **por dentro** dos fluxos do dono: matchmaking, lobby fechado

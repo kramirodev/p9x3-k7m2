@@ -61,7 +61,7 @@ NEW_EVENT_METADATA = {
         "participants": 0,
         "xp_total": 0,
         "claims": 0,
-        "following_season": "2027-Q1",
+        "following_season": "T1",
     },
 }
 

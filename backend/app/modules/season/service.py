@@ -12,6 +12,7 @@ from __future__ import annotations
 import uuid
 from bisect import bisect_right
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -53,15 +54,21 @@ DAILY_XP_CAP = 1_000
 XP_CAP_EXEMPT_SOURCES = frozenset({"admin"})
 XP_DAY_ZONE = ZoneInfo("America/Sao_Paulo")
 
-# Trilha curta a partir de 2027-Q1: 11 níveis, 2.400 XP no total, limiares
-# proporcionais fechando em 2.400 exatos (218, 436, 655, ..., 2400) e teto de
-# 500 XP por dia. Temporadas anteriores (2026-Q4 inclusive) seguem a trilha
-# legada de 30 níveis, 150 XP por nível e o teto de 1.000.
+# Trilha curta (temporadas T1, T2, ...): 11 níveis, 2.400 XP no total,
+# limiares proporcionais fechando em 2.400 exatos (218, 436, 655, ..., 2400)
+# e teto de 500 XP por dia. O código Tn identifica a era nova; a legada
+# 2026-Q4 (e qualquer temporada YYYY-QN anterior a 2027) segue com a trilha
+# de 30 níveis, 150 XP por nível e o teto de 1.000.
 SEASON_RULES_V2_FROM = datetime(2027, 1, 1, tzinfo=UTC)
 SHORT_TRACK_LEVELS = 11
 SHORT_TRACK_TOTAL_XP = 2_400
 SHORT_TRACK_DAILY_XP_CAP = 500
 SHORT_TRACK_V1_LEVELS = 8
+# T1 é a primeira temporada da era Tn e termina no fim do trimestre (fronteira
+# 03:00 UTC, a mesma da temporada legada 2026-Q4). T2, T3, ... avançam três
+# meses a partir desse marco, sempre emendando no ends_at anterior.
+FIRST_SHORT_SEASON_ENDS_AT = datetime(2027, 4, 1, 3, 0, tzinfo=UTC)
+SHORT_SEASON_TRACK_VERSION = 2
 
 
 class SeasonError(Exception):
@@ -151,17 +158,33 @@ def daily_cap_for(rules: SeasonRules | None) -> int:
     return rules.daily_xp_cap if rules is not None else DAILY_XP_CAP
 
 
+def short_season_number(code: str) -> int | None:
+    """Número de uma temporada ``T{n}`` (T1, T2, ...); ``None`` se não for."""
+
+    if len(code) < 2 or code[0] != "T":
+        return None
+    digits = code[1:]
+    if not (digits.isascii() and digits.isdigit()) or digits.startswith("0"):
+        return None
+    return int(digits)
+
+
 def ensure_season_rules(session: Session, season: Season) -> SeasonRules | None:
     """Garante a regra da trilha curta nas temporadas do novo formato.
 
-    Idempotente. Temporadas que começam antes de 2027-Q1 continuam sem linha de
+    Idempotente. Toda temporada ``T{n}`` recebe a regra curta (11 níveis,
+    2.400 XP, teto de 500), mesmo quando começa antes de 2027 (T1 antecipada).
+    Temporadas legadas que começam antes de 2027 continuam sem linha de
     ``season_rules`` e preservam a trilha de 30 níveis e o teto de 1.000.
     """
 
     rules = rules_for(session, season)
     if rules is not None:
         return rules
-    if ensure_utc(season.starts_at) < SEASON_RULES_V2_FROM:
+    if (
+        short_season_number(season.code) is None
+        and ensure_utc(season.starts_at) < SEASON_RULES_V2_FROM
+    ):
         return None
     try:
         with session.begin_nested():
@@ -212,10 +235,53 @@ def quarter_bounds(now: datetime) -> tuple[int, datetime, datetime]:
     return quarter, starts, ends
 
 
-def seed_current_season(session: Session, now: datetime | None = None) -> Season:
-    """Garante a temporada do trimestre corrente e suas regras. Idempotente."""
+def _add_months(moment: datetime, months: int) -> datetime:
+    month_index = moment.month - 1 + months
+    year = moment.year + month_index // 12
+    month = month_index % 12 + 1
+    return moment.replace(year=year, month=month)
 
-    moment = now or utcnow()
+
+def _short_season_ends_at(number: int) -> datetime:
+    return _add_months(FIRST_SHORT_SEASON_ENDS_AT, 3 * (number - 1))
+
+
+def _short_seasons(session: Session) -> list[tuple[int, Season]]:
+    pairs: list[tuple[int, Season]] = []
+    for season in session.scalars(select(Season)).all():
+        number = short_season_number(season.code)
+        if number is not None:
+            pairs.append((number, season))
+    pairs.sort(key=lambda item: item[0])
+    return pairs
+
+
+def _ensure_short_season(
+    session: Session,
+    number: int,
+    *,
+    starts_at: datetime,
+    ends_at: datetime,
+) -> Season:
+    code = f"T{number}"
+    season = session.scalars(select(Season).where(Season.code == code)).first()
+    if season is not None:
+        ensure_season_rules(session, season)
+        return season
+    season = Season(
+        code=code,
+        starts_at=starts_at,
+        ends_at=ends_at,
+        status="active",
+        track_version=SHORT_SEASON_TRACK_VERSION,
+    )
+    session.add(season)
+    session.flush()
+    ensure_season_rules(session, season)
+    return season
+
+
+def _legacy_season_for(session: Session, moment: datetime) -> Season:
     quarter, starts, ends = quarter_bounds(moment)
     code = f"{moment.year}-Q{quarter}"
     season = session.scalars(select(Season).where(Season.code == code)).first()
@@ -227,6 +293,97 @@ def seed_current_season(session: Session, now: datetime | None = None) -> Season
     session.flush()
     ensure_season_rules(session, season)
     return season
+
+
+def seed_current_season(session: Session, now: datetime | None = None) -> Season:
+    """Garante a temporada corrente e suas regras. Idempotente.
+
+    A era legada (YYYY-QN até 2026-Q4) é preservada enquanto o momento cai
+    nela. A partir de 2027, ou quando uma temporada ``T{n}`` já cobre o
+    momento (inclusive T1 antecipada), a temporada corrente é a ``T{n}``;
+    depois que a última ``T{n}`` vence, a próxima é ``T{n+1}``, começando em
+    ``ends_at`` da anterior e terminando três meses depois.
+    """
+
+    moment = ensure_utc(now or utcnow())
+
+    # 1. Temporada ativa que já cobre o momento: Tn tem prioridade sobre a
+    # legada, pois T1 pode começar antes de 2027 por virada antecipada.
+    covering = list(
+        session.scalars(
+            select(Season)
+            .where(
+                Season.status == "active",
+                Season.starts_at <= moment,
+                Season.ends_at > moment,
+            )
+            .order_by(Season.starts_at.desc())
+        ).all()
+    )
+    for season in covering:
+        if short_season_number(season.code) is not None:
+            ensure_season_rules(session, season)
+            return season
+    for season in covering:
+        ensure_season_rules(session, season)
+        return season
+
+    # 2. Antes da era nova, nenhuma T cobre o momento: mantém YYYY-QN legado.
+    if moment < SEASON_RULES_V2_FROM:
+        return _legacy_season_for(session, moment)
+
+    # 3. Era Tn: avança sequencialmente a partir da última T existente.
+    short = _short_seasons(session)
+    if short:
+        number, latest = short[-1]
+        if moment < ensure_utc(latest.starts_at):
+            ensure_season_rules(session, latest)
+            return latest
+        while ensure_utc(latest.ends_at) <= moment:
+            starts_at = ensure_utc(latest.ends_at)
+            number += 1
+            latest = _ensure_short_season(
+                session,
+                number,
+                starts_at=starts_at,
+                ends_at=_add_months(starts_at, 3),
+            )
+        ensure_season_rules(session, latest)
+        return latest
+
+    # 4. Primeira Tn: T1 começa no fim da última legada (ou no marco nominal)
+    # e termina em FIRST_SHORT_SEASON_ENDS_AT.
+    legacy = next(
+        (
+            season
+            for season in session.scalars(select(Season).order_by(Season.ends_at.desc())).all()
+            if short_season_number(season.code) is None
+        ),
+        None,
+    )
+    legacy_ends = ensure_utc(legacy.ends_at) if legacy is not None else None
+    if legacy_ends is not None and legacy_ends < FIRST_SHORT_SEASON_ENDS_AT:
+        starts_at = legacy_ends
+    else:
+        starts_at = _add_months(FIRST_SHORT_SEASON_ENDS_AT, -3)
+    number = 1
+    latest = _ensure_short_season(
+        session,
+        number,
+        starts_at=starts_at,
+        ends_at=FIRST_SHORT_SEASON_ENDS_AT,
+    )
+    while ensure_utc(latest.ends_at) <= moment:
+        starts_at = ensure_utc(latest.ends_at)
+        number += 1
+        latest = _ensure_short_season(
+            session,
+            number,
+            starts_at=starts_at,
+            ends_at=_add_months(starts_at, 3),
+        )
+    ensure_season_rules(session, latest)
+    return latest
 
 
 def active_season(session: Session, now: datetime) -> Season:
@@ -279,6 +436,111 @@ def close_expired_season(session: Session, now: datetime | None = None) -> Seaso
     )
     session.flush()
     return following
+
+
+@dataclass(frozen=True)
+class SeasonStartResult:
+    """Resultado de uma virada forçada/antecipada de temporada."""
+
+    season: Season
+    created: bool
+    closed_codes: tuple[str, ...]
+
+
+def start_short_season(
+    session: Session,
+    code: str,
+    *,
+    now: datetime | None = None,
+) -> SeasonStartResult:
+    """Inicia uma temporada ``T{n}`` de forma forçada (virada antecipada).
+
+    Fecha as temporadas ativas (mesmo antes de ``ends_at``) com o mesmo
+    fechamento de ``close_expired_season`` (evento ``season.closed``, snapshot
+    de troféus de clã e reset de OP/MMR via ``OpService.reset_season``), cria
+    a ``T{n}`` com ``starts_at=now``, ``ends_at`` no fim do trimestre,
+    ``track_version=2`` e semeia regras/trilha. Idempotente: se a temporada já
+    existe, apenas garante status ativo, regras, trilha e versão.
+    """
+
+    number = short_season_number(code)
+    if number is None:
+        raise SeasonError("invalid_season_code")
+    normalized = f"T{number}"
+    moment = ensure_utc(now or utcnow())
+
+    existing = session.scalars(
+        select(Season).where(Season.code == normalized).with_for_update()
+    ).first()
+    if existing is not None:
+        if existing.status != "active":
+            other_active = session.scalars(
+                select(Season.id).where(
+                    Season.status == "active",
+                    Season.id != existing.id,
+                )
+            ).first()
+            if other_active is not None:
+                raise SeasonError("season_conflict")
+            existing.status = "active"
+        existing.track_version = SHORT_SEASON_TRACK_VERSION
+        ensure_season_rules(session, existing)
+        seed_season_track(session, existing)
+        session.flush()
+        return SeasonStartResult(season=existing, created=False, closed_codes=())
+
+    active = list(
+        session.scalars(
+            select(Season)
+            .where(Season.status == "active")
+            .order_by(Season.starts_at.asc())
+            .with_for_update()
+        )
+    )
+    for item in active:
+        active_number = short_season_number(item.code)
+        if active_number is not None and active_number >= number:
+            raise SeasonError("season_conflict")
+
+    ends_at = _short_season_ends_at(number)
+    if moment >= ends_at:
+        raise SeasonError("season_window_elapsed")
+
+    season = Season(
+        code=normalized,
+        starts_at=moment,
+        ends_at=ends_at,
+        status="active",
+        track_version=SHORT_SEASON_TRACK_VERSION,
+    )
+    session.add(season)
+    for item in active:
+        item.status = "closed"
+    session.flush()
+    ensure_season_rules(session, season)
+    seed_season_track(session, season)
+    session.flush()
+
+    # Imports locais para evitar ciclo entre temporada, OP e clãs.
+    from app.modules.clans.service import snapshot_season
+    from app.modules.op.service import OpService
+
+    closed_codes: list[str] = []
+    for item in active:
+        closed_codes.append(item.code)
+        _record_season_closed(session, item, season, moment)
+        snapshot_season(session, item.id)
+        OpService(session).reset_season(
+            previous_season_id=item.id,
+            season_id=season.id,
+            now=moment,
+        )
+    session.flush()
+    return SeasonStartResult(
+        season=season,
+        created=True,
+        closed_codes=tuple(closed_codes),
+    )
 
 
 def _season_close_metadata(
@@ -575,7 +837,7 @@ TRACK_ITEMS: tuple[tuple[int, str, str, str, str], ...] = (
 FREE_TICKET_LEVELS = (5, 10, 15, 20, 25, 30)
 LOBBY_KEY_LEVELS = (12, 20, 28)
 
-# Itens da trilha nova (11 níveis, 2027-Q1 em diante): cards reais de perfil
+# Itens da trilha nova (11 níveis, temporadas T1 em diante): cards reais de perfil
 # (categoria ``card``) e a insígnia de fundador. A arte é resolvida pelo mobile
 # a partir de ``item_code``/``artwork_ref``. Ordem canônica dos cards = ordem
 # de exibição no seletor de perfil.

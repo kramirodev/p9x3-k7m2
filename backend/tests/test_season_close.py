@@ -32,8 +32,10 @@ def test_close_season_opens_next_and_keeps_rating(db_session: Session) -> None:
 
     following = close_expired_season(db_session, now=datetime(2027, 1, 1, 0, 5, tzinfo=UTC))
     assert following is not None
-    assert following.code == "2027-Q1"
+    assert following.code == "T1"
     assert following.status == "active"
+    assert following.track_version == 2
+    assert following.ends_at == datetime(2027, 4, 1, 3, 0, tzinfo=UTC)
     closed = season_by_code(db_session, "2026-Q4")
     assert closed is not None and closed.status == "closed"
 
@@ -63,8 +65,8 @@ def test_next_season_has_its_own_track(db_session: Session) -> None:
         .where(SeasonTrackLevel.season_id == following.id)
         .order_by(SeasonTrackLevel.level)
     ).all()
-    # A partir de 2027-Q1 a trilha é curta: 11 níveis, limiares proporcionais
-    # fechando em 2.400 XP (Q-88).
+    # A partir de T1 a trilha é curta: 11 níveis, limiares proporcionais
+    # fechando em 2.400 XP (Q-88/Q-141).
     assert len(levels) == 11
     assert [level.xp_required for level in levels] == [
         218,
