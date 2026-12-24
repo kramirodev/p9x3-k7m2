@@ -1,0 +1,74 @@
+name: Keep-alive Render (joga-beta)
+
+# Mantém o web service Render Free `joga-beta` acordado para evitar o cold
+# start (~1 min) no login do app. O Render Free dorme após 15 min sem tráfego;
+# o cron abaixo pinga a cada 5 min (mínimo do GitHub Actions), bem antes dos
+# 15 min.
+#
+# - `GET /api/v1/health/live` só verifica se o processo responde e NÃO consulta
+#   o PostgreSQL/Neon. Não troque por `/api/v1/health/ready`: ele consulta o
+#   banco e manteria o Neon acordado sem necessidade.
+# - O endpoint é público: nenhum secret ou token é necessário. Não adicione
+#   secrets neste workflow; `permissions: contents: read` é o suficiente.
+# - Repositório público: minutos do GitHub Actions não são cobrados.
+# - Render Free: 750 h/mês por workspace. Um único serviço 24/7 consome
+#   672–744 h/mês (mês de 28 a 31 dias), dentro da cota, desde que não haja
+#   outros serviços ativos no workspace consumindo as mesmas 750 h.
+# - `schedule` só roda no branch padrão após o merge. Use `workflow_dispatch`
+#   (Actions → Keep-alive Render → Run workflow) para teste manual.
+# - Cold start ou deploy inicial pode levar ~1 min: `--max-time 90` por
+#   tentativa e os retries (10 s entre eles) cobrem o despertar e respostas
+#   transitórias (502/503/timeout); `timeout-minutes: 3` limita o job.
+# - O cron do GitHub Actions é best-effort (picos podem atrasar). Se o serviço
+#   dormir, o próximo ping o acorda; não é monitoramento nem substitui o health
+#   check `/api/v1/health/ready` do Render.
+#
+# Este workflow não faz checkout nem instala nada: só executa `curl`.
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keepalive-beta
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    name: Ping /api/v1/health/live
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      KEEPALIVE_URL: https://joga-beta.onrender.com/api/v1/health/live
+    steps:
+      - name: Acordar e verificar o serviço
+        shell: bash
+        run: |
+          set -uo pipefail
+          body="$(mktemp)"
+          echo "Keep-alive: GET ${KEEPALIVE_URL} (max-time 90s, 2 retries com 10s de espera)"
+          start=$SECONDS
+          code="$(curl -sS \
+            --output "$body" \
+            --write-out '%{http_code}' \
+            --connect-timeout 20 \
+            --max-time 90 \
+            --retry 2 \
+            --retry-delay 10 \
+            --retry-all-errors \
+            --user-agent 'joga-keepalive/1.0 (GitHub Actions; kramirodev/p9x3-k7m2)' \
+            "$KEEPALIVE_URL")"
+          curl_exit=$?
+          elapsed=$((SECONDS - start))
+          response="$(cat "$body" 2>/dev/null || true)"
+          rm -f "$body"
+          echo "curl_exit=${curl_exit} http=${code:-<vazio>} tempo=${elapsed}s resposta=${response:-<vazia>}"
+          if [ "$curl_exit" -ne 0 ] || [ "$code" != "200" ]; then
+            echo "::error::Keep-alive falhou: curl_exit=${curl_exit} http=${code:-<vazio>} tempo=${elapsed}s url=${KEEPALIVE_URL}"
+            exit 1
+          fi
+          echo "::notice::Keep-alive OK: HTTP ${code} em ${elapsed}s (${KEEPALIVE_URL})"
