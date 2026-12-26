@@ -13,7 +13,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { api, ApiError } from '../api/client';
+import type { Tokens } from '../api/types';
 import { authConfig } from '../auth/config';
+import { GoogleSignInButton } from '../auth/GoogleSignInButton';
 import { PRIVACY_NOTICE_SHORT } from '../legal/documents';
 import {
   LEGAL_CONSENT_COPY,
@@ -1131,6 +1133,13 @@ function Login() {
     }
   };
 
+  const finishGoogle = async (tokens: Tokens) => {
+    await setSession(tokens);
+    setAuth({ purpose: 'login', email: '', challengeId: null, verifiedChallengeId: null });
+    await loadProfile();
+    nav.reset('home');
+  };
+
   return (
     <Page brandHeader>
       <AuthHead
@@ -1142,6 +1151,13 @@ function Login() {
         {busy ? 'Abrindo…' : 'Usar passkey'}
       </Btn>
       <SectionTitle right={<Muted>ou</Muted>}>Outros acessos</SectionTitle>
+      <GoogleSignInButton
+        device={{
+          name: Platform.OS === 'ios' ? 'iPhone' : 'Android',
+          platform: Platform.OS === 'ios' ? 'ios' : 'android',
+        }}
+        onTokens={finishGoogle}
+      />
       {authConfig.emailEnabled ? (
         <Btn
           tone="ghost"

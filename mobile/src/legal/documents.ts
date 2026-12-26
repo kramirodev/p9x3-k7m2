@@ -1,20 +1,20 @@
-// Conteúdo jurídico versionado do JOGA. Fonte: docs/legal/*.md (versão 2026-12-15).
+// Conteúdo jurídico versionado do JOGA. Fonte: docs/legal/*.md (versão 2026-12-26).
 // Texto mantido em constante para exibição offline no aplicativo; alterações exigem nova versão.
 
-export const LEGAL_VERSION = '2026-12-15';
-export const LEGAL_EFFECTIVE_DATE = '15 de dezembro de 2026';
+export const LEGAL_VERSION = '2026-12-26';
+export const LEGAL_EFFECTIVE_DATE = '26 de dezembro de 2026';
 export const PRIVACY_NOTICE_SHORT =
-  'Para criar sua conta, o JOGA usa e-mail, nome de exibição e dados de segurança. Com seu uso, trata perfil esportivo, região aproximada (GPS ou CEP), chats, resultados e, em reservas, pagamentos e CPF para documento fiscal (cifrado). A localização do aparelho só é usada em primeiro plano quando você autoriza; não há rastreamento contínuo. Os dados são compartilhados apenas com prestadores necessários (pagamento, e-mail, push, hospedagem) e com o estabelecimento na reserva; não vendemos dados. Você pode pedir acesso, correção e exclusão em Configurações > LGPD/Ajuda. O app ainda não verifica idade nem oferece supervisão parental; adolescentes devem usar com ciência dos responsáveis e crianças só com consentimento específico deles. Leia o Aviso e a Política completos.';
+  'Para criar sua conta, o JOGA usa e-mail, nome de exibição e dados de segurança; no Android, o login com Google usa o e-mail verificado para entrar ou criar a mesma conta, sem guardar o token. Com seu uso, trata perfil esportivo, região aproximada (GPS ou CEP), chats, resultados e, em reservas, pagamentos e CPF para documento fiscal (cifrado). A localização do aparelho só é usada em primeiro plano quando você autoriza; não há rastreamento contínuo. Os dados são compartilhados apenas com prestadores necessários (pagamento, e-mail, push, hospedagem) e com o estabelecimento na reserva; não vendemos dados. Você pode pedir acesso, correção e exclusão em Configurações > LGPD/Ajuda. O app ainda não verifica idade nem oferece supervisão parental; adolescentes devem usar com ciência dos responsáveis e crianças só com consentimento específico deles. Leia o Aviso e a Política completos.';
 
 export const TERMS_OF_USE = `TERMOS DE USO DO JOGA
 
-Versão: 2026-12-15
-Data de vigência: 15 de dezembro de 2026
+Versão: 2026-12-26
+Data de vigência: 26 de dezembro de 2026
 
-INFORMAÇÕES DO OPERADOR — PENDENTES DE DEFINIÇÃO
+INFORMAÇÕES DO OPERADOR
 
-Operador da plataforma: PENDENTE DE DEFINIÇÃO (razão social, CNPJ, endereço e representante legal).
-Canal de atendimento e suporte ao usuário: PENDENTE DE DEFINIÇÃO (o aplicativo mantém a tela de ajuda em implantação e não disponibiliza atendimento humano em tempo real nesta versão).
+Operador da plataforma: Kauã Ramiro Oliveira, pessoa física, CPF 218.383.527-32, com endereço em numero 347, casa 101, Rio de Janeiro/RJ, CEP 20740-260, e-mail kramirodev@gmail.com.
+Canal de atendimento e suporte ao usuário: kramirodev@gmail.com (o aplicativo mantém a tela de ajuda em implantação e não disponibiliza atendimento humano em tempo real nesta versão).
 Encarregado pelo tratamento de dados pessoais (DPO): PENDENTE DE DEFINIÇÃO (nome e canal de contato).
 
 1. OBJETO E NATUREZA DA PLATAFORMA
@@ -58,7 +58,7 @@ Encarregado pelo tratamento de dados pessoais (DPO): PENDENTE DE DEFINIÇÃO (no
 
 4. CONTA, CREDENCIAIS E RESPONSABILIDADES DO USUÁRIO
 
-4.1. O cadastro pode ser feito por e-mail e senha, com confirmação por código enviado ao e-mail, e pode oferecer passkey e, quando habilitado, verificação por telefone. O usuário deve fornecer informações verdadeiras, completas e atualizadas e manter seus dados corretos.
+4.1. O cadastro pode ser feito por e-mail e senha, com confirmação por código enviado ao e-mail, e pode oferecer passkey, login com Google no Android e, quando habilitado, verificação por telefone. No login com Google, o JOGA usa o e-mail verificado retornado pelo Google para entrar na conta existente ou criar uma nova conta verificada; uma conta Google com o mesmo e-mail não cria uma segunda conta JOGA. O usuário deve fornecer informações verdadeiras, completas e atualizadas e manter seus dados corretos.
 
 4.2. O usuário é responsável por manter a confidencialidade de sua senha, de suas passkeys, dos códigos de verificação e dos tokens de sessão, bem como por todas as ações realizadas em sua conta. O usuário deve comunicar imediatamente qualquer uso não autorizado pelos canais de suporte indicados no aplicativo, assim que o atendimento estiver disponível.
 
@@ -185,18 +185,18 @@ f) eventos de força maior ou caso fortuito que impeçam a prestação do servi�
 
 14.2. Estes Termos, juntamente com a Política de Privacidade, o Aviso de Privacidade e as regras exibidas nas telas do aplicativo, constituem o acordo entre o usuário e o JOGA quanto ao uso da Plataforma.
 
-14.3. Dúvidas, solicitações e comunicações podem ser encaminhadas pelos canais de atendimento indicados no aplicativo. O canal de e-mail de atendimento e o contato do encarregado de dados estão PENDENTES DE DEFINIÇÃO, conforme quadro inicial.`;
+14.3. Dúvidas, solicitações e comunicações podem ser encaminhadas pelos canais de atendimento indicados no aplicativo. O canal de atendimento é o e-mail kramirodev@gmail.com; o contato do encarregado de dados (DPO) permanece PENDENTE DE DEFINIÇÃO, conforme quadro inicial.`;
 
 export const PRIVACY_POLICY = `POLÍTICA DE PRIVACIDADE DO JOGA
 
-Versão: 2026-12-15
-Data de vigência: 15 de dezembro de 2026
+Versão: 2026-12-26
+Data de vigência: 26 de dezembro de 2026
 
-INFORMAÇÕES DO CONTROLADOR E DO ENCARREGADO — PENDENTES DE DEFINIÇÃO
+INFORMAÇÕES DO CONTROLADOR E DO ENCARREGADO
 
-Controlador: PENDENTE DE DEFINIÇÃO (razão social, CNPJ, endereço e representante legal).
+Controlador: Kauã Ramiro Oliveira, pessoa física, CPF 218.383.527-32, com endereço em numero 347, casa 101, Rio de Janeiro/RJ, CEP 20740-260, e-mail kramirodev@gmail.com.
 Encarregado pelo tratamento de dados pessoais (DPO): PENDENTE DE DEFINIÇÃO (nome e canal de contato).
-Canal de atendimento ao titular: PENDENTE DE DEFINIÇÃO (o aplicativo mantém a tela de ajuda em implantação e não disponibiliza atendimento humano em tempo real nesta versão).
+Canal de atendimento ao titular: kramirodev@gmail.com (o aplicativo mantém a tela de ajuda em implantação e não disponibiliza atendimento humano em tempo real nesta versão).
 
 1. QUEM SOMOS E O QUE É ESTA POLÍTICA
 
@@ -210,6 +210,7 @@ Canal de atendimento ao titular: PENDENTE DE DEFINIÇÃO (o aplicativo mantém a
 
 2.1. Cadastro, autenticação e conta.
 - E-mail de login, verificado por código de 6 dígitos, e senha armazenada apenas como hash Argon2id.
+- Login com Google (Android): ID token emitido pelo Google, recebido pelo aplicativo e enviado ao backend, onde é validado em memória (assinatura RS256, emissor, audiência, validade e e-mail verificado). O e-mail verificado é usado para entrar na conta existente ou criar uma nova conta verificada; o nome do perfil Google pode preencher o nome de exibição inicial. O ID token não é armazenado nem registrado em logs e o JOGA não acessa outros dados da conta Google.
 - Credenciais de passkey: identificador público da credencial, chave pública, contador de uso, transportes e nome do dispositivo; nunca a chave privada.
 - Telefone, quando a autenticação por telefone estiver habilitada: o número é usado para envio de código e armazenado apenas como hash HMAC para busca e vinculação, com data de verificação; o número em claro não fica no banco de dados do JOGA.
 - Identificador interno da conta (UUID), tag pública (formato # + caracteres derivados do UUID), status da conta, datas de criação e atualização, motivo e prazo de suspensão.
@@ -250,7 +251,7 @@ Canal de atendimento ao titular: PENDENTE DE DEFINIÇÃO (o aplicativo mantém a
 - Contadores de limite de tentativas por e-mail (hash), IP (hash) e usuário; registros de entrega de e-mail (tipo, status, provedor, identificador da mensagem, hash do e-mail, referência, tentativas e código de erro, sem corpo ou código); eventos de outbox; notificações e seu conteúdo operacional; logs de auditoria.
 - Tokens e credenciais são armazenados no dispositivo em armazenamento seguro (Keychain/Keystore) e nunca em texto claro no banco.
 
-2.7. Origem dos dados. Os dados podem vir de: (i) fornecimento direto pelo usuário; (ii) geração automática pelo uso do aplicativo; (iii) outros usuários, como convites, amizades, mensagens, denúncias, resultados e avaliações; (iv) estabelecimentos e organizações; (v) terceiros integrados, como Mercado Pago (status de pagamento), provedor de e-mail (entrega), Expo Push (tickets de entrega), BrasilAPI (consulta de CEP e CNPJ) e, quando o usuário solicita a importação de avatar, a página pública do Instagram.
+2.7. Origem dos dados. Os dados podem vir de: (i) fornecimento direto pelo usuário; (ii) geração automática pelo uso do aplicativo; (iii) outros usuários, como convites, amizades, mensagens, denúncias, resultados e avaliações; (iv) estabelecimentos e organizações; (v) terceiros integrados, como Mercado Pago (status de pagamento), provedor de e-mail (entrega), Expo Push (tickets de entrega), BrasilAPI (consulta de CEP e CNPJ) e, quando o usuário solicita a importação de avatar, a página pública do Instagram; e, no login com Google, o ID token emitido pelo Google Identity Services.
 
 3. FINALIDADES E BASES LEGAIS
 
@@ -404,19 +405,19 @@ f) Em caso de reorganização societária: em fusão, aquisição, incorporaçã
 
 14. CONTATO
 
-14.1. Dúvidas, solicitações de direitos, comunicações sobre privacidade e pedidos de informações podem ser dirigidos ao encarregado pelo tratamento de dados pessoais e ao canal de atendimento indicados no aplicativo. Os dados de contato do controlador, do encarregado e do canal de atendimento estão PENDENTES DE DEFINIÇÃO, conforme o quadro inicial desta Política.
+14.1. Dúvidas, solicitações de direitos, comunicações sobre privacidade e pedidos de informações podem ser dirigidos ao encarregado pelo tratamento de dados pessoais e ao canal de atendimento indicados no aplicativo. O controlador e o canal de atendimento estão identificados no quadro inicial desta Política (e-mail kramirodev@gmail.com); o contato do encarregado pelo tratamento de dados pessoais (DPO) permanece PENDENTE DE DEFINIÇÃO.
 
 14.2. Em caso de emergência envolvendo risco à vida ou à segurança, o usuário deve acionar as autoridades competentes (por exemplo, polícia ou conselho tutelar), além de comunicar o JOGA pelos canais disponíveis.`;
 
 export const PRIVACY_NOTICE = `AVISO DE PRIVACIDADE DO JOGA
 
-Versão: 2026-12-15
+Versão: 2026-12-26
 
 Este aviso é um resumo. Ele não substitui a Política de Privacidade completa, disponível no aplicativo em Configurações > Termos e privacidade.
 
 O QUE O JOGA COLETA E PARA QUE USA
 
-- Conta e segurança: e-mail (e, se você usar, telefone apenas em forma protegida), senha protegida, passkey, nome de exibição, tag, dispositivo, sessão e registros de segurança. Usamos para criar sua conta, entrar, proteger seu acesso e prevenir fraude.
+- Conta e segurança: e-mail (e, se você usar, telefone apenas em forma protegida), senha protegida, passkey, nome de exibição, tag, dispositivo, sessão e registros de segurança. Se você usar “Entrar com Google” no Android, recebemos o e-mail verificado e o nome do perfil Google; o ID token é validado no servidor e não fica guardado. Usamos para criar sua conta, entrar, proteger seu acesso e prevenir fraude.
 - Perfil esportivo e partidas: modalidades, nível, preferência de quadra, horários, região aproximada, fila, lobbies, resultados, rating, Trust Factor, estatísticas, temporada e clãs. Usamos para formar partidas, calcular resultados e classificação e manter a comunidade.
 - Localização: só usamos a localização do aparelho em primeiro plano, quando você toca para usar o GPS e autoriza a permissão. Para a região, a coordenada é arredondada e guardada de forma aproximada. No check-in, a localização é usada para calcular a distância até a quadra; não guardamos sua coordenada exata nem rastreamos você em segundo plano. Você pode usar CEP ou confirmação pelo estabelecimento quando disponível.
 - Mensagens e comunidade: chats de lobby e de clã, amigos, bloqueios, convites, denúncias, evidências de disputa e moderação. Usamos para oferecer a interação e moderar abusos.
@@ -437,4 +438,4 @@ CONTATO E VERSÃO COMPLETA
 
 A Política de Privacidade completa explica todas as finalidades, bases legais, compartilhamentos, prazos de guarda, transferência internacional, segurança e direitos. Consulte também os Termos de Uso.
 
-Controlador, encarregado de dados (DPO) e canal de atendimento: PENDENTES DE DEFINIÇÃO nesta versão. O aplicativo mantém a tela de ajuda em implantação.`;
+Controlador: Kauã Ramiro Oliveira, pessoa física, CPF 218.383.527-32, com endereço em numero 347, casa 101, Rio de Janeiro/RJ, CEP 20740-260, e-mail kramirodev@gmail.com. Canal de atendimento: kramirodev@gmail.com. Encarregado de dados (DPO): PENDENTE DE DEFINIÇÃO nesta versão. O aplicativo mantém a tela de ajuda em implantação.`;

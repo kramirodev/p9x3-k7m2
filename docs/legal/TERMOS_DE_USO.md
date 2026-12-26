@@ -1,12 +1,12 @@
 # TERMOS DE USO DO JOGA
 
-**Versão:** 2026-12-15
-**Data de vigência:** 15 de dezembro de 2026
+**Versão:** 2026-12-26
+**Data de vigência:** 26 de dezembro de 2026
 
-> **INFORMAÇÕES DO OPERADOR — PENDENTES DE DEFINIÇÃO**
+> **INFORMAÇÕES DO OPERADOR**
 >
-> Operador da plataforma: PENDENTE DE DEFINIÇÃO (razão social, CNPJ, endereço e representante legal).
-> Canal de atendimento e suporte ao usuário: PENDENTE DE DEFINIÇÃO (o aplicativo mantém a tela de ajuda em implantação e não disponibiliza atendimento humano em tempo real nesta versão).
+> Operador da plataforma: Kauã Ramiro Oliveira, pessoa física, CPF 218.383.527-32, com endereço em numero 347, casa 101, Rio de Janeiro/RJ, CEP 20740-260, e-mail kramirodev@gmail.com.
+> Canal de atendimento e suporte ao usuário: kramirodev@gmail.com (o aplicativo mantém a tela de ajuda em implantação e não disponibiliza atendimento humano em tempo real nesta versão).
 > Encarregado pelo tratamento de dados pessoais (DPO): PENDENTE DE DEFINIÇÃO (nome e canal de contato).
 
 ## 1. OBJETO E NATUREZA DA PLATAFORMA
@@ -50,7 +50,7 @@
 
 ## 4. CONTA, CREDENCIAIS E RESPONSABILIDADES DO USUÁRIO
 
-4.1. O cadastro pode ser feito por e-mail e senha, com confirmação por código enviado ao e-mail, e pode oferecer passkey e, quando habilitado, verificação por telefone. O usuário deve fornecer informações verdadeiras, completas e atualizadas e manter seus dados corretos.
+4.1. O cadastro pode ser feito por e-mail e senha, com confirmação por código enviado ao e-mail, e pode oferecer passkey, login com Google no Android e, quando habilitado, verificação por telefone. No login com Google, o JOGA usa o e-mail verificado retornado pelo Google para entrar na conta existente ou criar uma nova conta verificada; uma conta Google com o mesmo e-mail não cria uma segunda conta JOGA. O usuário deve fornecer informações verdadeiras, completas e atualizadas e manter seus dados corretos.
 
 4.2. O usuário é responsável por manter a confidencialidade de sua senha, de suas passkeys, dos códigos de verificação e dos tokens de sessão, bem como por todas as ações realizadas em sua conta. O usuário deve comunicar imediatamente qualquer uso não autorizado pelos canais de suporte indicados no aplicativo, assim que o atendimento estiver disponível.
 
@@ -177,4 +177,4 @@ f) eventos de força maior ou caso fortuito que impeçam a prestação do servi�
 
 14.2. Estes Termos, juntamente com a Política de Privacidade, o Aviso de Privacidade e as regras exibidas nas telas do aplicativo, constituem o acordo entre o usuário e o JOGA quanto ao uso da Plataforma.
 
-14.3. Dúvidas, solicitações e comunicações podem ser encaminhadas pelos canais de atendimento indicados no aplicativo. O canal de e-mail de atendimento e o contato do encarregado de dados estão PENDENTES DE DEFINIÇÃO, conforme quadro inicial.
+14.3. Dúvidas, solicitações e comunicações podem ser encaminhadas pelos canais de atendimento indicados no aplicativo. O canal de atendimento é o e-mail kramirodev@gmail.com; o contato do encarregado de dados (DPO) permanece PENDENTE DE DEFINIÇÃO, conforme quadro inicial.
