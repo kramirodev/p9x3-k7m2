@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  VENUE_HOURS_LABEL,
   normalizeVenueHours,
   venueHourLabel,
   venueHoursLabel,
@@ -25,6 +26,10 @@ test('normaliza, remove duplicatas e ordena horários de funcionamento', () => {
   assert.deepEqual(rows, [hour(1, '17:00:00', '23:00:00'), hour(3, '18:00:00', '22:00:00')]);
   assert.deepEqual(normalizeVenueHours(undefined), []);
   assert.deepEqual(normalizeVenueHours([]), []);
+});
+
+test('rótulo único é Horário de funcionamento', () => {
+  assert.equal(VENUE_HOURS_LABEL, 'Horário de funcionamento');
 });
 
 test('formata dia e janela sem segundos', () => {

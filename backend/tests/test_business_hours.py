@@ -10,7 +10,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.modules.profile.models import SportFormat
-from app.modules.venues.business_hours import add_business_minutes, business_deadline
+from app.modules.venues.business_hours import (
+    add_business_minutes,
+    business_deadline,
+    business_hours_cover,
+    effective_weekly_hours,
+    intersect_day_windows,
+)
 from app.modules.venues.models import VenueBusinessHour, VenueClosure, VenueSport
 from tests.helpers_results import make_user
 from tests.test_ticket_settlement import bearer, setup_context
@@ -63,6 +69,57 @@ def test_business_minutes_fall_back_without_schedule() -> None:
     start = datetime(2026, 11, 16, 10, 0, tzinfo=UTC)
     assert add_business_minutes(start, 30, [], [], timezone="UTC") == datetime(
         2026, 11, 16, 10, 30, tzinfo=UTC
+    )
+
+
+def test_effective_weekly_hours_prefers_business_hours_and_falls_back_to_agenda() -> None:
+    agenda = [(2, time(17, 0), time(23, 0)), (1, time(8, 0), time(12, 0))]
+    business = [
+        VenueBusinessHour(
+            organization_venue_id=uuid.uuid4(),
+            weekday=2,
+            opens_at=time(10, 0),
+            closes_at=time(18, 0),
+        ),
+        VenueBusinessHour(
+            organization_venue_id=uuid.uuid4(),
+            weekday=2,
+            opens_at=time(10, 0),
+            closes_at=time(18, 0),
+        ),
+    ]
+    assert effective_weekly_hours(business, agenda) == ((2, time(10, 0), time(18, 0)),)
+    assert effective_weekly_hours([], agenda) == (
+        (1, time(8, 0), time(12, 0)),
+        (2, time(17, 0), time(23, 0)),
+    )
+    assert effective_weekly_hours([], []) == ()
+
+
+def test_business_hours_cover_and_intersect_day_windows() -> None:
+    business = [
+        VenueBusinessHour(
+            organization_venue_id=uuid.uuid4(),
+            weekday=2,
+            opens_at=time(10, 0),
+            closes_at=time(18, 0),
+        )
+    ]
+    # Sem expediente, não restringe.
+    assert business_hours_cover([], 2, time(17, 0), time(23, 0)) is True
+    # Com expediente, a janela inteira precisa caber no turno.
+    assert business_hours_cover(business, 2, time(17, 0), time(18, 0)) is True
+    assert business_hours_cover(business, 2, time(17, 30), time(18, 30)) is False
+    assert business_hours_cover(business, 2, time(9, 0), time(10, 0)) is False
+    assert business_hours_cover(business, 3, time(12, 0), time(13, 0)) is False
+    # Recorte da agenda da quadra pelo expediente.
+    assert intersect_day_windows(time(17, 0), time(23, 0), 2, business) == (
+        (time(17, 0), time(18, 0)),
+    )
+    assert intersect_day_windows(time(17, 0), time(23, 0), 2, []) == ((time(17, 0), time(23, 0)),)
+    assert intersect_day_windows(time(19, 0), time(23, 0), 2, business) == ()
+    assert intersect_day_windows(time(8, 0), time(12, 0), 2, business) == (
+        (time(10, 0), time(12, 0)),
     )
 
 

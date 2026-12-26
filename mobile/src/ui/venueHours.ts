@@ -1,9 +1,13 @@
 /**
  * Horários de funcionamento exibidos na vitrine e no detalhe da quadra.
  *
- * Os dados vêm da agenda semanal (VenueAvailability) já devolvida pelo
- * servidor; aqui só normalizamos, removemos duplicatas e formatamos.
+ * O servidor já envia o horário efetivo em `hours`: expediente comercial do
+ * local quando cadastrado; sem expediente, a agenda semanal da quadra. Aqui
+ * só normalizamos, removemos duplicatas e formatamos sob o rótulo único
+ * "Horário de funcionamento".
  */
+
+export const VENUE_HOURS_LABEL = 'Horário de funcionamento';
 
 export type VenueHourWindow = {
   weekday: number;

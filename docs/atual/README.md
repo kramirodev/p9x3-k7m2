@@ -9,7 +9,7 @@ Esta é a documentação atual do JOGA. A fonte de verdade para o estado do prod
 
 Não tivemos acesso ao ambiente do beta durante esta revisão. Onde a configuração ou execução fora do repositório não pôde ser confirmada, está marcado **DESCONHECIDO**. O dono confirmou que o Passe de Elite funciona no beta e que os demais pagamentos ficam bloqueados de propósito.
 
-**Regra de quadra pública:** pública é grátis por definição; o horário de funcionamento determina quando pode ser usada. Explorar serve para descobrir/localizar quadras e consultar horários, não para reservar uma quadra pública. O cadastro/publicação com preço zero e a exibição dos horários na vitrine/detalhe foram implementados no código (Q-160; validação Expo Go pendente). A exibição unificada como “Horário de funcionamento” e a prioridade do expediente comercial no matchmaking estão pendentes (#391).
+**Regra de quadra pública:** pública é grátis por definição; o horário de funcionamento determina quando pode ser usada. Explorar serve para descobrir/localizar quadras e consultar horários, não para reservar uma quadra pública. O cadastro/publicação com preço zero e a exibição dos horários na vitrine/detalhe foram implementados no código (Q-160; validação Expo Go pendente). A exibição unificada como "Horário de funcionamento" (horário efetivo: expediente comercial quando existir, senão a agenda da quadra) e a prioridade do expediente comercial no matchmaking foram implementadas no código (Q-169/#391; validação Expo Go pendente).
 
 ## Regras permanentes de trabalho
 

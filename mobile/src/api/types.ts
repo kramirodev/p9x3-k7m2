@@ -163,7 +163,7 @@ export type BookableVenue = {
   min_tickets: number | null;
   distance_km: number | null;
   photo_url: string | null;
-  /** Horários de funcionamento derivados da agenda do estabelecimento. */
+  /** Horário efetivo: expediente do local quando existe; senão, agenda das quadras. */
   hours?: BookableVenueHour[];
 };
 
@@ -237,6 +237,7 @@ export type BookableVenueDetail = {
   is_public?: boolean;
   photos: BookableVenuePhoto[];
   spaces: BookableVenueSpace[];
+  /** Horário efetivo: expediente do local quando existe; senão, agenda das quadras. */
   hours?: BookableVenueHour[];
 };
 

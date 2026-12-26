@@ -2,12 +2,69 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from app.modules.identity.clock import ensure_utc
 from app.modules.venues.models import VenueBusinessHour, VenueClosure
+
+WeeklyHour = tuple[int, time, time]
+
+
+def effective_weekly_hours(
+    business_hours: Sequence[VenueBusinessHour],
+    availability_hours: Iterable[WeeklyHour],
+) -> tuple[WeeklyHour, ...]:
+    """Horário efetivo do estabelecimento (Q-169).
+
+    O expediente comercial tem prioridade quando cadastrado; sem expediente,
+    cai para a agenda semanal das quadras. Devolve pares ordenados e sem
+    duplicatas para a exposição única como "Horário de funcionamento".
+    """
+
+    if business_hours:
+        windows = {(item.weekday, item.opens_at, item.closes_at) for item in business_hours}
+    else:
+        windows = set(availability_hours)
+    return tuple(sorted(windows))
+
+
+def business_hours_cover(
+    business_hours: Sequence[VenueBusinessHour],
+    weekday: int,
+    start_time: time,
+    end_time: time,
+) -> bool:
+    """Se há expediente cadastrado, a janela precisa caber em um turno dele."""
+
+    if not business_hours:
+        return True
+    return any(
+        item.weekday == weekday and item.opens_at <= start_time and item.closes_at >= end_time
+        for item in business_hours
+    )
+
+
+def intersect_day_windows(
+    start_time: time,
+    end_time: time,
+    weekday: int,
+    business_hours: Sequence[VenueBusinessHour],
+) -> tuple[tuple[time, time], ...]:
+    """Recorta uma janela da agenda da quadra pelo expediente do local."""
+
+    if not business_hours:
+        return ((start_time, end_time),)
+    windows: set[tuple[time, time]] = set()
+    for item in business_hours:
+        if item.weekday != weekday:
+            continue
+        start = max(start_time, item.opens_at)
+        end = min(end_time, item.closes_at)
+        if start < end:
+            windows.add((start, end))
+    return tuple(sorted(windows))
 
 
 class BusinessMinuteError(Exception):
@@ -102,4 +159,12 @@ def business_deadline(
     return min(computed, maximum)
 
 
-__all__ = ["BusinessMinuteError", "add_business_minutes", "business_deadline"]
+__all__ = [
+    "BusinessMinuteError",
+    "WeeklyHour",
+    "add_business_minutes",
+    "business_deadline",
+    "business_hours_cover",
+    "effective_weekly_hours",
+    "intersect_day_windows",
+]
