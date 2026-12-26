@@ -62,9 +62,11 @@ from app.modules.profile.models import (
 from app.modules.ratings.casual import casual_initial_rating
 from app.modules.ratings.models import CasualRatingAccount, RatingAccount, TrustAccount
 from app.modules.ratings.trust import TrustService, trust_band
+from app.modules.venues.business_hours import business_hours_cover
 from app.modules.venues.models import (
     VenueAvailability,
     VenueBlackout,
+    VenueBusinessHour,
     VenueSpace,
     VenueSport,
 )
@@ -150,6 +152,7 @@ class CourtSlot:
     latitude: float
     longitude: float
     availability: tuple[VenueAvailability, ...]
+    business_hours: tuple[VenueBusinessHour, ...] = ()
 
 
 @dataclass
@@ -1260,6 +1263,35 @@ class MatchmakingService:
             for slot in slots
             if availability_by_space.get(slot.space.id)
         ]
+        # Expediente comercial do local (Q-169): quando cadastrado, limita o
+        # horário em que a quadra pode entrar no matchmaking. Sem expediente,
+        # vale apenas a agenda semanal da quadra.
+        business_hours_by_venue: dict[uuid.UUID, list[VenueBusinessHour]] = defaultdict(list)
+        venue_ids = {slot.venue.id for slot in slots}
+        if venue_ids:
+            for business_hour in self._session.scalars(
+                select(VenueBusinessHour)
+                .where(VenueBusinessHour.organization_venue_id.in_(venue_ids))
+                .order_by(
+                    VenueBusinessHour.organization_venue_id,
+                    VenueBusinessHour.weekday,
+                    VenueBusinessHour.opens_at,
+                    VenueBusinessHour.id,
+                )
+            ):
+                business_hours_by_venue[business_hour.organization_venue_id].append(business_hour)
+        slots = [
+            CourtSlot(
+                venue=slot.venue,
+                space=slot.space,
+                is_public=slot.is_public,
+                latitude=slot.latitude,
+                longitude=slot.longitude,
+                availability=slot.availability,
+                business_hours=tuple(business_hours_by_venue.get(slot.venue.id, ())),
+            )
+            for slot in slots
+        ]
         return CourtPool(
             slots=slots,
             conflicts=self._court_conflicts([slot.space.id for slot in slots], now),
@@ -1355,6 +1387,15 @@ class MatchmakingService:
         if local_start.date() != local_end.date():
             return None
         weekday = local_start.isoweekday()
+        # Expediente comercial tem prioridade: fecha antes, a quadra não entra
+        # depois desse limite; abre depois, também não entra antes da abertura.
+        if not business_hours_cover(
+            slot.business_hours,
+            weekday,
+            local_start.time(),
+            local_end.time(),
+        ):
+            return None
         for row in slot.availability:
             if (
                 row.weekday == weekday

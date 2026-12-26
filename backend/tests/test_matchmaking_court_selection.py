@@ -21,7 +21,12 @@ from app.modules.profile.models import (
     UserRegion,
     UserSportProfile,
 )
-from app.modules.venues.models import VenueAvailability, VenueBlackout, VenueSpace
+from app.modules.venues.models import (
+    VenueAvailability,
+    VenueBlackout,
+    VenueBusinessHour,
+    VenueSpace,
+)
 from tests.helpers_results import make_format, make_token
 from tests.matchmaking_court_helpers import add_court
 
@@ -289,6 +294,84 @@ def test_court_closed_on_the_only_possible_day_keeps_queue_waiting(
     assert result.lobbies_formed == 0
     assert reload_statuses(db_session, entries) == ["waiting", "waiting"]
     assert db_session.scalar(select(func.count()).select_from(Lobby)) == 0
+
+
+def add_business_hours(
+    session: Session,
+    venue_id: uuid.UUID,
+    *,
+    weekday: int = 2,
+    opens_at: time = time(9, 0),
+    closes_at: time = time(18, 0),
+) -> None:
+    session.add(
+        VenueBusinessHour(
+            organization_venue_id=venue_id,
+            weekday=weekday,
+            opens_at=opens_at,
+            closes_at=closes_at,
+        )
+    )
+    session.flush()
+
+
+def test_business_hours_closing_early_blocks_court_after_that_limit(
+    db_session: Session,
+) -> None:
+    _, sport_format = make_format(db_session, team_size=1)
+    # A quadra tem agenda até 23h e os jogadores até 22h, mas o local fecha 17h30.
+    venue, _ = add_court(db_session, sport_format, start_time=time(17, 0), end_time=time(23, 0))
+    add_business_hours(db_session, venue.id, opens_at=time(9, 0), closes_at=time(17, 30))
+    users = [add_player(db_session, sport_format.id) for _ in range(2)]
+    entries = enqueue(db_session, sport_format.id, users)
+
+    result = MatchmakingService(db_session).run_once(NOW)
+
+    assert result.lobbies_formed == 0
+    assert reload_statuses(db_session, entries) == ["waiting", "waiting"]
+    assert db_session.scalar(select(func.count()).select_from(Lobby)) == 0
+
+
+def test_business_hours_skips_slots_before_venue_opens(db_session: Session) -> None:
+    _, sport_format = make_format(db_session, team_size=1)
+    venue, _ = add_court(
+        db_session,
+        sport_format,
+        start_time=time(17, 0),
+        end_time=time(23, 0),
+    )
+    # Jogadores podem às 18h, mas o local só abre às 19h (horário de São Paulo).
+    add_business_hours(db_session, venue.id, opens_at=time(19, 0), closes_at=time(22, 0))
+    users = [add_player(db_session, sport_format.id) for _ in range(2)]
+    enqueue(db_session, sport_format.id, users)
+
+    result = MatchmakingService(db_session).run_once(NOW)
+
+    assert result.lobbies_formed == 1
+    lobby = db_session.scalar(select(Lobby))
+    assert lobby is not None
+    assert lobby.scheduled_start_at.replace(tzinfo=UTC) == datetime(2026, 11, 3, 22, 0, tzinfo=UTC)
+
+
+def test_business_hours_still_respect_court_agenda(db_session: Session) -> None:
+    _, sport_format = make_format(db_session, team_size=1)
+    venue, _ = add_court(
+        db_session,
+        sport_format,
+        start_time=time(20, 0),
+        end_time=time(22, 0),
+    )
+    # Expediente mais largo que a agenda da quadra: o horário é a interseção.
+    add_business_hours(db_session, venue.id, opens_at=time(19, 0), closes_at=time(22, 0))
+    users = [add_player(db_session, sport_format.id) for _ in range(2)]
+    enqueue(db_session, sport_format.id, users)
+
+    result = MatchmakingService(db_session).run_once(NOW)
+
+    assert result.lobbies_formed == 1
+    lobby = db_session.scalar(select(Lobby))
+    assert lobby is not None
+    assert lobby.scheduled_start_at.replace(tzinfo=UTC) == datetime(2026, 11, 3, 23, 0, tzinfo=UTC)
 
 
 def test_without_compatible_court_queue_continues_and_user_can_leave(

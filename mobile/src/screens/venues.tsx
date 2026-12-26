@@ -90,7 +90,12 @@ import {
 } from '../ui/PriceBreakdown';
 import { formatFamily, referenceBreakdown, TICKET_REFERENCE_CENTS } from '../ui/tickets';
 import { VenueFilterSheet } from '../ui/VenueFilterSheet';
-import { normalizeVenueHours, venueHourLabel, venueHoursLabel } from '../ui/venueHours';
+import {
+  normalizeVenueHours,
+  VENUE_HOURS_LABEL,
+  venueHourLabel,
+  venueHoursLabel,
+} from '../ui/venueHours';
 import {
   DEFAULT_VENUE_FILTERS,
   filterChips,
@@ -189,10 +194,6 @@ function PublicVenueBadge() {
       <Badge tone="blue">Quadra pública</Badge>
     </View>
   );
-}
-
-function weekdayLabel(day: number): string {
-  return ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'][day - 1] ?? 'Dia';
 }
 
 function humanizeBand(code: string): string {
@@ -563,7 +564,7 @@ export function Venues() {
                 ) : null}
                 {venue.hours?.length ? (
                   <Txt variant="tiny" numberOfLines={2} style={{ marginTop: 2 }}>
-                    {`Horário de funcionamento: ${venueHoursLabel(venue.hours)}`}
+                    {`${VENUE_HOURS_LABEL}: ${venueHoursLabel(venue.hours)}`}
                   </Txt>
                 ) : null}
                 <Row between style={{ marginTop: 10 }}>
@@ -672,7 +673,6 @@ function SpaceBookingCard({
   const [formatId, setFormatId] = useState(formats[0]?.id ?? '');
   const format = formats.find((item) => item.id === formatId) ?? formats[0];
   const slots = space.next_slots.slice(0, 5);
-  const hours = normalizeVenueHours(space.availability);
   const bandLabel = (code: string) =>
     space.availability.find((item) => item.band?.code === code)?.band?.label ?? humanizeBand(code);
   const ticketBands = format
@@ -733,24 +733,7 @@ function SpaceBookingCard({
         </InlineNotice>
       ) : null}
 
-      {isPublic ? (
-        <View style={{ marginTop: 14 }}>
-          <Txt variant="label">Horário de funcionamento</Txt>
-          {hours.length ? (
-            <View style={{ marginTop: 6, gap: 6 }}>
-              {hours.map((item) => (
-                <Txt key={`${item.weekday}-${item.start_time}-${item.end_time}`} variant="tiny">
-                  {venueHourLabel(item)}
-                </Txt>
-              ))}
-            </View>
-          ) : (
-            <InlineNotice tone="blue" icon="clock" style={{ marginTop: 6 }}>
-              Horário de funcionamento ainda não cadastrado.
-            </InlineNotice>
-          )}
-        </View>
-      ) : (
+      {isPublic ? null : (
         <>
           <Txt variant="label" style={{ marginTop: 14 }}>
             Próximos horários
@@ -822,35 +805,6 @@ function SpaceBookingCard({
               Sem horários livres nos próximos dias para esta quadra.
             </InlineNotice>
           )}
-
-          {space.availability.length ? (
-            <View style={{ marginTop: 14 }}>
-              <Txt variant="label">Agenda semanal</Txt>
-              <View style={{ marginTop: 6, gap: 6 }}>
-                {space.availability.map((item) => {
-                  const tickets = ticketsForBand(item.band?.code);
-                  return (
-                    <Row
-                      key={`${item.weekday}-${item.start_time}-${item.band?.code ?? ''}`}
-                      between
-                    >
-                      <Txt variant="tiny">
-                        {weekdayLabel(item.weekday)} · {item.start_time.slice(0, 5)}–
-                        {item.end_time.slice(0, 5)}
-                      </Txt>
-                      <Txt variant="tiny" style={{ flexShrink: 1, textAlign: 'right' }}>
-                        {`${item.band?.label ?? 'Sem faixa'} · ${
-                          tickets != null
-                            ? ticketsPerSeatLabel(tickets)
-                            : 'Ingressos não configurados'
-                        }`}
-                      </Txt>
-                    </Row>
-                  );
-                })}
-              </View>
-            </View>
-          ) : null}
         </>
       )}
     </Card>
@@ -957,6 +911,7 @@ function VenueDetail() {
   }
 
   const photo = detail.photos[0]?.content_url;
+  const hours = normalizeVenueHours(detail.hours);
   return (
     <Page brandHeader title={venueName}>
       <SkeletonSwap
@@ -999,6 +954,22 @@ function VenueDetail() {
             </Row>
           )}
         </Card>
+        <View style={{ gap: 6 }}>
+          <Txt variant="label">{VENUE_HOURS_LABEL}</Txt>
+          {hours.length ? (
+            <View style={{ gap: 6 }}>
+              {hours.map((item) => (
+                <Txt key={`${item.weekday}-${item.start_time}-${item.end_time}`} variant="tiny">
+                  {venueHourLabel(item)}
+                </Txt>
+              ))}
+            </View>
+          ) : (
+            <InlineNotice tone="blue" icon="clock">
+              {`${VENUE_HOURS_LABEL} ainda não cadastrado.`}
+            </InlineNotice>
+          )}
+        </View>
         {detail.spaces.length ? (
           detail.spaces.map((space) => (
             <SpaceBookingCard

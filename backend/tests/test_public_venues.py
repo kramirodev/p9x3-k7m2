@@ -402,6 +402,96 @@ def test_space_update_and_schedule_contract(client: TestClient, db_session: Sess
     assert len(business_hours.json()) == 1
 
 
+def test_public_venue_hours_prefer_business_hours_and_fallback_to_court_schedule(
+    client: TestClient, db_session: Session
+) -> None:
+    admin_id, headers = admin_setup(db_session)
+    api = api_client(client, db_session, admin_id=admin_id)
+    sport = create_catalog(api, headers)
+    venue = create_venue(api, headers)
+    space = add_space(api, headers, venue["id"], sport=sport)
+    add_availability(api, headers, venue["id"], space["id"])
+    publish_venue(api, headers, venue["id"])
+
+    def card_hours() -> tuple[list[dict], dict]:
+        listing = api.get("/api/v1/discovery/bookable-venues", headers=headers)
+        assert listing.status_code == 200, listing.text
+        card = listing.json()["venues"][0]
+        detail = api.get(f"/api/v1/discovery/bookable-venues/{venue['id']}", headers=headers)
+        assert detail.status_code == 200, detail.text
+        return card["hours"], detail.json()
+
+    expected_agenda = [
+        {
+            "weekday": START.isoweekday(),
+            "start_time": "17:00:00",
+            "end_time": "23:00:00",
+        }
+    ]
+    expected_business = [
+        {
+            "weekday": START.isoweekday(),
+            "start_time": "10:00:00",
+            "end_time": "18:00:00",
+        }
+    ]
+
+    # Sem expediente comercial, o horário efetivo é a agenda da quadra.
+    hours, detail = card_hours()
+    assert hours == expected_agenda
+    assert detail["hours"] == expected_agenda
+    assert detail["spaces"][0]["next_slots"]
+
+    created = api.post(
+        f"/api/v1/admin/venues/{venue['id']}/business-hours",
+        headers=headers,
+        json={
+            "weekday": START.isoweekday(),
+            "opens_at": "10:00:00",
+            "closes_at": "18:00:00",
+            "reason": "expediente comercial",
+        },
+    )
+    assert created.status_code == 201, created.text
+    business_hour_id = created.json()["id"]
+
+    # Com expediente, ele tem prioridade na vitrine, no detalhe e nos próximos horários.
+    hours, detail = card_hours()
+    assert hours == expected_business
+    assert detail["hours"] == expected_business
+    slots = detail["spaces"][0]["next_slots"]
+    assert slots
+    limit = START + timedelta(hours=1)
+    for slot in slots:
+        ends_at = datetime.fromisoformat(slot["ends_at"].replace("Z", "+00:00"))
+        assert ends_at <= limit
+
+    # Expediente sem interseção com a agenda da quadra não expõe horários livres.
+    patched = api.patch(
+        f"/api/v1/admin/venues/{venue['id']}/business-hours/{business_hour_id}",
+        headers=headers,
+        json={"opens_at": "09:00:00", "closes_at": "12:00:00", "reason": "ajuste"},
+    )
+    assert patched.status_code == 200, patched.text
+    hours, detail = card_hours()
+    assert hours == [
+        {"weekday": START.isoweekday(), "start_time": "09:00:00", "end_time": "12:00:00"}
+    ]
+    assert detail["hours"] == hours
+    assert detail["spaces"][0]["next_slots"] == []
+
+    deleted = api.delete(
+        f"/api/v1/admin/venues/{venue['id']}/business-hours/{business_hour_id}",
+        headers=headers,
+        params={"reason": "voltar para a agenda da quadra"},
+    )
+    assert deleted.status_code == 204, deleted.text
+    hours, detail = card_hours()
+    assert hours == expected_agenda
+    assert detail["hours"] == expected_agenda
+    assert detail["spaces"][0]["next_slots"]
+
+
 def test_public_venue_rejects_nonzero_space_price(client: TestClient, db_session: Session) -> None:
     admin_id, headers = admin_setup(db_session)
     api = api_client(client, db_session, admin_id=admin_id)
