@@ -368,13 +368,16 @@ def test_submission_awards_once_and_profile_lists_badge(
         )
     )
     db_session.flush()
-    sent = MatchHonorService(db_session).submit(
-        matches[4].id,
-        eighth,
-        [target],
-        now=NOW + timedelta(minutes=1),
+    sent_response = api.post(
+        f"/api/v1/matches/{matches[4].id}/honors",
+        headers=bearer(make_token(db_session, eighth)),
+        json={"user_ids": [str(target)]},
     )
-    assert sent.submitted is True
+    assert sent_response.status_code == 200, sent_response.text
+    sent_body = sent_response.json()
+    assert sent_body["submitted"] is True
+    assert sent_body["skipped"] is False
+    assert sent_body["my_honoree_ids"] == [str(target)]
 
     badge = db_session.scalar(
         select(Badge).where(Badge.code == f"honored_{season.code.lower().replace('-', '_')}")

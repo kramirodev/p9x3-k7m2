@@ -83,6 +83,31 @@ def test_skip_zero_honors_marks_submission(api: TestClient, db_session: Session)
     assert db_session.scalar(select(func.count()).select_from(MatchHonorSubmission)) == 1
 
 
+def test_legacy_player_ids_and_missing_user_ids_are_rejected(
+    api: TestClient, db_session: Session
+) -> None:
+    match_id, users = honor_match(db_session)
+    token = make_token(db_session, users[0])
+
+    legacy = api.post(
+        f"/api/v1/matches/{match_id}/honors",
+        headers=bearer(token),
+        json={"player_ids": [str(users[1])]},
+    )
+    assert legacy.status_code == 422
+
+    missing = api.post(
+        f"/api/v1/matches/{match_id}/honors",
+        headers=bearer(token),
+        json={},
+    )
+    assert missing.status_code == 422
+
+    assert db_session.scalar(select(func.count()).select_from(MatchHonor)) == 0
+    assert db_session.scalar(select(func.count()).select_from(MatchHonorSubmission)) == 0
+    assert db_session.scalar(select(func.count()).select_from(TrustEvent)) == 0
+
+
 def test_one_and_two_honors_are_accepted(api: TestClient, db_session: Session) -> None:
     match_id, users = honor_match(db_session)
     voter_token = make_token(db_session, users[0])
@@ -161,10 +186,15 @@ def test_replay_is_idempotent_and_different_list_conflicts(
         db_session.scalar(
             select(func.count())
             .select_from(TrustEvent)
-            .where(TrustEvent.event_type == "honor_received")
+            .where(
+                TrustEvent.event_type == "honor_received",
+                TrustEvent.user_id == users[1],
+            )
         )
         == 1
     )
+    account = db_session.get(TrustAccount, users[1])
+    assert account is not None and account.score == 96
 
     different = post_honors(api, token, match_id, [users[2]])
     assert different.status_code == 409
