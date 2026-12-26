@@ -8,6 +8,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from app.api.downloads import router as downloads_router
 from app.api.v1.router import api_router
 from app.core.config import Settings, get_settings
 from app.core.environments import is_local
@@ -115,6 +116,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     app.include_router(api_router, prefix="/api/v1")
+    # Download direto do APK: fora de /api/v1 para as URLs curtas /baixar e
+    # /baixar/32 encaminhadas pelo Caddy.
+    app.include_router(downloads_router)
     app.state.settings = resolved
     # Precisa ser registrado antes da observabilidade para que a rejeição por
     # Host também receba request ID, headers padrão e log. ``www_redirect`` fica

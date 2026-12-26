@@ -36,6 +36,20 @@ O passo a passo local está em `docs/ops/RUNBOOK.md`.
 - Assinatura de demo; não usar credenciais reais em teste.
 - Guarda de URL/ambiente para não apontar build de demo para produção.
 
+## Download direto do APK (rotas ocultas)
+
+- `GET /baixar` (arm64, 64 bits) e `GET /baixar/32` (armv7, 32 bits) são públicos,
+  sem autenticação e sem basic auth do painel; o `deploy/Caddyfile` encaminha as
+  duas rotas ao backend antes do fallback da SPA.
+- Sem `JOGA_ANDROID_DOWNLOAD_URL_ARM64` / `JOGA_ANDROID_DOWNLOAD_URL_ARMV7` (ou
+  com valor vazio), respondem `204` sem corpo.
+- Com a variável preenchida (exige `https://`), respondem `302` com `Location`
+  direto para o APK e `Cache-Control: no-store`, sem página intermediária.
+- Para APK no Google Drive, use o link direto
+  `https://drive.google.com/uc?export=download&id=<ID_DO_ARQUIVO>`.
+- As URLs podem conter token de compartilhamento: configure no ambiente/secret
+  manager e nunca versione o valor real em `.env` ou no Git.
+
 ## Limitações
 
 - Não há worker service declarado no `render.yaml`; o worker sobe dentro do container.
