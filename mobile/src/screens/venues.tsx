@@ -39,6 +39,8 @@ import { useNav, useTheme, type Params } from '../state/context';
 import { useActiveInterval } from '../state/useActiveInterval';
 import { IdentityBadge } from '../ui/IdentityBadge';
 import { SkeletonSwap } from '../ui/SkeletonTransition';
+import { CourtInfoCard } from '../ui/CourtInfoCard';
+import { courtVenueLabel } from '../ui/courtInfo';
 import { identityFromSeed } from '../ui/identity';
 import { PaymentPix, paymentState } from '../ui/PaymentPix';
 import { TicketBalance } from '../ui/TicketBalance';
@@ -3242,6 +3244,14 @@ function Matches() {
                       <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
                         {`${dateOnly(match.scheduled_start_at)} · ${stateLine(match.state)}`}
                       </Text>
+                      {match.court ? (
+                        <Text
+                          numberOfLines={1}
+                          style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}
+                        >
+                          {courtVenueLabel(match.court)}
+                        </Text>
+                      ) : null}
                     </View>
                     <View
                       style={{
@@ -3511,6 +3521,13 @@ function MatchDetail() {
               : 'O resultado é registrado após o check-in dos jogadores.'}
         </Text>
       </View>
+
+      <CourtInfoCard
+        court={match?.court}
+        startsAt={match?.scheduled_start_at}
+        endsAt={match?.scheduled_end_at}
+        token={session?.accessToken}
+      />
 
       {honorStatus === 'open' && !honorDone ? (
         <Card tone="flat" padding={16}>

@@ -254,6 +254,36 @@ export type QueueSelectionItem = {
   court_preference?: QueueCourtPreference;
 };
 
+export type CourtPhotoView = {
+  id: string;
+  caption: string | null;
+  content_type: string;
+  content_url: string;
+};
+
+/**
+ * Quadra escolhida pelo matchmaking (Q-154/Q-155), como o backend devolve em
+ * `LobbySummary.court` e `MatchSummary.court`. Ausente/nula em lobby antigo ou
+ * manual sem quadra escolhida.
+ */
+export type ChosenCourtView = {
+  venue_id: string;
+  space_id: string;
+  venue_name: string;
+  space_name: string;
+  is_public: boolean;
+  address_line: string | null;
+  city: string | null;
+  state: string | null;
+  postal_code: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  timezone: string;
+  /** Custo da janela da partida em centavos; zero em quadra pública (grátis). */
+  price_cents: number;
+  photos: CourtPhotoView[];
+};
+
 export type QueueLobby = {
   id: string;
   mode: string;
@@ -261,6 +291,10 @@ export type QueueLobby = {
   scheduled_start_at: string;
   scheduled_end_at: string;
   duration_minutes: number;
+  /** Presentes no contrato novo; opcionais para resposta antiga. */
+  venue_id?: string | null;
+  space_id?: string | null;
+  court?: ChosenCourtView | null;
 };
 
 export type QueueEntry = {
@@ -331,6 +365,8 @@ export type MatchSummary = {
   participant_count?: number | null;
   /** Confirmados (`confirmed_at` ou `checked_in_at`), sem substitutos (aditivo). */
   confirmed_count?: number | null;
+  /** Quadra escolhida pelo matchmaking (Q-154); ausente em partida antiga/manual. */
+  court?: ChosenCourtView | null;
 };
 
 export type MyRating = {

@@ -94,6 +94,8 @@ import { NotificationBell } from '../ui/NotificationBell';
 import { TicketBalance } from '../ui/TicketBalance';
 import { KeyBalance } from '../ui/KeyBalance';
 import { MatchFoundScene, type MatchFoundPlayer } from '../ui/MatchFoundScene';
+import { CourtInfoCard } from '../ui/CourtInfoCard';
+import { courtPlaceLabel, courtVenueLabel } from '../ui/courtInfo';
 import {
   Badge,
   Btn,
@@ -1099,12 +1101,16 @@ function LobbyFound() {
     identity: identityFromSeed(participant.user_id),
     checkedIn: !!participant.checked_in_at,
   }));
+  const chosenCourt = lobby.court ?? detail?.court ?? null;
   return (
     <MatchFoundScene
       model={{
         formatLabel,
         timeLabel: shortDateTime(lobby.scheduled_start_at),
-        placeLabel: matchFoundPlaceLabel(lobby.court_preference ?? entry?.court_preference),
+        placeLabel: courtPlaceLabel(
+          chosenCourt,
+          matchFoundPlaceLabel(lobby.court_preference ?? entry?.court_preference),
+        ),
         players,
       }}
       busy={busy}
@@ -1182,12 +1188,25 @@ function LobbyDetail() {
           {start ? `${shortDate(start)} · ${timeOnly(start)}` : 'Horário a confirmar'}
         </Text>
         <Txt variant="tiny" color="softOnInk">
-          {`${formatLabel ? `${formatLabel} · ` : ''}${current?.state ?? 'Partida'} · local definido na reserva`}
+          {`${formatLabel ? `${formatLabel} · ` : ''}${current?.state ?? 'Partida'} · ${
+            current?.court ? courtVenueLabel(current.court) : 'local definido na reserva'
+          }`}
         </Txt>
       </Card>
+      <CourtInfoCard
+        court={current?.court}
+        startsAt={current?.scheduled_start_at}
+        endsAt={current?.scheduled_end_at}
+        token={session?.accessToken}
+      />
       <View style={{ flexDirection: 'row', gap: 7 }}>
         <TimerCard label="Participação" value="ok" note="confirmada" tone="done" />
-        <TimerCard label="Quadra" value="ok" note="reserva aceita" tone="done" />
+        <TimerCard
+          label="Quadra"
+          value="ok"
+          note={current?.court ? 'escolhida pelo matchmaking' : 'reserva aceita'}
+          tone="done"
+        />
       </View>
       <Card tone="lime">
         <Row between wrap style={{ rowGap: 8 }}>
@@ -1332,9 +1351,18 @@ function LobbyT1() {
               : '—'
           }
         />
-        <Kv label="Local" value="Definido na reserva da quadra" />
+        <Kv
+          label="Local"
+          value={match?.court ? courtVenueLabel(match.court) : 'Definido na reserva da quadra'}
+        />
         <Kv label="Ingressos" value="Definidos pela faixa e formato" />
       </Card>
+      <CourtInfoCard
+        court={match?.court}
+        startsAt={match?.scheduled_start_at}
+        endsAt={match?.scheduled_end_at}
+        token={session?.accessToken}
+      />
       <Notice tone="lime" icon="wallet">
         Ao confirmar, os ingressos da reserva são consumidos.
       </Notice>
