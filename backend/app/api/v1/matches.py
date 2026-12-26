@@ -8,7 +8,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
@@ -77,7 +77,9 @@ class MatchListResponse(BaseModel):
 
 
 class HonorSubmitRequest(BaseModel):
-    user_ids: list[UUID] = Field(default_factory=list)
+    model_config = ConfigDict(extra="forbid")
+
+    user_ids: list[UUID]
 
 
 class HonorStateResponse(BaseModel):
