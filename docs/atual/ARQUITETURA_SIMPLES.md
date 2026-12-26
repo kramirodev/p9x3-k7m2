@@ -14,11 +14,20 @@ Painel web autenticado ┘        │
 
 O app e o painel usam a API; não acessam o banco diretamente. O backend concentra regras e permissões. Há comunicação em tempo real para alguns eventos; a presença de um recurso no código não prova que esteja ativo em todos os ambientes.
 
+## Download direto do APK (rotas ocultas)
+
+O `deploy/Caddyfile` encaminha `GET /baixar` e `GET /baixar/*` ao backend (uvicorn) antes do fallback da SPA, sem basic auth do painel. São rotas públicas, ocultas e fora de `/api/v1`, sem link no painel e sem página intermediária:
+
+- `GET /baixar` → APK arm64 (64 bits);
+- `GET /baixar/32` → APK armv7 (32 bits).
+
+O backend só aceita URL `https://` absoluta em `JOGA_ANDROID_DOWNLOAD_URL_ARM64` e `JOGA_ANDROID_DOWNLOAD_URL_ARMV7`. Sem URL configurada, responde `204` sem corpo (estado atual do repositório, até o APK 1.0.6 ser configurado); com URL configurada, responde `302` direto ao APK com `Cache-Control: no-store`. Links de compartilhamento podem conter token: ficam somente no ambiente/segredo, nunca no Git. Essas rotas não criam site público nem interface no painel (Q-172, código mergeado).
+
 ## Regra do matchmaking e quadras
 
-Para formar um grupo, a API deve encontrar jogadores suficientes/próximos para o formato e uma categoria de quadra compatível com todos: somente pública não combina com somente privada; “qualquer” combina com ambas. Em seguida, prioriza a quadra livre no horário/duração exatos mais próxima da média das localizações dos selecionados, tenta a seguinte se necessário e respeita um limite máximo de distância por jogador. Sem combinação, a fila continua buscando; espera longa deve ser comunicada e o jogador pode sair. A escolha é do sistema, sem botão de escolha/troca ou reserva pelo jogador.
+Para formar um grupo, a API exige jogadores suficientes/próximos para o formato e uma categoria de quadra compatível com todos: somente pública não combina com somente privada; “qualquer” combina com ambas. Em seguida, prioriza a quadra livre no horário/duração exatos mais próxima da média das localizações dos selecionados, tenta a seguinte se necessário e aplica o limite máximo de distância individual: cada jogador precisa estar dentro do próprio raio até a quadra, limitado ao teto de 30 km do servidor (`JOGA_MATCHMAKING_MAX_RADIUS_KM`, padrão 30). Sem combinação, a fila continua buscando; espera longa deve ser comunicada e o jogador pode sair. A escolha é do sistema, sem botão de escolha/troca ou reserva pelo jogador. Código mergeado (Q-154); validação Expo Go pendente. Expediente comercial com prioridade no matchmaking quando existir é decisão confirmada com implementação pendente (#391).
 
-Pública é grátis por definição. Explorar serve para descobrir/localizar e consultar horários, não reservar quadra pública. A vitrine ainda precisa exibir os horários e o cadastro/publicação precisa aceitar preço zero. Após o matchmaking escolher, o app ainda precisa exibir quadra, endereço completo, fotos, mapa, horário e custo.
+Quadra pública é grátis por definição. Explorar serve para descobrir/localizar e consultar horários de funcionamento, não reservar quadra pública. Q-160 (código mergeado; validação Expo Go pendente): cadastro/publicação aceita preço zero e vitrine/detalhe exibem os horários; a exibição unificada como “Horário de funcionamento” está pendente (#391). Após a escolha do matchmaking, o app exibe a quadra no lobby/partida e no histórico/detalhe pelo `CourtInfoCard` (nome, endereço completo, fotos, “Abrir no mapa”, data/horário, custo e pública/privada; Q-155, código mergeado; validação Expo Go pendente).
 
 ## Onde ficam os dados principais
 
@@ -42,25 +51,19 @@ O PostgreSQL é a base de estado persistente; PostGIS atende consultas geográfi
 | E-mail | Código para cadastro/recuperação e processo de envio configurável. | Provedor e entrega atual no beta: **DESCONHECIDO**. Configuração de workflow não prova ambiente de produção. |
 | Pagamentos | Checkout do Passe de Elite por Pix/cartão; outros pagamentos são bloqueados no app. | Provedor, credenciais e modo do beta: **DESCONHECIDO**. O dono confirma que a compra do Passe funciona no beta. |
 | CEP/geocodificação | Há consulta de CEP/geocodificação no backend. | Provedor disponível no ambiente, precisão e cobertura: **DESCONHECIDO**. Mapa/rota de navegação não devem ser prometidos. |
-| Push | App tem suporte a notificações e central interna. | Entrega push confiável com app fechado: **DESCONHECIDO**; não foi comprovada ponta a ponta. |
+| Push | App registra token Expo e recebe deep links; backend valida/revoga token e o worker dedicado (`workers.notification_dispatch`) envia pelo Expo Push Service (Q-158). A central interna é a fonte de verdade. | Development build (Expo Go não recebe push remoto no Android SDK 53), `EXPO_PUBLIC_EAS_PROJECT_ID`, `google-services.json`/FCM/APNs, credenciais do provedor e entrega real com app fechado: **DESCONHECIDO**. Não comprovado ponta a ponta. |
 | Armazenamento de mídia | O código contempla imagens de quadras/avatar e revisão conforme os fluxos correspondentes. | Serviço, bucket e disponibilidade do ambiente: **DESCONHECIDO**. |
 
 ## Processos e operação
 
-O `deploy/start.sh` inicia, no mesmo container da API, o ciclo automático
-(`workers.automatic_cycle`, intervalo padrão de ~5 min, sem promessa de tempo
-real) e o worker dedicado de avisos. O ciclo executa as rotinas existentes em
-sequência (reservas, matchmaking, partidas/resultados, MMR, temporada, passe,
-webhooks, repasses, reativações e analytics), com advisory lock no PostgreSQL
-e timeout por rotina; falha em uma não derruba a API. O painel web consulta a
-saúde em `/admin/automation` (`GET /api/v1/admin/automation/health`, somente
-`platform_admin`).
+O `deploy/start.sh` inicia, no mesmo container da API, o ciclo automático (`workers.automatic_cycle`, intervalo padrão de ~5 min, sem promessa de tempo real) e o worker dedicado de avisos (`workers.notification_dispatch`, padrão 5 s). O ciclo executa as rotinas existentes em sequência (reservas, matchmaking, partidas/resultados, MMR, temporada, passe, webhooks, repasses, reativações e analytics), com advisory lock no PostgreSQL e timeout por rotina; falha em uma não derruba a API. O painel web consulta a saúde em `/admin/automation` (`GET /api/v1/admin/automation/health`, somente `platform_admin`).
 
-Execução real no beta, disponibilidade do worker e provedores externos são
-**DESCONHECIDOS**. O ciclo não substitui os workflows versionados de
-e-mail/limpeza/keepalive e não há promessa de tempo real nem supervisor próprio
-se o processo cair.
+Execução real no beta, disponibilidade do worker e provedores externos são **DESCONHECIDOS**. O ciclo não substitui os workflows versionados de e-mail/limpeza/keepalive e não há promessa de tempo real nem supervisor próprio se o processo cair. O envio de push pelo worker dedicado só ocorre com provedor/configuração válidos; sem isso, o evento permanece sem entrega externa e a central interna continua sendo a fonte de verdade.
+
+## Operação de desenvolvimento (fora do produto)
+
+A coordenação e o desenvolvimento usam o graphify central (`D:\joga\coord\wt-graphify\graphify-out`) e workers/triagem em worktrees, com regras em `AGENTS.md` e `docs/atual/README.md`. Essas ferramentas são operação local de desenvolvimento e não fazem parte do runtime nem da arquitetura do JOGA; não confundir com `backend/workers/` (ciclo automático e avisos do produto).
 
 ## Referências técnicas curtas
 
-Configuração e conexão: `backend/app/core/config.py`; módulos de dados: `backend/app/modules/`; ciclo automático: `backend/workers/automatic_cycle.py`, `backend/app/modules/automation/` e `deploy/start.sh` (ver `docs/ops/PROCESSOS_AUTOMATICOS.md`); API mobile: `mobile/src/api/`; painel: `web/src/`; scripts: `backend/scripts/`; agendamentos versionados: `.github/workflows/` e `deploy/start.sh`.
+Configuração e conexão: `backend/app/core/config.py`; módulos de dados: `backend/app/modules/`; ciclo automático: `backend/workers/automatic_cycle.py`, `backend/app/modules/automation/` e `deploy/start.sh` (ver `docs/ops/PROCESSOS_AUTOMATICOS.md`); avisos: `backend/workers/notification_dispatch.py`; API mobile: `mobile/src/api/`; painel: `web/src/`; scripts: `backend/scripts/`; download oculto: `deploy/Caddyfile` e `backend/app/api/downloads.py` (ver `docs/ops/DEPLOY.md`); agendamentos versionados: `.github/workflows/` e `deploy/start.sh`.
