@@ -272,7 +272,7 @@ class VenueService:
             )
             for window in windows:
                 window.price_cents = space.price_cents
-                window.band_id = self._band_id_for(space.price_cents)
+                window.band_id = self._band_id_for_space(space, space.price_cents)
 
         if applied:
             try:
@@ -381,7 +381,7 @@ class VenueService:
             end_time=end_time,
             price_cents=price_cents,
             slot_minutes=slot_minutes,
-            band_id=self._band_id_for(price_cents),
+            band_id=self._band_id_for_space(space, price_cents),
         )
         try:
             with self.session.begin_nested():
@@ -448,7 +448,7 @@ class VenueService:
         availability.end_time = end_time
         availability.price_cents = price_cents
         availability.slot_minutes = slot_minutes
-        availability.band_id = self._band_id_for(price_cents)
+        availability.band_id = self._band_id_for_space(space, price_cents)
         try:
             self.session.flush()
         except IntegrityError as exc:
@@ -1129,6 +1129,16 @@ class VenueService:
             return resolve_band(self.session, price_cents).id
         except PriceAboveCeiling as exc:
             raise PriceNotEligible from exc
+
+    def _band_id_for_space(self, space: VenueSpace, price_cents: int) -> uuid.UUID | None:
+        """Quadra pública gratuita (espaço e janela em zero) não tem faixa.
+
+        As demais continuam exigindo preço positivo coberto por uma faixa ativa.
+        """
+
+        if price_cents == 0 and space.price_cents == 0:
+            return None
+        return self._band_id_for(price_cents)
 
     def _audit(
         self,
