@@ -3,7 +3,8 @@
 Invariantes da Fase 1:
 
 - criar um lobby só para convidados (``CLOSED``) é grátis; abrir à fila casual
-  (``AUTO``/``APPROVAL``) reserva uma Chave de Lobby (ADR 0082);
+  (``AUTO``/``APPROVAL``) reserva uma Chave de Lobby (ADR 0082), exceto para
+  quem tem o benefício ``private_lobby`` do Passe de Elite ativo (Q-161/#376);
 - cada pessoa mantém no máximo um lobby ativo por vez;
 - o lobby é sempre casual e nunca entra na fila de matchmaking;
 - o dono entra automaticamente e não pode sair, apenas cancelar;
@@ -62,6 +63,10 @@ from app.modules.bookings.service import (
     BookingInvalid,
     BookingService,
     CourtCandidate,
+)
+from app.modules.catalog_v2.entitlements import (
+    PRIVATE_LOBBY_ENTITLEMENT,
+    has_entitlement,
 )
 from app.modules.closed_lobbies.models import (
     MIN_CLOSED_LOBBY_PLAYERS,
@@ -445,6 +450,40 @@ class ClosedLobbyService:
     def __init__(self, session: Session) -> None:
         self.session = session
 
+    def _pass_covers_lobby_key(self, user_id: uuid.UUID, moment: datetime) -> bool:
+        """Benefício ``private_lobby`` do Passe de Elite ativo dispensa a chave."""
+
+        return has_entitlement(
+            self.session,
+            user_id,
+            PRIVATE_LOBBY_ENTITLEMENT,
+            now=moment,
+        )
+
+    def _finish_lobby_key_on_confirm(
+        self,
+        lobby: ClosedLobby,
+        moment: datetime,
+        *,
+        actor_user_id: uuid.UUID | None = None,
+    ) -> None:
+        """Confirma sem consumir chave se o passe cobre o lobby; senão consome."""
+
+        if self._pass_covers_lobby_key(lobby.owner_id, moment):
+            release_for_lobby(
+                self.session,
+                lobby.id,
+                now=moment,
+                actor_user_id=actor_user_id,
+            )
+            return
+        consume_for_lobby(
+            self.session,
+            lobby.id,
+            now=moment,
+            actor_user_id=actor_user_id,
+        )
+
     def create(
         self,
         owner_id: uuid.UUID,
@@ -514,7 +553,7 @@ class ClosedLobbyService:
         )
         self.session.add(lobby)
         self.session.flush()
-        if queue_join_mode != "CLOSED":
+        if queue_join_mode != "CLOSED" and not self._pass_covers_lobby_key(owner_id, moment):
             try:
                 hold_for_lobby(
                     self.session,
@@ -867,12 +906,22 @@ class ClosedLobbyService:
                 request.status = "DECLINED"
                 request.decided_by = user_id
                 request.decided_at = moment
-        if (
+        pass_covers_key = self._pass_covers_lobby_key(user_id, moment)
+        if mode != "CLOSED" and pass_covers_key:
+            # Benefício do Passe de Elite: não exige nem mantém chave reservada.
+            release_for_lobby(
+                self.session,
+                lobby.id,
+                now=moment,
+                actor_user_id=user_id,
+            )
+        elif (
             lobby.queue_join_mode == "CLOSED"
             and mode != "CLOSED"
             and held_key_for_lobby(self.session, lobby.id) is None
         ):
-            # Abrir à fila depois da criação também exige reservar a chave.
+            # Abrir à fila depois da criação também exige reservar a chave,
+            # salvo quando o Passe de Elite cobre o benefício.
             try:
                 hold_for_lobby(
                     self.session,
@@ -1606,7 +1655,7 @@ class ClosedLobbyService:
         if category == PUBLIC_CATEGORY:
             lobby.booking_id = None
             lobby.status = "CONFIRMED"
-            consume_for_lobby(self.session, lobby.id, now=moment, actor_user_id=user_id)
+            self._finish_lobby_key_on_confirm(lobby, moment, actor_user_id=user_id)
             self._ensure_match_for_closed_lobby(lobby, moment)
         else:
             try:
@@ -2373,7 +2422,7 @@ class ClosedLobbyService:
         )
         if booking.status == "CONFIRMED":
             lobby.status = "CONFIRMED"
-            consume_for_lobby(self.session, lobby.id, now=moment)
+            self._finish_lobby_key_on_confirm(lobby, moment)
             self._ensure_match_for_closed_lobby(lobby, moment)
             return True
         return False

@@ -2,7 +2,8 @@
 
 Uma chave é um direito pessoal, não comprável, concedido por passe ou
 indicação. Ela é reservada quando o lobby aberto à fila é criado e consumida
-quando a partida confirma; cancelar antes devolve a chave.
+quando a partida confirma; cancelar antes devolve a chave. Quem tem o
+benefício ``private_lobby`` do Passe de Elite ativo dispensa a chave (Q-161/#376).
 """
 
 from __future__ import annotations

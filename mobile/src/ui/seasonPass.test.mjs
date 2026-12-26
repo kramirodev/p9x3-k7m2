@@ -10,6 +10,7 @@ import {
   SEASON_PASS_UNAVAILABLE_COPY,
   entitlementDetail,
   seasonPassAvailability,
+  seasonPassCoversQueueLobby,
   seasonPassEntryLabel,
   seasonPassEntryTone,
   seasonPassPurchaseErrorCopy,
@@ -163,4 +164,40 @@ test('código novo ganha detalhe mínimo, sem atalho e sem função inventada', 
   assert.match(detail.summary, /Benefício confirmado pelo servidor/);
   assert.equal(detail.example, null);
   assert.equal(detail.action, null);
+});
+
+test('benefício Lobby privado descreve a regra real de chave', () => {
+  const detail = entitlementDetail('private_lobby');
+  assert.match(detail.summary, /Entrar direto/);
+  assert.match(detail.summary, /Aprovar pedidos/);
+  assert.match(detail.example, /Só convidados/);
+  assert.match(detail.example, /grátis/);
+  assert.equal(detail.action?.route, 'lobby-create');
+});
+
+test('Passe de Elite cobre os modos de fila; assinatura não', () => {
+  assert.equal(seasonPassCoversQueueLobby(null), false);
+  assert.equal(seasonPassCoversQueueLobby({ ...state, active: false }), false);
+  assert.equal(
+    seasonPassCoversQueueLobby({ ...state, active: true, source: 'season_pass', benefits: [] }),
+    true,
+  );
+  assert.equal(
+    seasonPassCoversQueueLobby({
+      ...state,
+      active: true,
+      source: 'subscription',
+      benefits: ['tickets'],
+    }),
+    false,
+  );
+  assert.equal(
+    seasonPassCoversQueueLobby({
+      ...state,
+      active: true,
+      source: 'subscription',
+      benefits: ['private_lobby'],
+    }),
+    true,
+  );
 });
