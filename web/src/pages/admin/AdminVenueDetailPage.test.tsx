@@ -36,7 +36,7 @@ const venue: AdminVenueDetail = {
       is_covered: true,
       sport_id: "sport-1",
       format_id: "format-1",
-      price_cents: 12000,
+      price_cents: 0,
       status: "active",
       created_at: "2026-11-01T12:00:00Z",
       updated_at: "2026-11-01T12:00:00Z",
@@ -245,7 +245,7 @@ describe("AdminVenueDetailPage", () => {
         name: "Quadra Central",
         sport_id: "sport-1",
         format_id: "format-1",
-        price_cents: 12000,
+        price_cents: 0,
         status: "active",
         reason: "Ajuste de nome do espaço",
       });
@@ -261,7 +261,9 @@ describe("AdminVenueDetailPage", () => {
     await user.click(screen.getByRole("tab", { name: "Agenda" }));
 
     expect(await screen.findByText("Disponibilidade semanal")).toBeInTheDocument();
-    await user.type(screen.getByLabelText("Preço da janela"), "120,00");
+    expect(
+      screen.getByText("Quadra pública gratuita: a janela também fica com preço zero."),
+    ).toBeInTheDocument();
     const reasons = screen.getAllByLabelText("Motivo");
     await user.type(reasons[0] as HTMLElement, "Abertura da agenda");
     await user.click(screen.getByRole("button", { name: "Adicionar janela" }));
@@ -277,7 +279,7 @@ describe("AdminVenueDetailPage", () => {
         weekday: 1,
         start_time: "08:00:00",
         end_time: "22:00:00",
-        price_cents: 12000,
+        price_cents: 0,
         slot_minutes: 60,
         reason: "Abertura da agenda",
       });
@@ -298,7 +300,7 @@ describe("AdminVenueDetailPage", () => {
             weekday: 1,
             start_time: "08:00:00",
             end_time: "22:00:00",
-            price_cents: 12000,
+            price_cents: 0,
             slot_minutes: 60,
           },
         ]);
@@ -320,6 +322,7 @@ describe("AdminVenueDetailPage", () => {
 
     expect(await screen.findByText("06:00 às 23:00")).toBeInTheDocument();
     expect(screen.getByText(/08:00 às 22:00/)).toBeInTheDocument();
+    expect(screen.getByText(/Grátis/)).toBeInTheDocument();
     expect(screen.getByText(/vaga de 60 min/)).toBeInTheDocument();
   });
 

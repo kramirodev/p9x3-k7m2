@@ -63,6 +63,12 @@ class SlotView(BaseModel):
     band_code: str | None
 
 
+class HourView(BaseModel):
+    weekday: int
+    start_time: time
+    end_time: time
+
+
 class SpaceView(BaseModel):
     id: UUID
     name: str
@@ -107,6 +113,7 @@ class VenueCardView(BaseModel):
     min_tickets: int | None
     distance_km: float | None
     photo_url: str | None
+    hours: list[HourView]
 
 
 class VenueCardListResponse(BaseModel):
@@ -129,6 +136,7 @@ class VenueDetailView(BaseModel):
     is_public: bool
     photos: list[PhotoView]
     spaces: list[SpaceView]
+    hours: list[HourView]
 
 
 def _error(code: str, status_code: int) -> HTTPException:
@@ -219,6 +227,14 @@ def list_bookable_venues(
                 min_tickets=item.min_tickets,
                 distance_km=item.distance_km,
                 photo_url=_photo_url(item.id, item.photo_id) if item.photo_id else None,
+                hours=[
+                    HourView(
+                        weekday=hour.weekday,
+                        start_time=hour.start_time,
+                        end_time=hour.end_time,
+                    )
+                    for hour in item.hours
+                ],
             )
             for item in result.venues
         ],
@@ -260,6 +276,14 @@ def get_bookable_venue(
                 content_url=_photo_url(venue.id, photo.id),
             )
             for photo in venue.photos
+        ],
+        hours=[
+            HourView(
+                weekday=hour.weekday,
+                start_time=hour.start_time,
+                end_time=hour.end_time,
+            )
+            for hour in venue.hours
         ],
         spaces=[
             SpaceView(

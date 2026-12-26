@@ -99,6 +99,13 @@ class SlotOption:
 
 
 @dataclass(frozen=True)
+class HourOption:
+    weekday: int
+    start_time: time
+    end_time: time
+
+
+@dataclass(frozen=True)
 class PhotoOption:
     id: uuid.UUID
     caption: str | None
@@ -149,6 +156,7 @@ class VenueCard:
     min_tickets: int | None
     distance_km: float | None
     photo_id: uuid.UUID | None
+    hours: tuple[HourOption, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -184,6 +192,7 @@ class VenueDetail:
     is_public: bool
     photos: tuple[PhotoOption, ...]
     spaces: tuple[SpaceOption, ...]
+    hours: tuple[HourOption, ...] = ()
 
 
 class VenueDiscoveryService:
@@ -537,9 +546,8 @@ class VenueDiscoveryService:
         # Quadra pública é gratuita (ADR 0055 §2.2: organização da plataforma
         # + `is_public`), então o app exibe "Grátis" a partir de zero ingressos,
         # mesmo que exista tabela de faixas configurada.
-        min_tickets = (
-            0 if venue.is_public and is_platform else self._min_tickets_from(spaces, details)
-        )
+        public_venue = bool(venue.is_public and is_platform)
+        min_tickets = 0 if public_venue else self._min_tickets_from(spaces, details)
         formats: dict[uuid.UUID, VenueFormatOption] = {}
         for space in spaces:
             for sport_format, sport in details.formats_by_space.get(space.id, []):
@@ -562,7 +570,7 @@ class VenueDiscoveryService:
             latitude=self._round_coordinate(venue.latitude),
             longitude=self._round_coordinate(venue.longitude),
             timezone=venue.timezone,
-            is_public=venue.is_public,
+            is_public=public_venue,
             covered=any(space.is_covered for space in spaces),
             sports=tuple(
                 sorted(
@@ -575,6 +583,20 @@ class VenueDiscoveryService:
             min_tickets=min_tickets,
             distance_km=round(raw_distance, 2) if raw_distance is not None else None,
             photo_id=details.first_photo.get(venue.id),
+            hours=self._hours_for(spaces, details),
+        )
+
+    @staticmethod
+    def _hours_for(spaces: list[VenueSpace], details: _CardDetails) -> tuple[HourOption, ...]:
+        """Janelas semanais de funcionamento derivadas da agenda já carregada."""
+        windows = {
+            (row.weekday, row.start_time, row.end_time)
+            for space in spaces
+            for row in details.availability_by_space.get(space.id, [])
+        }
+        return tuple(
+            HourOption(weekday=weekday, start_time=start_time, end_time=end_time)
+            for weekday, start_time, end_time in sorted(windows)
         )
 
     @staticmethod
@@ -594,13 +616,19 @@ class VenueDiscoveryService:
 
     def get_venue(self, venue_id: uuid.UUID) -> VenueDetail:
         venue = self._active_venue(venue_id)
+        organization = self.session.get(Organization, venue.organization_id)
+        is_public = bool(venue.is_public and organization is not None and organization.is_platform)
         spaces = self._active_spaces(venue.id)
         if not spaces:
             raise DiscoveryNotFound
 
         space_options: list[SpaceOption] = []
+        hour_keys: set[tuple[int, time, time]] = set()
         for space in spaces:
             availability_rows = self._availability(space.id)
+            hour_keys.update(
+                (row.weekday, row.start_time, row.end_time) for row in availability_rows
+            )
             bands = {
                 row.band_id: self.session.get(PricingBand, row.band_id)
                 for row in availability_rows
@@ -645,9 +673,13 @@ class VenueDiscoveryService:
             latitude=self._round_coordinate(venue.latitude),
             longitude=self._round_coordinate(venue.longitude),
             timezone=venue.timezone,
-            is_public=venue.is_public,
+            is_public=is_public,
             photos=tuple(self._photos(venue.id)),
             spaces=tuple(space_options),
+            hours=tuple(
+                HourOption(weekday=weekday, start_time=start_time, end_time=end_time)
+                for weekday, start_time, end_time in sorted(hour_keys)
+            ),
         )
 
     def photo_content(self, venue_id: uuid.UUID, photo_id: uuid.UUID) -> tuple[bytes, str]:
@@ -958,6 +990,7 @@ __all__ = [
     "DiscoveryInvalid",
     "DiscoveryNotFound",
     "FormatOption",
+    "HourOption",
     "PhotoOption",
     "SlotOption",
     "SpaceOption",

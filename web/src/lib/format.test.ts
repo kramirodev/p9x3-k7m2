@@ -92,7 +92,10 @@ describe("format", () => {
       "O preço ainda não está configurado nas seis faixas. Configure o preço antes de salvar ou publicar.",
     );
     expect(formatError(new ApiError(409, "venue_not_publishable"))).toBe(
-      "A quadra pública precisa de pelo menos um espaço ativo com preço configurado para ser publicada.",
+      "A quadra pública precisa de pelo menos um espaço ativo com modalidade e horário de funcionamento para ser publicada.",
+    );
+    expect(formatError(new ApiError(422, "public_venue_must_be_free"))).toBe(
+      "Quadra pública é gratuita: o preço do espaço e das janelas precisa ser zero.",
     );
     expect(formatError(new ApiError(422, "geocoding_required"))).toBe(
       "Informe o CEP ou as coordenadas da quadra antes de publicar.",

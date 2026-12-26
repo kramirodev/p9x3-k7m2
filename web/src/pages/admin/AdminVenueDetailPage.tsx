@@ -82,12 +82,12 @@ function venueError(error: unknown): string {
   return adminErrorMessage(error);
 }
 
-function spaceToDraft(space: AdminPublicVenueSpace) {
+function spaceToDraft(space: AdminPublicVenueSpace, isPublic = false) {
   return {
     name: space.name,
     sportId: space.sport_id ?? "",
     formatId: space.format_id ?? "",
-    price: moneyInputFromCents(space.price_cents ?? 0),
+    price: isPublic ? "0,00" : moneyInputFromCents(space.price_cents ?? 0),
     status: space.status,
   };
 }
@@ -123,6 +123,7 @@ export function AdminVenueDetailPage() {
     enabled: venueId.length > 0,
   });
   const venue = venueQuery.data;
+  const isPublicVenue = venue?.is_public === true;
   const canManage = Boolean(venue?.organization_is_platform);
 
   const sportsQuery = useQuery({
@@ -324,7 +325,7 @@ export function AdminVenueDetailPage() {
 
   function editSpace(space: AdminPublicVenueSpace) {
     setSpaceEditing(space);
-    setSpaceDraft(spaceToDraft(space));
+    setSpaceDraft(spaceToDraft(space, isPublicVenue));
     setSpaceReason("");
     setSpaceErrors({});
   }
@@ -344,12 +345,14 @@ export function AdminVenueDetailPage() {
     if (nameError) next.name = nameError;
     if (!spaceDraft.sportId) next.sport = "Escolha a modalidade.";
     if (!spaceDraft.formatId) next.format = "Escolha o formato.";
-    const priceError = moneyError(spaceDraft.price, {
-      label: "o preço do espaço",
-      minCents: 1,
-      maxCents: maxPriceCents,
-    });
-    if (priceError) next.price = priceError;
+    if (!isPublicVenue) {
+      const priceError = moneyError(spaceDraft.price, {
+        label: "o preço do espaço",
+        minCents: 1,
+        maxCents: maxPriceCents,
+      });
+      if (priceError) next.price = priceError;
+    }
     const reasonError = textError(spaceReason, { label: "o motivo", min: 3, max: 500 });
     if (reasonError) next.reason = reasonError;
     if (Object.keys(next).length > 0) {
@@ -371,7 +374,7 @@ export function AdminVenueDetailPage() {
       name: normalizeWhitespace(spaceDraft.name),
       sport_id: spaceDraft.sportId,
       format_id: spaceDraft.formatId,
-      price_cents: moneyToCents(spaceDraft.price) ?? 0,
+      price_cents: isPublicVenue ? 0 : (moneyToCents(spaceDraft.price) ?? 0),
       status: spaceDraft.status,
       reason: spaceReason.trim(),
     });
@@ -403,12 +406,14 @@ export function AdminVenueDetailPage() {
     const next: Record<string, string> = {};
     const timeError = timeRangeError(windowDraft.startTime, windowDraft.endTime);
     if (timeError) next.time = timeError;
-    const priceError = moneyError(windowDraft.price, {
-      label: "o preço da janela",
-      minCents: 1,
-      maxCents: maxPriceCents,
-    });
-    if (priceError) next.price = priceError;
+    if (!isPublicVenue) {
+      const priceError = moneyError(windowDraft.price, {
+        label: "o preço da janela",
+        minCents: 1,
+        maxCents: maxPriceCents,
+      });
+      if (priceError) next.price = priceError;
+    }
     const slotError = positiveIntegerError(
       Number(windowDraft.slotMinutes),
       15,
@@ -436,7 +441,7 @@ export function AdminVenueDetailPage() {
       weekday: windowDraft.weekday,
       start_time: `${windowDraft.startTime}:00`,
       end_time: `${windowDraft.endTime}:00`,
-      price_cents: moneyToCents(windowDraft.price) ?? 0,
+      price_cents: isPublicVenue ? 0 : (moneyToCents(windowDraft.price) ?? 0),
       slot_minutes: Number(windowDraft.slotMinutes),
       reason: windowReason.trim(),
     });
@@ -678,9 +683,11 @@ export function AdminVenueDetailPage() {
                             <strong>{space.name}</strong>
                             <small>
                               {sport?.name ?? "Modalidade não informada"} ·{" "}
-                              {space.price_cents !== null
-                                ? formatMoney(space.price_cents)
-                                : "Preço não configurado"}
+                              {detail.is_public
+                                ? "Gratuita"
+                                : space.price_cents !== null
+                                  ? formatMoney(space.price_cents)
+                                  : "Preço não configurado"}
                             </small>
                           </span>
                           <div className="schedule-row__actions">
@@ -725,7 +732,11 @@ export function AdminVenueDetailPage() {
               <div className="card card--form">
                 <SectionHeading
                   title={spaceEditing ? `Editar ${spaceEditing.name}` : "Novo espaço"}
-                  description="O preço precisa caber em uma faixa ativa. A alteração fica registrada na auditoria."
+                  description={
+                    detail.is_public
+                      ? "Quadra pública é gratuita: o espaço e as janelas ficam com preço zero."
+                      : "O preço precisa caber em uma faixa ativa. A alteração fica registrada na auditoria."
+                  }
                   level={2}
                 />
                 <form className="form" onSubmit={submitSpace} noValidate>
@@ -783,19 +794,28 @@ export function AdminVenueDetailPage() {
                       ),
                     )}
                   </SelectField>
-                  <MoneyField
-                    id="admin-space-price"
-                    label="Preço do espaço"
-                    value={spaceDraft.price}
-                    onChange={(value) => setSpaceDraft((current) => ({ ...current, price: value }))}
-                    error={spaceErrors.price}
-                    hint={
-                      maxPriceCents !== undefined
-                        ? `Teto máximo da faixa: ${formatMoney(maxPriceCents)}.`
-                        : "Faixas de preço indisponíveis no momento."
-                    }
-                    required
-                  />
+                  {detail.is_public ? (
+                    <InfoNotice>
+                      Quadra pública gratuita: o espaço fica com preço zero e a modalidade define a
+                      agenda.
+                    </InfoNotice>
+                  ) : (
+                    <MoneyField
+                      id="admin-space-price"
+                      label="Preço do espaço"
+                      value={spaceDraft.price}
+                      onChange={(value) =>
+                        setSpaceDraft((current) => ({ ...current, price: value }))
+                      }
+                      error={spaceErrors.price}
+                      hint={
+                        maxPriceCents !== undefined
+                          ? `Teto máximo da faixa: ${formatMoney(maxPriceCents)}.`
+                          : "Faixas de preço indisponíveis no momento."
+                      }
+                      required
+                    />
+                  )}
                   <SelectField
                     id="admin-space-status"
                     label="Status"
@@ -896,7 +916,8 @@ export function AdminVenueDetailPage() {
                             <strong>{weekdayLabel(item.weekday)}</strong>
                             <small>
                               {clock(item.start_time)} às {clock(item.end_time)} ·{" "}
-                              {formatMoney(item.price_cents)} · vaga de {item.slot_minutes} min
+                              {detail.is_public ? "Grátis" : formatMoney(item.price_cents)} · vaga
+                              de {item.slot_minutes} min
                             </small>
                           </span>
                           <div className="schedule-row__actions">
@@ -1073,17 +1094,23 @@ export function AdminVenueDetailPage() {
                         required
                       />
                     </div>
-                    <MoneyField
-                      id="admin-window-price"
-                      label="Preço da janela"
-                      value={windowDraft.price}
-                      onChange={(value) =>
-                        setWindowDraft((current) => ({ ...current, price: value }))
-                      }
-                      error={windowErrors.price}
-                      hint="O valor precisa caber em uma faixa ativa."
-                      required
-                    />
+                    {detail.is_public ? (
+                      <InfoNotice>
+                        Quadra pública gratuita: a janela também fica com preço zero.
+                      </InfoNotice>
+                    ) : (
+                      <MoneyField
+                        id="admin-window-price"
+                        label="Preço da janela"
+                        value={windowDraft.price}
+                        onChange={(value) =>
+                          setWindowDraft((current) => ({ ...current, price: value }))
+                        }
+                        error={windowErrors.price}
+                        hint="O valor precisa caber em uma faixa ativa."
+                        required
+                      />
+                    )}
                     <TextField
                       id="admin-window-reason"
                       label="Motivo"

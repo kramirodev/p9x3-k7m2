@@ -14,7 +14,7 @@ test('aceita somente tokens do Expo Push Service', () => {
   assert.equal(isExpoPushToken('ExpoPushToken[abcDEF123_-]'), true);
   // Tokens nativos crus de FCM/APNs não podem entrar no contrato do worker.
   assert.equal(isExpoPushToken('fcm-raw-device-token'), false);
-  assert.equal(isExpoPushToken('APA91bHun4MxP5egoKMwt2KZFBaFUH-1RYqx'), false);
+  assert.equal(isExpoPushToken('token-nativo-fcm-de-exemplo'), false);
   assert.equal(isExpoPushToken('ExponentPushToken[]'), false);
   assert.equal(isExpoPushToken('ExponentPushToken[com espaco]'), false);
   assert.equal(isExpoPushToken(`ExpoPushToken[${'a'.repeat(250)}]`), false);

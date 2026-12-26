@@ -483,7 +483,9 @@ export function formatError(error: unknown): string {
     case "format_in_use":
       return "Esse formato já está em uso por reservas. Crie um novo formato para mudar o tamanho da equipe.";
     case "venue_not_publishable":
-      return "A quadra pública precisa de pelo menos um espaço ativo com preço configurado para ser publicada.";
+      return "A quadra pública precisa de pelo menos um espaço ativo com modalidade e horário de funcionamento para ser publicada.";
+    case "public_venue_must_be_free":
+      return "Quadra pública é gratuita: o preço do espaço e das janelas precisa ser zero.";
     case "geocoding_required":
       return "Informe o CEP ou as coordenadas da quadra antes de publicar.";
     case "geocoding_unresolved":

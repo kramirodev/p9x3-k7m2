@@ -137,6 +137,12 @@ export type BookableVenueCardSport = {
   name: string;
 };
 
+export type BookableVenueHour = {
+  weekday: number;
+  start_time: string;
+  end_time: string;
+};
+
 export type BookableVenue = {
   id: string;
   organization_id: string;
@@ -157,6 +163,8 @@ export type BookableVenue = {
   min_tickets: number | null;
   distance_km: number | null;
   photo_url: string | null;
+  /** Horários de funcionamento derivados da agenda do estabelecimento. */
+  hours?: BookableVenueHour[];
 };
 
 export type BookableVenuePage = {
@@ -229,6 +237,7 @@ export type BookableVenueDetail = {
   is_public?: boolean;
   photos: BookableVenuePhoto[];
   spaces: BookableVenueSpace[];
+  hours?: BookableVenueHour[];
 };
 
 export type QueueMode = 'casual' | 'ranked';
