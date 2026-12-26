@@ -51,6 +51,18 @@ export function seasonPassSourceLabel(source: SeasonPassState['source']): string
   return '—';
 }
 
+/**
+ * Benefício ``private_lobby`` do Passe de Elite: cobre os modos de fila que
+ * hoje consomem 1 chave. O servidor decide; o app só usa o estado confirmado.
+ */
+export function seasonPassCoversQueueLobby(
+  state: Pick<SeasonPassState, 'active' | 'source' | 'benefits'> | null | undefined,
+): boolean {
+  if (!state?.active) return false;
+  if (state.source === 'season_pass') return true;
+  return Array.isArray(state.benefits) && state.benefits.includes('private_lobby');
+}
+
 function statusValue(status: string | null | undefined): string {
   return (status ?? '').trim().toUpperCase();
 }
@@ -186,8 +198,9 @@ const ADVANCED_STATS_BENEFIT: BenefitCopy = {
 };
 
 const PRIVATE_LOBBY_BENEFIT: BenefitCopy = {
-  summary: 'Permite criar um lobby privado e reunir o grupo antes da partida.',
-  example: 'Criar o lobby, enviar o convite e combinar horário e quadra com quem você chamou.',
+  summary: 'Cria lobby sem gastar chave em “Entrar direto” e “Aprovar pedidos”.',
+  example:
+    '“Só convidados” continua grátis para todos; com o Passe, os modos que usam 1 chave não descontam do seu saldo.',
   action: { label: 'Criar lobby', route: 'lobby-create' },
 };
 

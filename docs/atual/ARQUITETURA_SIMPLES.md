@@ -46,6 +46,8 @@ No lobby fechado, a votação de categoria e a escolha de quadra usam os endpoin
 
 O PostgreSQL é a base de estado persistente; PostGIS atende consultas geográficas. O código de configuração aponta para PostgreSQL. Redis não consta nas dependências travadas do backend; se for desejado descrever Redis como serviço ativo, isso exige confirmação separada.
 
+Lobby fechado: abrir à fila casual (`AUTO`/`APPROVAL`) reserva e consome uma Chave de Lobby; cancelar antes do consumo devolve a chave. Com o Passe de Elite ativo, o benefício `private_lobby` (Q-161/#376, código mergeado; validação Expo Go pendente) dispensa a chave nesses modos; “Só convidados” é grátis para todos.
+
 ## Serviços externos
 
 | Serviço | O que o código prevê/usa | O que não foi confirmado |
