@@ -155,6 +155,7 @@ import { CardThemePicker } from '../ui/CardThemePicker';
 import { SkeletonSwap } from '../ui/SkeletonTransition';
 import { HomeLoadingSpinner } from '../ui/HomeLoadingSpinner';
 import { profileCardSeasonLabel } from '../ui/profileCardModel';
+import { seasonPassCoversQueueLobby } from '../ui/seasonPass';
 import { ProfileCard, type ProfileCardData } from '../ui/ProfileCard';
 import { PlayerAvatar } from '../ui/PlayerAvatar';
 import { AvatarSheet } from '../ui/AvatarSheet';
@@ -1968,8 +1969,15 @@ function nextLobbySlot(): { date: string; time: string } {
 function LobbyCreate() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { session, profile, catalog, lobbyKeysBalance, refreshLobbyKeys, applyConfirmedLobbyKeys } =
-    useApp();
+  const {
+    session,
+    profile,
+    catalog,
+    seasonPass,
+    lobbyKeysBalance,
+    refreshLobbyKeys,
+    applyConfirmedLobbyKeys,
+  } = useApp();
   const initialSlot = useMemo(() => nextLobbySlot(), []);
   const [sportId, setSportId] = useState('');
   const [formatId, setFormatId] = useState('');
@@ -2026,10 +2034,12 @@ function LobbyCreate() {
   const hasActiveLobby = !!activeLobbyId;
   const keyBalanceKnown = keyBalance !== null;
   const hasKeys = (keyBalance ?? 0) > 0;
-  const requiresKey = entry !== 'invited';
+  const passCoversLobby = seasonPassCoversQueueLobby(seasonPass);
+  const requiresKey = entry !== 'invited' && !passCoversLobby;
   // Só bloqueia quando o saldo é conhecido e é zero. Saldo desconhecido não
   // vira "sem chaves": o servidor responde com lobby_key_required se precisar.
-  const keyLocked = keyBalanceKnown && !hasKeys;
+  // Com o Passe de Elite ativo, os modos de fila não consomem chave.
+  const keyLocked = keyBalanceKnown && !hasKeys && !passCoversLobby;
   const entryCards: {
     id: 'invited' | 'direct' | 'approval';
     title: string;
@@ -2385,7 +2395,11 @@ function LobbyCreate() {
                       {card.title}
                     </Text>
                   </Row>
-                  {card.key ? <Badge tone="lime">1 CHAVE</Badge> : <Badge>GRÁTIS</Badge>}
+                  {card.key ? (
+                    <Badge tone="lime">{passCoversLobby ? 'SEM CHAVE' : '1 CHAVE'}</Badge>
+                  ) : (
+                    <Badge>GRÁTIS</Badge>
+                  )}
                 </Row>
                 <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
                   {card.description}
@@ -2408,7 +2422,7 @@ function LobbyCreate() {
         </View>
       </View>
 
-      {keyBalanceKnown ? (
+      {keyBalanceKnown && (!passCoversLobby || (keyBalance ?? 0) > 0) ? (
         <Card tone="flat" padding={14}>
           {(keyBalance ?? 0) > 0 ? (
             <Row between gap={8}>
@@ -2438,9 +2452,9 @@ function LobbyCreate() {
       ) : null}
 
       <Notice tone="blue" icon="info">
-        A chave é reservada ao criar um lobby aberto à fila e só é consumida quando a partida
-        confirmar. Se o lobby for cancelado antes, ela volta. Na beta todo lobby usa quadra pública
-        e não há cobrança em dinheiro.
+        {passCoversLobby
+          ? 'Com o Passe de Elite ativo, “Entrar direto” e “Aprovar pedidos” não gastam chave. “Só convidados” continua grátis para todos.'
+          : 'A chave é reservada ao criar um lobby aberto à fila e só é consumida quando a partida confirmar. Se o lobby for cancelado antes, ela volta. Na beta todo lobby usa quadra pública e não há cobrança em dinheiro.'}
       </Notice>
 
       <Btn tone="primary" onPress={submit} disabled={hasActiveLobby || busy}>
