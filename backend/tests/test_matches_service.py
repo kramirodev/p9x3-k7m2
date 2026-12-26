@@ -17,6 +17,7 @@ from app.modules.matches.service import (
     transition,
 )
 from app.modules.matchmaking.models import Lobby, LobbyParticipant, QueueEntry
+from app.modules.organizations.models import Organization, OrganizationVenue
 from app.modules.profile.models import (
     Availability,
     Sport,
@@ -24,10 +25,14 @@ from app.modules.profile.models import (
     UserRegion,
     UserSportProfile,
 )
+from app.modules.venues.models import VenueSpace
 
 NOW = datetime(2026, 11, 3, 10, 0, tzinfo=UTC)
 START = datetime(2026, 11, 4, 21, 0, tzinfo=UTC)  # quarta 18:00 em São Paulo
 END = START + timedelta(minutes=60)
+MATCH_LAT = -23.55
+MATCH_LNG = -46.63
+GPS = {"method": "GPS", "latitude": MATCH_LAT, "longitude": MATCH_LNG, "accuracy_m": 10}
 
 
 def make_user(session: Session, *, available: bool = True) -> uuid.UUID:
@@ -75,6 +80,21 @@ def build_match(
     session.add(sport_format)
     session.flush()
 
+    organization = Organization(name="Arena Match")
+    session.add(organization)
+    session.flush()
+    venue = OrganizationVenue(
+        organization_id=organization.id,
+        name="Arena Match",
+        timezone="UTC",
+        latitude=MATCH_LAT,
+        longitude=MATCH_LNG,
+    )
+    session.add(venue)
+    session.flush()
+    space = VenueSpace(organization_venue_id=venue.id, name="Quadra Match")
+    session.add(space)
+    session.flush()
     lobby = Lobby(
         format_id=sport_format.id,
         format_version=1,
@@ -88,6 +108,8 @@ def build_match(
         center_lat=-23.55,
         center_lng=-46.63,
         radius_km=10,
+        organization_venue_id=venue.id,
+        venue_space_id=space.id,
         algorithm_version="level_v1",
     )
     session.add(lobby)
@@ -277,12 +299,12 @@ def test_check_in_only_within_window(db_session: Session) -> None:
     service = MatchService(db_session)
 
     with pytest.raises(CheckInClosed):
-        service.check_in(match.id, users[0], now=NOW)
+        service.check_in(match.id, users[0], now=NOW, **GPS)
 
     with pytest.raises(CheckInClosed):
-        service.check_in(match.id, users[0], now=START + timedelta(minutes=1))
+        service.check_in(match.id, users[0], now=START + timedelta(minutes=1), **GPS)
 
-    service.check_in(match.id, users[0], now=START - timedelta(minutes=55))
+    service.check_in(match.id, users[0], now=START - timedelta(minutes=55), **GPS)
     row = db_session.scalar(
         select(MatchParticipant).where(
             MatchParticipant.match_id == match.id, MatchParticipant.user_id == users[0]
@@ -324,7 +346,7 @@ def test_missing_check_in_invites_substitute(db_session: Session) -> None:
     assert substitute is not None and substitute.status == "invited"
 
     service.confirm(match.id, substitute.user_id, now=START - timedelta(minutes=28))
-    service.check_in(match.id, substitute.user_id, now=START - timedelta(minutes=27))
+    service.check_in(match.id, substitute.user_id, now=START - timedelta(minutes=27), **GPS)
 
     started = service.advance(now=START)
     assert started.started == 1

@@ -16,12 +16,14 @@ from app.modules.identity.sessions import SessionService
 from app.modules.matches.models import Match, MatchParticipant
 from app.modules.matches.service import create_match_for_lobby
 from app.modules.matchmaking.models import Lobby, LobbyParticipant, QueueEntry
+from app.modules.organizations.models import Organization, OrganizationVenue
 from app.modules.profile.models import (
     Sport,
     SportFormat,
     UserRegion,
     UserSportProfile,
 )
+from app.modules.venues.models import VenueSpace
 
 
 @pytest.fixture
@@ -228,6 +230,25 @@ def test_check_in_respects_window(api: TestClient, db_session: Session) -> None:
     match.state = "READY"
     match.check_in_opens_at = now - timedelta(minutes=5)
     match.check_in_deadline = now + timedelta(minutes=5)
+    lobby = db_session.get(Lobby, match.lobby_id)
+    assert lobby is not None
+    organization = Organization(name="Arena Check-in API")
+    db_session.add(organization)
+    db_session.flush()
+    venue = OrganizationVenue(
+        organization_id=organization.id,
+        name="Arena Check-in API",
+        timezone="UTC",
+        latitude=-23.55,
+        longitude=-46.63,
+    )
+    db_session.add(venue)
+    db_session.flush()
+    space = VenueSpace(organization_venue_id=venue.id, name="Quadra Check-in API")
+    db_session.add(space)
+    db_session.flush()
+    lobby.organization_venue_id = venue.id
+    lobby.venue_space_id = space.id
     participant = db_session.scalar(
         select(MatchParticipant).where(
             MatchParticipant.match_id == match.id,
@@ -239,14 +260,41 @@ def test_check_in_respects_window(api: TestClient, db_session: Session) -> None:
     db_session.commit()
     token = make_token(db_session, users[0])
 
-    response = api.post(f"/api/v1/matches/{match.id}/check-in", headers=bearer(token))
+    payload = {
+        "method": "GPS",
+        "latitude": -23.55,
+        "longitude": -46.63,
+        "accuracy_m": 10,
+    }
+    # Sem localização o antigo botão não confirma presença.
+    without_location = api.post(f"/api/v1/matches/{match.id}/check-in", headers=bearer(token))
+    assert without_location.status_code == 409
+    assert without_location.json()["detail"] == {"code": "coordinates_required"}
+
+    far = api.post(
+        f"/api/v1/matches/{match.id}/check-in",
+        headers=bearer(token),
+        json={"method": "GPS", "latitude": -22.0, "longitude": -43.0, "accuracy_m": 10},
+    )
+    assert far.status_code == 200
+    assert far.json()["my_status"] == "confirmed"  # GPS fora do raio: UNVERIFIED
+
+    response = api.post(
+        f"/api/v1/matches/{match.id}/check-in",
+        headers=bearer(token),
+        json=payload,
+    )
 
     assert response.status_code == 200
     assert response.json()["my_status"] == "checked_in"
     assert response.json()["participant_count"] == 10
     assert response.json()["confirmed_count"] == 1
 
-    closed = api.post(f"/api/v1/matches/{match.id}/check-in", headers=bearer(token))
+    closed = api.post(
+        f"/api/v1/matches/{match.id}/check-in",
+        headers=bearer(token),
+        json=payload,
+    )
     assert closed.status_code == 200  # idempotente
 
 
