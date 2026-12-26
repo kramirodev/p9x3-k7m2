@@ -9,6 +9,7 @@ import {
   AppState,
   BackHandler,
   NativeModules,
+  Platform,
   Pressable,
   StyleSheet,
   View,
@@ -19,6 +20,8 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import { fontScaleFactor } from './src/accessibility';
 import { authConfig } from './src/auth/config';
 import { AppProvider, useApp } from './src/state/app';
+import { pushPlatformFor } from './src/state/pushRegistration';
+import { pushRegistrationGeneration } from './src/state/pushTokenStore';
 import { queueMatchDestination } from './src/state/queueRouting';
 import { TUTORIAL_STEPS, TUTORIAL_VERSION, shouldAutoStartTutorial } from './src/state/tutorial';
 import { loadTutorialSeen, saveTutorialSeen } from './src/state/tutorialStorage';
@@ -116,6 +119,24 @@ import { Icon } from './src/ui/icons';
 // Mantém o splash nativo até fontes e sessão estarem prontas, para não haver
 // flash branco entre o splash e o loader.
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
+
+type NotificationsModule = typeof import('./src/notifications');
+
+let notificationsModule: Promise<NotificationsModule | null> | null = null;
+
+/**
+ * Carrega o módulo de notificações só quando o binário tem o módulo nativo.
+ * Dev builds antigos continuam abrindo normalmente, sem push.
+ */
+function loadNotificationsModule(): Promise<NotificationsModule | null> {
+  if (!NativeModules.ExpoPushTokenManager) {
+    return Promise.resolve(null);
+  }
+  if (!notificationsModule) {
+    notificationsModule = import('./src/notifications').catch(() => null);
+  }
+  return notificationsModule;
+}
 
 const ALL_SCREENS: ScreenDef[] = [
   ...entranceScreens,
@@ -917,6 +938,9 @@ function Shell() {
   const notificationNavigator = useRef<
     ((route: import('./src/notifications').NotificationRoute) => void) | null
   >(null);
+  const [notificationsReady, setNotificationsReady] = useState(false);
+  /** Último token de push já aceito pelo servidor nesta sessão. */
+  const syncedPushRef = useRef<{ accessToken: string; token: string } | null>(null);
   const [phase, setPhase] = useState<ScreenPhase>('idle');
   const [motion, setMotion] = useState<ScreenMotion>('push');
   const palette = app.dark ? baseDark : baseLight;
@@ -1405,26 +1429,22 @@ function Shell() {
   }, [app.session?.accessToken]);
 
   // Notificações: carregadas só depois do boot. Assim um dev build sem o
-  // módulo nativo ainda abre o app; quando o módulo existe, o comportamento é
-  // o mesmo (handler, canal, token, listener e cold start).
+  // módulo nativo ainda abre o app; quando o módulo existe, configuramos
+  // handler, canal, listener de toque e cold start.
   useEffect(() => {
-    // Dev builds antigos podem não ter o módulo nativo; não tente importar.
-    if (!NativeModules.ExpoPushTokenManager) {
-      return;
-    }
     let active = true;
     let subscription: { remove: () => void } | null = null;
-    import('./src/notifications')
+    loadNotificationsModule()
       .then((mod) => {
-        if (!active) {
+        if (!active || !mod) {
           return;
         }
         notificationsRef.current = mod;
         mod.configureNotifications();
-        void mod.registerForPushNotificationsAsync();
         void mod.scheduleLocalTestNotification().catch(() => undefined);
         mod.setNotificationNavigator(notificationNavigator.current);
         subscription = mod.subscribeToNotificationResponses();
+        setNotificationsReady(true);
       })
       .catch(() => {
         // Build/dev client sem o módulo nativo: notificações ficam desligadas.
@@ -1436,6 +1456,60 @@ function Shell() {
       notificationsRef.current = null;
     };
   }, []);
+
+  // Registro do token Expo no servidor: ao entrar, quando a sessão troca e ao
+  // voltar para o app (token pode ter sido recusado/removido enquanto fechado).
+  useEffect(() => {
+    const accessToken = app.session?.accessToken;
+    const platform = pushPlatformFor(Platform.OS);
+    if (!app.ready || !signedIn || !accessToken || !platform) {
+      return;
+    }
+    let active = true;
+    let inFlight = false;
+    const sync = async () => {
+      if (!active || inFlight) {
+        return;
+      }
+      inFlight = true;
+      const generation = pushRegistrationGeneration();
+      try {
+        const mod = await loadNotificationsModule();
+        if (!active || !mod) {
+          return;
+        }
+        const pushToken = await mod.registerForPushNotificationsAsync();
+        if (!active || !pushToken || pushRegistrationGeneration() !== generation) {
+          return;
+        }
+        const last = syncedPushRef.current;
+        if (last && last.accessToken === accessToken && last.token === pushToken) {
+          return;
+        }
+        try {
+          await api.pushTokens.register(accessToken, { token: pushToken, platform });
+          syncedPushRef.current = { accessToken, token: pushToken };
+        } catch (error) {
+          console.warn(
+            '[push] registro do token no servidor falhou:',
+            error instanceof Error ? error.message : 'erro',
+          );
+        }
+      } finally {
+        inFlight = false;
+      }
+    };
+    void sync();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void sync();
+      }
+    });
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, [app.ready, signedIn, app.session?.accessToken]);
 
   // Ponto único de navegação do toque na notificação. `reset` porque o destino
   // pode viver em outra aba (ex.: `friends`); sem sessão, nada acontece.
@@ -1457,11 +1531,11 @@ function Shell() {
   // listener ao vivo e é entregue uma única vez, quando sessão e navegação
   // existem. Sem resposta pendente, não navega.
   useEffect(() => {
-    if (!app.ready || !signedIn) {
+    if (!app.ready || !signedIn || !notificationsReady) {
       return;
     }
     notificationsRef.current?.routeColdStartNotification();
-  }, [app.ready, signedIn]);
+  }, [app.ready, signedIn, notificationsReady]);
 
   // Precedência global da fila: uma partida encontrada tira o usuário de
   // qualquer tela de perfil (próprio, público/"olhinho" ou edição) uma única

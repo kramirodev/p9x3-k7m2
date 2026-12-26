@@ -124,6 +124,7 @@ import {
   type ThemeId,
 } from '../ui/themes';
 import { decideCardThemeSelection } from './cardThemeSync';
+import { takeCurrentPushTokenForLogout } from './pushTokenStore';
 import { clearAvatarImageCache } from '../ui/avatarImage';
 import { prefetchThemeArt } from '../ui/themeArtView';
 import {
@@ -1145,6 +1146,17 @@ export function AppProvider({ children }: PropsWithChildren) {
 
   const signOut = useCallback(async () => {
     if (token) {
+      // Revoga o token de push desta conta antes de encerrar a sessão: o
+      // aparelho não deve continuar recebendo avisos de quem saiu. Invalida
+      // também qualquer registro assíncrono ainda em andamento.
+      const pushToken = takeCurrentPushTokenForLogout();
+      if (pushToken) {
+        try {
+          await api.pushTokens.revoke(token, pushToken);
+        } catch {
+          // Best-effort: o logout local acontece mesmo sem resposta do servidor.
+        }
+      }
       try {
         await api.auth.logout(token);
       } catch {

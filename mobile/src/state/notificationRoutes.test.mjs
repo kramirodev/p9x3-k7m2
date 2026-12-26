@@ -40,6 +40,36 @@ test('kind conhecido leva à tela correspondente', () => {
   });
 });
 
+test('tipos do backend levam à tela existente certa', () => {
+  assert.deepEqual(notificationRouteFor({ kind: 'booking_requested' }), {
+    screen: 'booking-history',
+    params: {},
+  });
+  assert.deepEqual(notificationRouteFor({ kind: 'booking_accepted' }), {
+    screen: 'booking-history',
+    params: {},
+  });
+  assert.deepEqual(
+    notificationRouteFor({ kind: 'closed_lobby_payment_required', lobby_id: 'l1' }),
+    {
+      screen: 'lobby-detail',
+      params: { lobbyId: 'l1' },
+    },
+  );
+  assert.deepEqual(notificationRouteFor({ kind: 'clan_join_approved', clan_id: 'c1' }), {
+    screen: 'clan',
+    params: { clanId: 'c1' },
+  });
+  assert.deepEqual(notificationRouteFor({ kind: 'moderation_action' }), {
+    screen: 'moderation-status',
+    params: {},
+  });
+  assert.deepEqual(notificationRouteFor({ kind: 'moderation_appeal_result' }), {
+    screen: 'moderation-status',
+    params: {},
+  });
+});
+
 test('kind desconhecido cai na central e não inventa tela', () => {
   assert.deepEqual(notificationRouteFor({ kind: 'novidade_do_backend' }), {
     screen: 'notifications',

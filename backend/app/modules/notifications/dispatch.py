@@ -12,7 +12,13 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.modules.outbox.service import OutboxService
-from app.modules.push.service import PushError, PushMessage, PushSender, PushService
+from app.modules.push.service import (
+    DEFAULT_PUSH_CHANNEL_ID,
+    PushError,
+    PushMessage,
+    PushSender,
+    PushService,
+)
 from app.modules.realtime.notifications import notification_event_payload
 
 logger = logging.getLogger("joga.notifications")
@@ -99,15 +105,15 @@ def dispatch_notifications(
         title = str(payload.get("title") or "JOGA")
         body = str(payload.get("body") or "")
         data = _string_data(payload.get("data"))
+        notification_id = payload.get("notification_id")
+        if notification_id is None:
+            notification_id = event.aggregate_id
 
         # Tempo real não depende de push: o app conectado recebe mesmo quando
         # não há token registrado. O histórico é a fonte de verdade. O evento
         # só é publicado na primeira tentativa: retries da Outbox não podem
         # duplicar a notificação no app.
         if publisher is not None and event.attempts == 0:
-            notification_id = payload.get("notification_id")
-            if notification_id is None:
-                notification_id = event.aggregate_id
             ws_payload = notification_event_payload(
                 notification_id=notification_id,
                 kind=kind,
@@ -134,12 +140,18 @@ def dispatch_notifications(
             report.no_tokens += 1
             continue
 
+        # O toque no aviso precisa da mesma rota que a central usa: `kind` e
+        # `notification_id` viajam junto com `data` para o app abrir a tela certa.
+        push_data = {**data, "kind": kind}
+        if notification_id is not None:
+            push_data["notification_id"] = str(notification_id)
         messages = [
             PushMessage(
                 token=token.token,
                 title=title,
                 body=body,
-                data=data,
+                data=push_data,
+                channel_id=DEFAULT_PUSH_CHANNEL_ID,
             )
             for token in tokens
         ]
