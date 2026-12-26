@@ -90,6 +90,6 @@ const styles = StyleSheet.create({
   },
   wordmark: {
     width: 198,
-    height: (198 * 183) / 687,
+    height: (198 * 778) / 768,
   },
 });
