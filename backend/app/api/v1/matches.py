@@ -13,9 +13,11 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.v1.auth import get_current_session
+from app.api.v1.court_views import ChosenCourtView, build_chosen_court_view
 from app.api.v1.visual_views import PublicVisualResponse, public_visual
 from app.infrastructure.database.dependency import get_session
 from app.modules.avatar.public import avatar_urls_for
+from app.modules.closed_lobbies.models import ClosedLobby
 from app.modules.identity.sessions import AuthenticatedSession
 from app.modules.matches.honors import (
     HonorAlreadySubmitted,
@@ -36,6 +38,7 @@ from app.modules.matches.service import (
     MatchNotFound,
     MatchService,
 )
+from app.modules.matchmaking.models import Lobby
 from app.modules.profile.models import UserProfile
 
 router = APIRouter(prefix="/matches", tags=["matches"])
@@ -70,6 +73,7 @@ class MatchSummary(BaseModel):
     participant_count: int = 0
     confirmed_count: int = 0
     participants: list[MatchParticipantResponse] | None = None
+    court: ChosenCourtView | None = None
 
 
 class MatchListResponse(BaseModel):
@@ -184,6 +188,57 @@ def _statuses_for(
     return {match_id: participant_status for match_id, participant_status in rows}
 
 
+_UNSET = object()
+
+
+def _court_pair(session: Session, match: Match) -> tuple[UUID | None, UUID | None]:
+    if match.lobby_id is not None:
+        lobby = session.get(Lobby, match.lobby_id)
+        if lobby is not None:
+            return lobby.organization_venue_id, lobby.venue_space_id
+    elif match.closed_lobby_id is not None:
+        closed_lobby = session.get(ClosedLobby, match.closed_lobby_id)
+        if closed_lobby is not None:
+            return closed_lobby.venue_id, closed_lobby.space_id
+    return None, None
+
+
+def _court_pairs(
+    session: Session,
+    matches: Iterable[Match],
+) -> dict[UUID, tuple[UUID | None, UUID | None]]:
+    """Resolve a quadra de todas as partidas em duas consultas (sem N+1)."""
+
+    items = list(matches)
+    lobby_ids = [match.lobby_id for match in items if match.lobby_id is not None]
+    closed_ids = [match.closed_lobby_id for match in items if match.closed_lobby_id is not None]
+    by_lobby: dict[UUID, tuple[UUID | None, UUID | None]] = {}
+    if lobby_ids:
+        for lobby_id, venue_id, space_id in session.execute(
+            select(Lobby.id, Lobby.organization_venue_id, Lobby.venue_space_id).where(
+                Lobby.id.in_(lobby_ids)
+            )
+        ):
+            by_lobby[lobby_id] = (venue_id, space_id)
+    by_closed: dict[UUID, tuple[UUID | None, UUID | None]] = {}
+    if closed_ids:
+        for closed_id, venue_id, space_id in session.execute(
+            select(ClosedLobby.id, ClosedLobby.venue_id, ClosedLobby.space_id).where(
+                ClosedLobby.id.in_(closed_ids)
+            )
+        ):
+            by_closed[closed_id] = (venue_id, space_id)
+    pairs: dict[UUID, tuple[UUID | None, UUID | None]] = {}
+    for match in items:
+        if match.lobby_id is not None:
+            pairs[match.id] = by_lobby.get(match.lobby_id, (None, None))
+        elif match.closed_lobby_id is not None:
+            pairs[match.id] = by_closed.get(match.closed_lobby_id, (None, None))
+        else:
+            pairs[match.id] = (None, None)
+    return pairs
+
+
 def _summary(
     session: Session,
     match: Match,
@@ -192,6 +247,7 @@ def _summary(
     with_participants: bool,
     counts: tuple[int, int] | None = None,
     my_status: str | None = None,
+    court_pair: tuple[UUID | None, UUID | None] | object = _UNSET,
 ) -> MatchSummary:
     if counts is None:
         counts = _participant_counts(session, [match.id]).get(match.id, (0, 0))
@@ -222,6 +278,17 @@ def _summary(
                     visual=public_visual(session, row.user_id),
                 )
             )
+    if isinstance(court_pair, tuple):
+        venue_id, space_id = court_pair
+    else:
+        venue_id, space_id = _court_pair(session, match)
+    court = build_chosen_court_view(
+        session,
+        venue_id=venue_id,
+        space_id=space_id,
+        starts_at=match.scheduled_start_at,
+        ends_at=match.scheduled_end_at,
+    )
     return MatchSummary(
         id=match.id,
         lobby_id=match.lobby_id,
@@ -238,6 +305,7 @@ def _summary(
         participant_count=counts[0],
         confirmed_count=counts[1],
         participants=participants,
+        court=court,
     )
 
 
@@ -252,6 +320,7 @@ def list_matches(
     match_ids = [match.id for match in matches]
     counts = _participant_counts(session, match_ids)
     statuses = _statuses_for(session, current.user_id, match_ids)
+    court_pairs = _court_pairs(session, matches)
     return MatchListResponse(
         matches=[
             _summary(
@@ -261,6 +330,7 @@ def list_matches(
                 with_participants=False,
                 counts=counts.get(match.id, (0, 0)),
                 my_status=statuses.get(match.id, "unknown"),
+                court_pair=court_pairs.get(match.id, (None, None)),
             )
             for match in matches
         ]

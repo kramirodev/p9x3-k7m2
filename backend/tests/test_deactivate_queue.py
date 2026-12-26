@@ -31,6 +31,7 @@ from app.modules.profile.models import (
     UserSportProfile,
 )
 from tests.helpers_results import make_token, make_user
+from tests.matchmaking_court_helpers import add_court
 
 NOW = datetime(2026, 12, 15, 18, 0, tzinfo=UTC)
 REASON = {"reason": "formato descontinuado no catálogo"}
@@ -83,6 +84,7 @@ def seed_sport(
         )
         db_session.add(row)
         db_session.flush()
+        add_court(db_session, row)
         formats.append(row)
     return sport, formats
 

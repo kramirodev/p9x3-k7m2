@@ -12,10 +12,13 @@ from app.modules.matchmaking.policy import (
     balance_teams,
     casual_rating_span,
     court_intersection,
+    court_matches,
     haversine_km,
     level_value,
     meeting_region,
     select_start,
+    select_starts,
+    within_player_radius,
 )
 
 
@@ -86,6 +89,39 @@ def test_meeting_region_caps_radius() -> None:
 
     assert region is not None
     assert region.radius_km == 30
+
+
+@pytest.mark.parametrize(
+    ("category", "is_public", "expected"),
+    [
+        ("PUBLIC_ONLY", True, True),
+        ("PUBLIC_ONLY", False, False),
+        ("PRIVATE_ONLY", False, True),
+        ("PRIVATE_ONLY", True, False),
+        ("ANY", True, True),
+        ("ANY", False, True),
+    ],
+)
+def test_court_matches_category(category: str, is_public: bool, expected: bool) -> None:
+    assert court_matches(category, is_public=is_public) is expected
+
+
+def test_court_matches_rejects_unknown_category() -> None:
+    with pytest.raises(ValueError):
+        court_matches("UNKNOWN", is_public=True)
+
+
+def test_within_player_radius_limits_every_player() -> None:
+    points = [
+        RegionPoint(lat=-23.55, lng=-46.63, radius_km=5),
+        RegionPoint(lat=-23.55, lng=-46.63, radius_km=10),
+    ]
+    # ~1,1 km: dentro do raio de todos.
+    assert within_player_radius(-23.56, -46.63, points, 30) is True
+    # ~7,8 km: fora do raio de 5 km do primeiro, mesmo estando perto da média.
+    assert within_player_radius(-23.62, -46.63, points, 30) is False
+    # Teto do servidor (max_radius) vale mesmo quando o raio do jogador é maior.
+    assert within_player_radius(-23.56, -46.63, points, 1) is False
 
 
 def test_haversine_known_distance() -> None:
@@ -230,6 +266,33 @@ def test_select_start_finds_next_week_window() -> None:
     )
 
     assert start == datetime(2026, 11, 5, 21, 0, tzinfo=UTC)
+
+
+def test_select_starts_returns_all_common_slots_in_order() -> None:
+    starts = select_starts(
+        [[window(2, time(18, 0), time(19, 30))]],
+        duration_minutes=60,
+        now=datetime(2026, 11, 3, 10, 0, tzinfo=UTC),
+        min_lead_minutes=120,
+        search_days=0,
+        slot_minutes=30,
+    )
+
+    assert starts == [
+        datetime(2026, 11, 3, 21, 0, tzinfo=UTC),
+        datetime(2026, 11, 3, 21, 30, tzinfo=UTC),
+    ]
+    assert (
+        select_start(
+            [[window(2, time(18, 0), time(19, 30))]],
+            duration_minutes=60,
+            now=datetime(2026, 11, 3, 10, 0, tzinfo=UTC),
+            min_lead_minutes=120,
+            search_days=0,
+            slot_minutes=30,
+        )
+        == starts[0]
+    )
 
 
 def test_balance_teams_by_rating_minimizes_average_and_spread() -> None:
