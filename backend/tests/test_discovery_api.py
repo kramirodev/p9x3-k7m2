@@ -128,6 +128,13 @@ def test_list_and_detail_expose_bookable_space_without_financial_data(
     assert card["covered"] is False
     assert card["spaces_count"] == 1
     assert card["min_price_cents"] == 12_000
+    assert card["hours"] == [
+        {
+            "weekday": START.isoweekday(),
+            "start_time": "17:00:00",
+            "end_time": "23:00:00",
+        }
+    ]
     assert "payout" not in card
     assert "legal_document" not in card
 
@@ -294,6 +301,27 @@ def test_public_venue_reports_zero_tickets(client: TestClient, db_session: Sessi
     assert card["min_tickets"] == 0
     # Compatibilidade: o preço continua como está nesta entrega.
     assert card["min_price_cents"] == 12_000
+
+
+def test_third_party_flagged_public_is_not_free_or_public(
+    client: TestClient, db_session: Session
+) -> None:
+    api = api_client(client, db_session)
+    context = setup_context(db_session)
+    link_space_to_lobby_format(db_session, context)
+    context["venue"].is_public = True
+    db_session.commit()
+
+    card = list_card(api, context)
+    assert card["is_public"] is False
+    assert card["min_tickets"] is not None
+
+    detail = api.get(
+        f"/api/v1/discovery/bookable-venues/{context['venue'].id}",
+        headers=bearer(context["tokens"][0]),
+    )
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["is_public"] is False
 
 
 def test_card_exposes_formats_and_filters_by_format_and_sport(
