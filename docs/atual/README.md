@@ -2,6 +2,7 @@
 
 **Atualizada em:** 26/12/2026
 **Versão mobile registrada no código:** 1.0.5 (novo APK 1.0.6 ainda não gerado)
+**Ícones:** 7 assets PNG otimizados integrados em `mobile/assets` (~624 KB; Q-166/#387, código mergeado; validação visual em aparelho pendente). Os arquivos não usados de Instagram/semfundo não foram copiados.
 
 Esta é a documentação atual do JOGA. A fonte de verdade para o estado do produto é o app implementado e o comportamento real quando verificável, junto com as issues e decisões atuais do dono. A documentação antiga em `docs/` é histórica e está sendo corrigida; em caso de conflito, use esta série para entender o que está utilizável hoje, sem apagar o registro antigo.
 
@@ -9,7 +10,7 @@ Esta é a documentação atual do JOGA. A fonte de verdade para o estado do prod
 
 Não tivemos acesso ao ambiente do beta durante esta revisão. Onde a configuração ou execução fora do repositório não pôde ser confirmada, está marcado **DESCONHECIDO**. O dono confirmou que o Passe de Elite funciona no beta e que os demais pagamentos ficam bloqueados de propósito.
 
-**Regra de quadra pública:** pública é grátis por definição; o horário de funcionamento determina quando pode ser usada. Explorar serve para descobrir/localizar quadras e consultar horários, não para reservar uma quadra pública. O cadastro/publicação com preço zero e a exibição dos horários na vitrine/detalhe foram implementados no código (Q-160; validação Expo Go pendente). A exibição unificada como "Horário de funcionamento" (horário efetivo: expediente comercial quando existir, senão a agenda da quadra) e a prioridade do expediente comercial no matchmaking foram implementadas no código (Q-169/#391; validação Expo Go pendente).
+**Regra de quadra pública:** pública é grátis por definição; o horário de funcionamento determina quando pode ser usada. Explorar serve para descobrir/localizar quadras e consultar horários, não para reservar uma quadra pública. O cadastro/publicação com preço zero e a exibição dos horários na vitrine/detalhe foram implementados no código (Q-160; validação Expo Go pendente). A exibição unificada como "Horário de funcionamento" (horário efetivo: expediente comercial quando existir, senão a agenda da quadra), sem "Agenda semanal" duplicada por espaço, e a prioridade do expediente comercial no matchmaking foram implementadas no código (Q-169/#391; validação Expo Go pendente).
 
 ## Regras permanentes de trabalho
 
