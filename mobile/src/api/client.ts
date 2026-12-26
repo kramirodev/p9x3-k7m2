@@ -68,6 +68,7 @@ import type {
   Profile,
   Progress,
   PublicPlayer,
+  PushTokenView,
   QueueEntry,
   QueueSelectionPayload,
   QueueStateResponse,
@@ -164,7 +165,7 @@ const REQUEST_TIMEOUT_MS = 15_000;
  * dados de tela e ficam de fora.
  */
 function isCacheNeutralMutation(path: string): boolean {
-  return path.includes('/presence/') || path.startsWith('/auth/');
+  return path.includes('/presence/') || path.startsWith('/auth/') || path.includes('/push-tokens');
 }
 
 /**
@@ -1356,6 +1357,18 @@ export const api = {
       return call<TermsAcceptance>('/legal/terms/accept', {
         method: 'POST',
         body: { terms_version_id: termsVersionId, context },
+        token,
+      });
+    },
+  },
+
+  pushTokens: {
+    register(token: string, input: { token: string; platform: 'android' | 'ios' | 'web' }) {
+      return call<PushTokenView>('/push-tokens', { method: 'PUT', body: input, token });
+    },
+    revoke(token: string, pushToken: string) {
+      return call<void>(`/push-tokens/${encodeURIComponent(pushToken)}`, {
+        method: 'DELETE',
         token,
       });
     },

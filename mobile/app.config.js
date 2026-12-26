@@ -28,16 +28,38 @@ module.exports = ({ config }) => {
     }
   }
 
+  let next = config;
+
   // O google-services.json é opcional (gitignored): sem ele o build segue sem
   // push FCM; quando presente, o Expo copia e configura o Firebase normalmente.
   const googleServicesFile =
-    config.android && typeof config.android.googleServicesFile === 'string'
-      ? config.android.googleServicesFile
+    next.android && typeof next.android.googleServicesFile === 'string'
+      ? next.android.googleServicesFile
       : null;
   if (googleServicesFile && !fs.existsSync(path.resolve(__dirname, googleServicesFile))) {
-    const { googleServicesFile: _omitted, ...android } = config.android;
-    return { ...config, android };
+    const { googleServicesFile: _omitted, ...android } = next.android;
+    next = { ...next, android };
   }
 
-  return config;
+  // projectId do projeto Expo/EAS (público, vai no bundle). Necessário para
+  // `getExpoPushTokenAsync`; pode vir do ambiente no build ou de extra.eas.
+  const projectId = (
+    process.env.EXPO_PUBLIC_EAS_PROJECT_ID ??
+    process.env.EAS_PROJECT_ID ??
+    ''
+  ).trim();
+  if (projectId) {
+    next = {
+      ...next,
+      extra: {
+        ...(next.extra ?? {}),
+        eas: {
+          ...(next.extra && next.extra.eas ? next.extra.eas : {}),
+          projectId,
+        },
+      },
+    };
+  }
+
+  return next;
 };

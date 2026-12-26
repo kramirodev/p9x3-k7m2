@@ -241,7 +241,8 @@ def test_malformed_responses_fail_closed(response: httpx.Response) -> None:
 
 def test_device_not_registered_revokes_token(db_session: Session) -> None:
     user = make_user(db_session)
-    PushService(db_session).register_token(user, "gone-token", "android", now=AT)
+    token = "ExponentPushToken[gone-token]"
+    PushService(db_session).register_token(user, token, "android", now=AT)
 
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -262,14 +263,15 @@ def test_device_not_registered_revokes_token(db_session: Session) -> None:
         sender.close()
 
     assert tickets[0].error == "DeviceNotRegistered"
-    row = db_session.scalar(select(DevicePushToken).where(DevicePushToken.token == "gone-token"))
+    row = db_session.scalar(select(DevicePushToken).where(DevicePushToken.token == token))
     assert row is not None and row.revoked_at is not None
 
 
 def test_invalid_push_token_revokes_token(db_session: Session) -> None:
     user = make_user(db_session)
-    PushService(db_session).register_token(user, "malformed-token", "ios", now=AT)
-    sender = RecordingPushSender(errors={"malformed-token": "InvalidPushToken"})
+    token = "ExponentPushToken[malformed-token]"
+    PushService(db_session).register_token(user, token, "ios", now=AT)
+    sender = RecordingPushSender(errors={token: "InvalidPushToken"})
 
     tickets = PushService(db_session, sender).send_to_user(
         user,
@@ -280,16 +282,15 @@ def test_invalid_push_token_revokes_token(db_session: Session) -> None:
     )
 
     assert tickets[0].should_revoke is True
-    row = db_session.scalar(
-        select(DevicePushToken).where(DevicePushToken.token == "malformed-token")
-    )
+    row = db_session.scalar(select(DevicePushToken).where(DevicePushToken.token == token))
     assert row is not None and row.revoked_at is not None
 
 
 def test_temporary_ticket_error_keeps_token_active(db_session: Session) -> None:
     user = make_user(db_session)
-    PushService(db_session).register_token(user, "busy-token", "android", now=AT)
-    sender = RecordingPushSender(errors={"busy-token": "MessageRateExceeded"})
+    token = "ExponentPushToken[busy-token]"
+    PushService(db_session).register_token(user, token, "android", now=AT)
+    sender = RecordingPushSender(errors={token: "MessageRateExceeded"})
 
     PushService(db_session, sender).send_to_user(
         user,
@@ -299,7 +300,7 @@ def test_temporary_ticket_error_keeps_token_active(db_session: Session) -> None:
         now=AT,
     )
 
-    row = db_session.scalar(select(DevicePushToken).where(DevicePushToken.token == "busy-token"))
+    row = db_session.scalar(select(DevicePushToken).where(DevicePushToken.token == token))
     assert row is not None and row.revoked_at is None
 
 
