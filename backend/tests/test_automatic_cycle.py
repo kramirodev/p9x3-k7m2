@@ -125,7 +125,7 @@ def test_cycle_runs_routines_in_order_and_logs_each_one(cycle_engine: Engine) ->
 
 def test_cycle_isolates_failure_and_never_logs_exception_message(cycle_engine: Engine) -> None:
     calls: list[str] = []
-    secret = "token=SEGREDO_NAO_PODE_VAZAR_123"
+    secret = "valor-sensivel-de-teste"
 
     def failing(_ctx: RoutineContext) -> RoutineOutcome:
         calls.append("failing")
