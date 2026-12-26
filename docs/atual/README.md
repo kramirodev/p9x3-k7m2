@@ -3,11 +3,24 @@
 **Atualizada em:** 26/12/2026
 **Versão mobile registrada no código:** 1.0.5
 
-Esta é a documentação atual do JOGA. A fonte de verdade para o estado do produto é o app implementado e o comportamento real quando verificável. A documentação antiga em `docs/` é histórica e está sendo corrigida; em caso de conflito, use esta série para entender o que está utilizável hoje, sem apagar o registro antigo.
+Esta é a documentação atual do JOGA. A fonte de verdade para o estado do produto é o app implementado e o comportamento real quando verificável, junto com as issues e decisões atuais do dono. A documentação antiga em `docs/` é histórica e está sendo corrigida; em caso de conflito, use esta série para entender o que está utilizável hoje, sem apagar o registro antigo.
+
+**Toda issue sobre base do produto** (regras, estado das áreas, jornadas, arquitetura ou decisões) deve atualizar `docs/atual/` no mesmo trabalho/PR.
 
 Não tivemos acesso ao ambiente do beta durante esta revisão. Onde a configuração ou execução fora do repositório não pôde ser confirmada, está marcado **DESCONHECIDO**. O dono confirmou que o Passe de Elite funciona no beta e que os demais pagamentos ficam bloqueados de propósito.
 
 **Regra de quadra pública:** pública é grátis por definição; o horário de funcionamento determina quando pode ser usada. Explorar serve para descobrir/localizar quadras e consultar horários, não para reservar uma quadra pública. O cadastro/publicação ainda precisa aceitar preço zero e a vitrine precisa exibir os horários.
+
+## Regras permanentes de trabalho
+
+As mesmas regras estão registradas em `AGENTS.md` e valem para todo agente/worker:
+
+- **Graphify antes de explorar código:** usar o grafo central em `D:\joga\coord\wt-graphify\graphify-out` (`GRAPH_REPORT.md`/`graph.json`/`graph.html`) com consultas pontuais (`query`, `def`, `callers`, `outline`, `explain`) antes de abrir código; nunca ler `graph.json` inteiro no contexto. Ao terminar mudança de código, atualizar o grafo do worktree (`D:\joga\repo\.tools\graphify-venv\Scripts\python.exe -m graphify update <worktree>`), sem commitar `graphify-out/`; a coordenação atualiza o grafo central após o merge.
+- **Documentação viva:** toda issue sobre base do produto (regras, estado das áreas, jornadas, arquitetura ou decisões) atualiza `docs/atual/` no mesmo trabalho/PR.
+- **UX do dono:** hierarquizar a informação; sem repetição nem avisos inúteis; nada de tela/aba “teleportando” (transições/motion); sem card dentro de card; gutter 20.
+- **Workers:** não fazem commit, push, deploy, PR nem alteram o GitHub; deixam as mudanças na worktree designada e relatam.
+- **Automações:** as automações de coordenação/triagem e lanes agora rodam nesta conversa (sessão do coordenador/OpenCode), sem Windows Task Scheduler. O ciclo automático do backend (`workers.automatic_cycle`) é outro mecanismo (ver `docs/ops/PROCESSOS_AUTOMATICOS.md`).
+- **Site público e `/baixar`:** não há site público/vitrine para jogadores; o painel web é autenticado. As rotas ocultas `/baixar` (arm64) e `/baixar/32` (armv7) são exceção técnica de download direto do APK, sem autenticação e sem link no painel: respondem `204` sem configuração e `302` para o APK HTTPS quando configuradas, sem página intermediária. Isso não autoriza interface web pública.
 
 ## Leia por assunto
 

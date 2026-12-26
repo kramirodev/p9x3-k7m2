@@ -4,13 +4,25 @@
 
 Antes de qualquer tarefa, leia:
 1. `AGENTS.md` aplicável ao diretório.
-2. `docs/JOGA_DOCUMENTACAO_CONCEITO_PRODUTO.md` — referência máxima em matéria de produto.
-3. `GOALS.md` para objetivos e limites do produto.
-4. `PLANS.md` para a ordem das fases.
-5. `docs/JOGA_DOCUMENTACAO_TECNICA.md` para os contratos e arquitetura-alvo.
+2. `docs/atual/README.md` e os documentos de `docs/atual/` ligados ao assunto — documentação oficial do estado presente.
+3. A issue atual e as decisões vigentes do dono.
+4. `GOALS.md` e `PLANS.md` para objetivos, limites e ordem das fases.
+5. `docs/JOGA_DOCUMENTACAO_CONCEITO_PRODUTO.md` e `docs/JOGA_DOCUMENTACAO_TECNICA.md` como referência histórica/arquitetural; podem estar defasados em relação ao código.
 6. `harness/build-log.md` e o arquivo da fase atual, se existirem.
 
-Em caso de contradição, não escolha silenciosamente. Informe o conflito, indique os arquivos e proponha uma decisão. Em matéria de produto, prevalece a documentação conceitual; em matéria de ordem, escopo e critérios de saída de execução, prevalece `PLANS.md`; a documentação técnica traduz ambos em arquitetura e contratos. O arquivo técnico antigo `docs/DOCUMENTACAO_TECNICA.md` foi substituído por `docs/JOGA_DOCUMENTACAO_TECNICA.md` e não deve ser consultado. Decisões aprovadas devem ser registradas em `docs/ADR/` quando alterarem arquitetura, segurança, dados ou contratos.
+**Fonte de verdade do produto:** o comportamento implementado e verificável no repositório, as decisões atuais do dono/issues e `docs/atual/`. A documentação antiga em `docs/` é histórica: em caso de conflito, prevalecem o código implementado, a issue/decisão atual e `docs/atual/`, sem apagar o histórico; registre divergências antigas em `docs/atual/CONTRADICOES_E_PENDENCIAS_DOCS_ANTIGOS.md`.
+
+**Toda issue sobre base do produto** (regras, estado das áreas, jornadas, arquitetura ou decisões) deve atualizar `docs/atual/` no mesmo trabalho/PR, sem esperar uma tarefa de documentação separada.
+
+Em caso de contradição, não escolha silenciosamente. Informe o conflito, indique os arquivos e proponha uma decisão. Decisões aprovadas que alterem arquitetura, segurança, dados ou contratos devem ser registradas em `docs/ADR/`. Em matéria de ordem, escopo e critérios de saída de execução, prevalece `PLANS.md`. O arquivo técnico antigo `docs/DOCUMENTACAO_TECNICA.md` foi substituído por `docs/JOGA_DOCUMENTACAO_TECNICA.md` e não deve ser consultado.
+
+### Graphify antes de explorar código
+
+Antes de explorar código, use o grafo central do JOGA em `D:\joga\coord\wt-graphify\graphify-out` (`GRAPH_REPORT.md`, `graph.json` ou `graph.html`) com consultas pontuais (`query`, `def`, `callers`, `callees`, `outline`, `explain`, `path`) e só depois abra os arquivos indicados. Nunca leia o `graph.json` inteiro no contexto. O grafo é índice de símbolos e caminhos, não prova de regra de negócio; confirme no código/testes.
+
+- CLI neste ambiente: `D:\joga\repo\.tools\graphify-venv\Scripts\python.exe -m graphify <comando> ... --graph D:\joga\coord\wt-graphify\graphify-out\graph.json`
+- Ao terminar uma issue com mudanças de código, atualize o grafo do worktree: `D:\joga\repo\.tools\graphify-venv\Scripts\python.exe -m graphify update <caminho-do-worktree>`
+- Não commite `graphify-out/` (artefato regenerável, ignorado). A coordenação atualiza o grafo central após o merge.
 
 ## 2. Papel e forma de trabalhar
 
@@ -29,18 +41,30 @@ Para cada tarefa:
 
 Use ciclo Red → Green → Refactor → Verify quando aplicável. Não declare testes aprovados se não foram executados.
 
+### Regras de UX do dono
+
+Valem para qualquer tela ou fluxo do app mobile e do painel web:
+- **Hierarquizar a informação:** uma fonte principal por dado, com hierarquia visual clara; não competir com avisos e rótulos redundantes.
+- **Sem repetição nem avisos inúteis:** não repetir a mesma informação/estado em card, badge, aviso e rodapé; não exibir avisos de recursos bloqueados no beta sem necessidade.
+- **Nada de tela/aba “teleportando”:** usar transições/motion coerentes na navegação (push/pop, fade/slide) em vez de troca seca; preservar estado e evitar saltos de layout.
+- **Sem card dentro de card.**
+- **Gutter 20:** usar o gutter único de 20 dp no app mobile como margem lateral padrão do conteúdo, sem aninhar margens.
+
 ## 3. Arquitetura obrigatória
 
 - Produto dos jogadores exclusivamente mobile: Android e iOS.
 - Cliente mobile em React Native + TypeScript, sujeito a prova técnica de módulos nativos antes de fixar bibliotecas.
 - Backend Python + FastAPI em monólito modular.
 - PostgreSQL + PostGIS é a fonte oficial da verdade.
-- Redis é auxiliar: cache, rate limiting, presença e distribuição efêmera de eventos. Nunca é autoridade para partidas, resultados ou rating.
+- Redis é auxiliar quando/onde usado: cache, rate limiting, presença e distribuição efêmera de eventos. Nunca é autoridade para partidas, resultados ou rating. Não consta nas dependências travadas atuais do backend (ver `docs/atual/ARQUITETURA_SIMPLES.md`); não descrever Redis como serviço ativo sem evidência/confirmação.
 - Workers são processos separados, mas não microserviços independentes no MVP.
 - O aplicativo conversa com o backend por contratos HTTP/WebSocket versionados. Nunca acessa o banco diretamente.
 - **Estado exibido vem do servidor.** Catálogo, preço, elegibilidade de passe/chave, estado de fila/lobby, entitlement e cálculo são produzidos pelo backend; o app envia **intenção** e nunca o estado resultante. O endpoint que devolve estado é a única leitura do app — o cliente não reconstrói nem corrige estado localmente.
-- Não criar site público para jogadores.
-- Um domínio técnico pode ser necessário para associações de passkeys e arquivos `.well-known`; isso não autoriza criar uma interface web pública.
+- **Não criar site público/vitrine para jogadores** (landing page, SPA pública, loja ou site de estabelecimentos). O painel web é autenticado e ferramenta de gestão; não é site público.
+- São permitidas exceções técnicas restritas, sem interface pública:
+  - rotas ocultas de download direto do APK `/baixar` (arm64) e `/baixar/32` (armv7), fora de `/api/v1`, sem autenticação e sem link no painel — sem URL configurada respondem `204` sem corpo; com URL HTTPS configurada respondem `302` direto ao APK, sem página intermediária;
+  - domínio técnico para associações de passkeys e arquivos `.well-known` (ex.: `assetlinks.json`).
+  Essas exceções não autorizam criar interface web pública.
 - Não adicionar Kafka, Kubernetes ou microserviços sem evidência de necessidade e uma ADR aprovada.
 
 ## 4. Segurança e privacidade: invariantes
@@ -96,9 +120,10 @@ Use ciclo Red → Green → Refactor → Verify quando aplicável. Não declare 
 
 - `main` deve permanecer sempre em estado verificável.
 - Use branches curtas `feat/<fase>-<assunto>`, `fix/<assunto>` ou `docs/<assunto>`.
-- Não force push, não reescreva histórico e não use comandos destrutivos como `git reset --hard` ou `git checkout --` sem pedido explícito.
-- Não faça commit, push, merge, release, deploy, migração em ambiente compartilhado nem alteração de serviço externo sem autorização explícita para aquela ação.
+- **Workers não fazem commit, push, deploy, PR nem alteração no GitHub.** Trabalham somente na worktree/branch designados, deixam as mudanças lá e relatam o que fizeram; integração, merge, PR e deploy ficam com a coordenação/dono.
+- A coordenação/dono não faz commit, push, merge, release, deploy, migração em ambiente compartilhado nem alteração de serviço externo sem autorização explícita para aquela ação. Não force push, não reescreva histórico e não use comandos destrutivos como `git reset --hard` ou `git checkout --` sem pedido explícito.
 - Nunca use credenciais reais em ambiente de teste. Solicite autorização antes de acessar sistemas externos ou gerar custos (SMS, mapas, hospedagem etc.).
+- **Automações:** as automações de coordenação/triagem e lanes agora rodam nesta conversa (sessão persistente do coordenador/OpenCode), sem Windows Task Scheduler. Não crie, altere nem dependa de tarefas no Task Scheduler para elas. O ciclo automático do produto (`workers.automatic_cycle`, iniciado por `deploy/start.sh`) é outro mecanismo e segue `docs/ops/PROCESSOS_AUTOMATICOS.md`.
 
 ## 9. Relatório obrigatório ao concluir
 
@@ -112,3 +137,4 @@ Apresente:
 7. O que o agente do app mobile precisa implementar ou ajustar para consumir a entrega.
 8. O que o agente do site/painel precisa implementar ou ajustar para consumir a entrega.
 9. Qual é a próxima fase do `PLANS.md`, com dependência e decisões pendentes.
+10. Confirmação das obrigações vivas: grafo do worktree atualizado se houve mudança de código (sem commitar `graphify-out/`) e `docs/atual/` atualizado se a issue toca base do produto.
