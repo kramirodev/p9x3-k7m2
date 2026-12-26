@@ -952,7 +952,7 @@ function SeasonTrack() {
       footer={
         loaded ? (
           <Btn onPress={() => nav.go('season-pass')}>
-            {hasPass ? 'Gerenciar Passe de Elite' : 'Ativar Passe de Elite'}
+            {hasPass ? 'Ver meu Passe de Elite' : 'Ativar Passe de Elite'}
           </Btn>
         ) : undefined
       }

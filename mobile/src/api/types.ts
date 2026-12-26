@@ -1064,6 +1064,9 @@ export type ResultView = {
   quorum: number | null;
   valid_votes: number | null;
   can_vote: boolean;
+  is_captain: boolean;
+  can_confirm: boolean;
+  my_confirmation: { outcome: string; submitted_at: string } | null;
   my_vote: { outcome: string; submitted_at: string } | null;
   aggregate_visible: boolean;
   aggregate: {
@@ -1504,7 +1507,14 @@ export type ReferralOverview = {
   };
 };
 
-export type HonorResult = { honors?: number };
+export type HonorResult = {
+  match_id: string;
+  submitted: boolean;
+  skipped: boolean;
+  my_honoree_ids: string[];
+  window_open: boolean;
+  window_closes_at: string;
+};
 
 export type ClosedLobbyCreatePayload = {
   format_id: string;

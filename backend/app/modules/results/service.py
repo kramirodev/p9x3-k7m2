@@ -830,6 +830,19 @@ class ResultsService:
     ) -> MatchParticipant | None:
         return self._participant(match_id, user_id)
 
+    def my_confirmation(
+        self, round_row: MatchResultRound, user_id: uuid.UUID
+    ) -> MatchResultCaptainConfirmation | None:
+        participant = self._participant(round_row.match_id, user_id)
+        if participant is None:
+            return None
+        return self._session.scalar(
+            select(MatchResultCaptainConfirmation).where(
+                MatchResultCaptainConfirmation.round_id == round_row.id,
+                MatchResultCaptainConfirmation.participant_id == participant.id,
+            )
+        )
+
     # Revisão humana -------------------------------------------------------
 
     def decide(

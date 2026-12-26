@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.auth import get_current_session
 from app.api.v1.closed_lobbies import ClosedLobbySummaryView, lobby_summaries
+from app.api.v1.court_views import ChosenCourtView, build_chosen_court_view
 from app.core.config import Settings, get_settings
 from app.infrastructure.database.dependency import get_session
 from app.modules.closed_lobbies.models import (
@@ -103,6 +104,9 @@ class LobbySummary(BaseModel):
     scheduled_start_at: datetime
     scheduled_end_at: datetime
     duration_minutes: int
+    venue_id: UUID | None = None
+    space_id: UUID | None = None
+    court: ChosenCourtView | None = None
 
 
 class ClosedLobbyQueueSummary(BaseModel):
@@ -179,6 +183,17 @@ def _error(status_code: int, code: str) -> HTTPException:
 
 def _entry_response(session: Session, entry: QueueEntry) -> QueueEntryResponse:
     lobby = session.get(Lobby, entry.lobby_id) if entry.lobby_id else None
+    lobby_court = (
+        build_chosen_court_view(
+            session,
+            venue_id=lobby.organization_venue_id,
+            space_id=lobby.venue_space_id,
+            starts_at=lobby.scheduled_start_at,
+            ends_at=lobby.scheduled_end_at,
+        )
+        if lobby is not None
+        else None
+    )
     closed_lobby = (
         session.get(ClosedLobby, entry.closed_lobby_id) if entry.closed_lobby_id else None
     )
@@ -200,6 +215,9 @@ def _entry_response(session: Session, entry: QueueEntry) -> QueueEntryResponse:
                 scheduled_start_at=lobby.scheduled_start_at,
                 scheduled_end_at=lobby.scheduled_end_at,
                 duration_minutes=lobby.duration_minutes,
+                venue_id=lobby.organization_venue_id,
+                space_id=lobby.venue_space_id,
+                court=lobby_court,
             )
             if lobby is not None
             else None

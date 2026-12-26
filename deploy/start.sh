@@ -84,15 +84,16 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 \
 # Worker de notificações (Outbox -> Expo Push), processo separado da API.
 python -m workers.notification_dispatch &
 
-# Worker de fechamento/virada de temporada. Fecha a temporada expirada e abre a
-# seguinte: apos a 2026-Q4 legada, a proxima e T1 (Temporada 1), com a trilha
-# nova (11 niveis, 2.400 XP e cards), e depois T2, T3... sequenciais. Sem este
-# processo a temporada nova nao e criada na virada e /progress/track pode
-# responder season_not_found. Intervalo de 600s (10 min): o gap maximo sem
-# temporada na virada fica curto sem consultar o Neon o tempo todo. Roda em
-# background com JOGA_DATABASE_URL (o unset acima ja removeu a URL de
-# migracao); se falhar, nao derruba a API nem o Caddy.
-python -m scripts.close_seasons --loop --interval 600 &
+# Ciclo automático das rotinas centrais (Q-159): prazos de reservas, matchmaking,
+# partidas/resultados, MMR, fechamento de temporada (substitui o loop standalone
+# de close_seasons; a virada 2026-Q4 legada -> T1 -> T2... continua automática),
+# passe mensal, retry de webhooks, repasses, reativação de suspensões e
+# analytics. Roda em background a cada 300s por padrão
+# (JOGA_AUTOMATION_CYCLE_INTERVAL_SECONDS), com timeout por rotina
+# (JOGA_AUTOMATION_CYCLE_ROUTINE_TIMEOUT_SECONDS) e sem sobrepor ciclos. Usa
+# JOGA_DATABASE_URL (o unset acima já removeu a URL de migração); se falhar,
+# não derruba a API nem o Caddy. Avisos push continuam no worker dedicado acima.
+python -m workers.automatic_cycle &
 
 # Espera a API ficar pronta antes de abrir a porta publica. Sem isso, o health
 # check do Render recebe 502 do Caddy durante o cold start (migracoes + import)

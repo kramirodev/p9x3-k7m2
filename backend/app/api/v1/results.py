@@ -74,6 +74,11 @@ class ReviewSummary(BaseModel):
     reason: str
 
 
+class MyConfirmation(BaseModel):
+    outcome: str
+    submitted_at: datetime
+
+
 class ResultView(BaseModel):
     match_id: UUID
     state: str
@@ -85,6 +90,9 @@ class ResultView(BaseModel):
     quorum: int | None
     valid_votes: int | None
     can_vote: bool
+    is_captain: bool = False
+    can_confirm: bool = False
+    my_confirmation: MyConfirmation | None = None
     my_vote: MyVote | None
     aggregate_visible: bool
     aggregate: Aggregate | None
@@ -265,6 +273,8 @@ def get_result(
         raise _error("match_not_found", status.HTTP_404_NOT_FOUND) from None
 
     round_row = service.current_round(match.id)
+    participant = service.participant_for_user(match.id, current.user_id)
+    is_captain = bool(participant is not None and participant.is_captain)
     if round_row is None:
         return ResultView(
             match_id=match.id,
@@ -277,6 +287,9 @@ def get_result(
             quorum=None,
             valid_votes=None,
             can_vote=False,
+            is_captain=is_captain,
+            can_confirm=False,
+            my_confirmation=None,
             my_vote=None,
             aggregate_visible=False,
             aggregate=None,
@@ -291,13 +304,14 @@ def get_result(
     votes = service.effective_votes(round_row)
     my_report = service.my_vote(round_row, current.user_id)
     eligible = service.eligible_for_user(match.id, current.user_id)
-    can_vote = bool(
-        eligible
-        and round_row.status == "OPEN"
+    round_open = bool(
+        round_row.status == "OPEN"
         and match.state == "RESULT_PENDING"
         and now <= ensure_utc(round_row.deadline)
-        and (round_row.round_number == 2 or my_report is None)
     )
+    can_vote = bool(eligible and round_open and (round_row.round_number == 2 or my_report is None))
+    my_confirmation = service.my_confirmation(round_row, current.user_id) if is_captain else None
+    can_confirm = bool(is_captain and eligible and round_open and my_confirmation is None)
 
     aggregate = None
     confirmations = None
@@ -340,6 +354,16 @@ def get_result(
         quorum=round_row.quorum,
         valid_votes=round_row.valid_votes if closed else len(votes),
         can_vote=can_vote,
+        is_captain=is_captain,
+        can_confirm=can_confirm,
+        my_confirmation=(
+            MyConfirmation(
+                outcome=my_confirmation.outcome,
+                submitted_at=my_confirmation.submitted_at,
+            )
+            if my_confirmation is not None
+            else None
+        ),
         my_vote=(
             MyVote(outcome=my_report.outcome, submitted_at=my_report.submitted_at)
             if my_report is not None

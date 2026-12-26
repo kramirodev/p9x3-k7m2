@@ -8,10 +8,15 @@ import { useNav, useTheme } from '../state/context';
 import { profileTagLabel } from '../state/profileState';
 import {
   HONOR_MAX,
+  clearHonorRecord,
   honorRecordFor,
+  honorRecordFromServer,
+  honorSkipConfirmed,
+  honorSubmissionConfirmed,
   honorWindowStatus,
   saveHonorRecord,
   toggleHonorSelection,
+  type HonorRecord,
 } from '../state/honor';
 import { PlayerAvatar } from '../ui/PlayerAvatar';
 import { identityFromSeed } from '../ui/identity';
@@ -34,9 +39,9 @@ import { displayFamily } from '../ui/theme';
 type SubmitState = 'idle' | 'sending' | 'sent' | 'unavailable' | 'error';
 
 /**
- * Honra pós-partida. A janela é 48h depois do encerramento; o backend ainda é
- * PLANNED (ADR 0084), então o envio tenta `/matches/{id}/honors` e, se a rota
- * não existir, mostra "em breve" sem inventar honra, contagem pública ou MMR.
+ * Honra pós-partida (ADR 0084). A janela é 48h depois do encerramento; o
+ * servidor é a autoridade: o estado é recarregado de `/matches/{id}/honors` e
+ * a tela só confirma envio/pulo depois da resposta e da releitura do servidor.
  */
 export function HonorScreen() {
   const nav = useNav();
@@ -46,12 +51,12 @@ export function HonorScreen() {
   const stored = matchId ? matches.find((item) => item.id === matchId) : undefined;
   const [match, setMatch] = useState<MatchSummary | null>(stored ?? null);
   const [loading, setLoading] = useState(!stored && !!matchId && !!session);
-  const [selected, setSelected] = useState<string[]>(
-    () => honorRecordFor(matchId)?.playerIds ?? [],
-  );
+  const initialRecord = honorRecordFor(matchId);
+  const [selected, setSelected] = useState<string[]>(() => initialRecord?.playerIds ?? []);
+  const [record, setRecord] = useState<HonorRecord | null>(() => initialRecord);
+  const [stateLoading, setStateLoading] = useState(!!matchId && !!session);
   const [submitState, setSubmitState] = useState<SubmitState>('idle');
   const [error, setError] = useState<string | null>(null);
-  const record = honorRecordFor(matchId);
 
   useEffect(() => {
     if (match || !matchId || !session) {
@@ -76,6 +81,43 @@ export function HonorScreen() {
     };
   }, [match, matchId, session]);
 
+  useEffect(() => {
+    if (!matchId || !session) {
+      return;
+    }
+    let active = true;
+    api.matches
+      .honorState(session.accessToken, matchId)
+      .then((state) => {
+        if (!active) {
+          return;
+        }
+        const next = honorRecordFromServer(state);
+        if (next) {
+          saveHonorRecord(matchId, next.playerIds, next.status);
+          setRecord(next);
+          setSelected(next.playerIds);
+        } else {
+          clearHonorRecord(matchId);
+          setRecord(null);
+          setSelected([]);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setError('Não foi possível consultar suas honras no servidor.');
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setStateLoading(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [matchId, session]);
+
   const status = honorWindowStatus(match);
   const myTeam =
     match?.participants?.find((item) => item.user_id === (profile?.user_id ?? session?.userId))
@@ -85,6 +127,7 @@ export function HonorScreen() {
     const order = (team: number) => (myTeam != null && team === myTeam ? 0 : 1);
     return list.sort((left, right) => order(left.team) - order(right.team));
   }, [match?.participants, myTeam]);
+  const busy = submitState === 'sending';
   const readOnly = submitState === 'sent' || record?.status === 'sent';
   const skipped = record?.status === 'skipped';
   const selectedNames = selected
@@ -92,19 +135,83 @@ export function HonorScreen() {
     .filter((name): name is string => !!name);
   const atLimit = selected.length >= HONOR_MAX;
 
-  const skip = () => {
-    if (matchId) {
-      saveHonorRecord(matchId, [], 'skipped');
+  const handleError = (cause: unknown) => {
+    const code = cause instanceof ApiError ? cause.code : '';
+    const missing =
+      (cause instanceof ApiError && (cause.status === 404 || cause.status === 405)) ||
+      code === 'not_found' ||
+      code === 'honors_unavailable';
+    if (missing) {
+      setSubmitState('unavailable');
+      return;
     }
-    nav.back();
+    if (code === 'honor_already_submitted') {
+      setError('Sua honra desta partida já foi registrada. Recarregue para ver o estado.');
+    } else if (code === 'honor_window_closed') {
+      setError('A janela de 48 horas para honrar esta partida já encerrou.');
+    } else if (code === 'network_unavailable' || code === 'request_timeout') {
+      setError('Sem conexão. Tente de novo quando voltar.');
+    } else {
+      setError('Não foi possível confirmar as honras agora.');
+    }
+    setSubmitState('error');
+  };
+
+  const syncServerState = async (expectedIds: readonly string[]): Promise<boolean> => {
+    if (!matchId || !session) {
+      return false;
+    }
+    const serverState = await api.matches.honorState(session.accessToken, matchId);
+    if (!honorSubmissionConfirmed(serverState, expectedIds)) {
+      return false;
+    }
+    const next = honorRecordFromServer(serverState);
+    if (next) {
+      saveHonorRecord(matchId, next.playerIds, next.status);
+      setRecord(next);
+      setSelected(next.playerIds);
+    }
+    return true;
+  };
+
+  const skip = async () => {
+    if (!matchId || busy) {
+      return;
+    }
+    if (!session) {
+      nav.toast('Entre na sua conta para pular a honra.');
+      return;
+    }
+    setSubmitState('sending');
+    setError(null);
+    try {
+      const response = await api.matches.honor(session.accessToken, matchId, []);
+      const serverState = honorSkipConfirmed(response)
+        ? await api.matches.honorState(session.accessToken, matchId)
+        : null;
+      if (!serverState || !honorSkipConfirmed(serverState)) {
+        setError('O servidor não confirmou o pulo desta honra. Tente novamente.');
+        setSubmitState('error');
+        return;
+      }
+      const next = honorRecordFromServer(serverState);
+      if (next) {
+        saveHonorRecord(matchId, next.playerIds, next.status);
+        setRecord(next);
+        setSelected([]);
+      }
+      setSubmitState('idle');
+    } catch (cause) {
+      handleError(cause);
+    }
   };
 
   const submit = async () => {
-    if (!matchId || readOnly || submitState === 'sending') {
+    if (!matchId || readOnly || busy) {
       return;
     }
     if (selected.length === 0) {
-      skip();
+      await skip();
       return;
     }
     if (!session) {
@@ -114,29 +221,24 @@ export function HonorScreen() {
     setSubmitState('sending');
     setError(null);
     try {
-      await api.matches.honor(session.accessToken, matchId, selected);
-      saveHonorRecord(matchId, selected, 'sent');
-      setSubmitState('sent');
-    } catch (cause) {
-      const code = cause instanceof ApiError ? cause.code : '';
-      const missing =
-        (cause instanceof ApiError && (cause.status === 404 || cause.status === 405)) ||
-        code === 'not_found' ||
-        code === 'honors_unavailable';
-      if (missing) {
-        setSubmitState('unavailable');
+      const response = await api.matches.honor(session.accessToken, matchId, selected);
+      if (!honorSubmissionConfirmed(response, selected)) {
+        setError('O servidor não registrou as honras escolhidas. Nenhuma honra foi confirmada.');
+        setSubmitState('error');
         return;
       }
-      if (code === 'network_unavailable' || code === 'request_timeout') {
-        setError('Sem conexão. Tente de novo quando voltar.');
-      } else {
-        setError('Não foi possível enviar as honras agora.');
+      if (!(await syncServerState(selected))) {
+        setError('Não foi possível confirmar as honras no servidor. Tente novamente.');
+        setSubmitState('error');
+        return;
       }
-      setSubmitState('error');
+      setSubmitState('sent');
+    } catch (cause) {
+      handleError(cause);
     }
   };
 
-  if (loading) {
+  if (loading || stateLoading) {
     return (
       <Page brandHeader title="Honrar jogadores">
         <SkeletonSwap loading skeleton={<LoadingState label="Abrindo a partida." variant="list" />}>
@@ -217,7 +319,7 @@ export function HonorScreen() {
             <Btn tone="primary" onPress={() => void submit()} disabled={submitState === 'sending'}>
               {submitState === 'sending' ? 'Enviando…' : 'Honrar'}
             </Btn>
-            <TextBtn muted onPress={skip}>
+            <TextBtn muted onPress={() => void skip()}>
               Pular
             </TextBtn>
           </View>

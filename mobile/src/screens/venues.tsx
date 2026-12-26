@@ -15,10 +15,18 @@ import type {
 } from '../api/types';
 import { useApp } from '../state/app';
 import { lobbyIdFromQueue } from '../state/queueState';
-import { lobbyChatReportResultOpen } from '../state/lobbyChat';
 import { CASUAL_NO_OP_NOTICE } from '../state/ceremonies';
 import { eloFromProgress } from '../state/elo';
 import { honorRecordFor, honorWindowStatus } from '../state/honor';
+import {
+  canConfirmCaptainNow,
+  canContestResult,
+  isResultOutcome,
+  resultOutcomeAt,
+  resultOutcomeIndex,
+  resultVoteRoute,
+  shouldConfirmCaptain,
+} from '../state/results';
 import { matchOriginDetailLabel, matchOriginLabel } from '../state/matchOrigin';
 import {
   MATCH_TABS,
@@ -133,6 +141,19 @@ function toastError(nav: ToastNav, error: unknown, shortage?: TicketShortage) {
       too_far: 'Você está longe demais da quadra para confirmar a presença.',
       low_accuracy: 'O GPS do aparelho não tem precisão suficiente. Tente novamente.',
       pre_check_in_required: 'Faça o pré-check-in antes de confirmar a presença.',
+      result_window_not_open: 'O prazo para relatar o resultado ainda não abriu.',
+      result_window_closed: 'O prazo para relatar o resultado já encerrou.',
+      round_not_open: 'Esta rodada de votação não está mais aberta.',
+      ineligible_participant: 'Você não está elegível para votar neste resultado.',
+      result_report_already_submitted: 'Você já enviou seu voto desta rodada.',
+      draw_not_allowed: 'Este formato não permite empate.',
+      not_captain: 'Somente o capitão da partida pode confirmar o resultado.',
+      captain_confirmation_already_submitted: 'O capitão já confirmou este resultado nesta rodada.',
+      dispute_not_found: 'Disputa não encontrada.',
+      evidence_window_closed: 'A janela para enviar evidência nesta disputa já encerrou.',
+      evidence_already_submitted: 'Você já enviou uma evidência nesta disputa.',
+      evidence_empty: 'Escreva uma justificativa antes de enviar.',
+      evidence_too_long: 'A justificativa passa do limite de 2.000 caracteres.',
     };
     if (map[error.code]) {
       nav.toast(map[error.code]);
@@ -2327,160 +2348,409 @@ function ResultSelection({
   );
 }
 
-function ReportResult() {
+function ResultVoteScreen({ secondRoundOnly = false }: { secondRoundOnly?: boolean }) {
   const nav = useNav();
   const { session, matches, primaryFormatId, loadRating } = useApp();
-  const [selected, setSelected] = useState(0);
-  const match = matches.find((item) => item.id === nav.params.matchId) ?? matches[0];
+  const paramMatchId = typeof nav.params.matchId === 'string' ? nav.params.matchId : null;
+  const matchId = paramMatchId ?? matches[0]?.id ?? null;
+  const match = matches.find((item) => item.id === matchId) ?? null;
   const [result, setResult] = useState<ResultView | null>(null);
+  const [loading, setLoading] = useState(!!(session && matchId));
+  const [selected, setSelected] = useState(0);
   const [busy, setBusy] = useState(false);
+
   useEffect(() => {
-    if (session && match) {
-      api.results
-        .get(session.accessToken, match.id)
-        .then(setResult)
-        .catch(() => undefined);
+    if (!session || !matchId) {
+      return;
     }
-  }, [session, match]);
-  if (match && !lobbyChatReportResultOpen(match.state)) {
+    let active = true;
+    api.results
+      .get(session.accessToken, matchId)
+      .then((value) => {
+        if (!active) {
+          return;
+        }
+        setResult(value);
+        setSelected(resultOutcomeIndex(value.my_vote?.outcome));
+      })
+      .catch(() => {
+        if (active) {
+          setResult(null);
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [matchId, session]);
+
+  if (loading) {
     return (
-      <Page brandHeader title="Como foi a partida?">
+      <Page brandHeader title={secondRoundOnly ? 'Segunda rodada' : 'Como foi a partida?'}>
+        <SkeletonSwap
+          loading
+          skeleton={<LoadingState label="Consultando o resultado." variant="cards" />}
+        >
+          {null}
+        </SkeletonSwap>
+      </Page>
+    );
+  }
+
+  if (!result) {
+    return (
+      <Page brandHeader title={secondRoundOnly ? 'Segunda rodada' : 'Como foi a partida?'}>
         <StateScreen
-          icon="clock"
-          title="A partida ainda não foi encerrada"
-          text="O relato do resultado abre depois que a partida termina."
+          icon="alert"
+          title="Resultado indisponível"
+          text="Não foi possível consultar o estado do resultado no servidor."
           actions={
-            <Btn tone="ghost" back>
-              Voltar
+            <Btn tone="primary" onPress={() => nav.replace('matches')}>
+              Ver partidas
             </Btn>
           }
         />
       </Page>
     );
   }
+
+  const round = result.round ?? 1;
+  const isSecondRound = result.round === 2 && result.round_status === 'OPEN';
+  const roundOpen = result.round_status === 'OPEN';
+  if (secondRoundOnly && !isSecondRound) {
+    return (
+      <Page brandHeader title="Segunda rodada">
+        <StateScreen
+          icon="clock"
+          title="Segunda rodada não está aberta"
+          text={
+            roundOpen
+              ? 'A votação atual é da primeira rodada. Abra o resultado para continuar.'
+              : 'A segunda votação só fica disponível quando o servidor abre a segunda rodada.'
+          }
+          actions={
+            <Btn
+              tone="primary"
+              onPress={() => nav.replace('result-review', matchId ? { matchId } : undefined)}
+            >
+              Ver resultado
+            </Btn>
+          }
+        />
+      </Page>
+    );
+  }
+
+  if (!result.can_vote || !roundOpen) {
+    return (
+      <Page brandHeader title={isSecondRound ? 'Segunda rodada' : 'Como foi a partida?'}>
+        <StateScreen
+          icon="clock"
+          title={
+            !roundOpen
+              ? 'Votação encerrada'
+              : result.my_vote
+                ? 'Voto já registrado'
+                : 'Não é possível votar agora'
+          }
+          text={
+            !roundOpen
+              ? 'O prazo desta rodada terminou. O resultado consolidado aparece na tela de resultado.'
+              : result.my_vote
+                ? 'Você já enviou seu voto desta rodada.'
+                : 'O servidor não liberou a votação para você nesta rodada.'
+          }
+          actions={
+            <Btn
+              tone="primary"
+              onPress={() => nav.replace('result-review', matchId ? { matchId } : undefined)}
+            >
+              Ver resultado
+            </Btn>
+          }
+        />
+      </Page>
+    );
+  }
+
   const submit = async () => {
-    if (busy) {
+    if (busy || !session || !matchId) {
       return;
     }
     setBusy(true);
-    if (session && match) {
-      const outcome = selected === 0 ? 'TEAM_1' : selected === 1 ? 'DRAW' : 'TEAM_2';
-      try {
-        await api.results.submit(session.accessToken, match.id, result?.round ?? 1, outcome);
-        // O voto pode fechar o resultado no servidor; relê o rating confirmado
-        // para a cerimônia pós-partida (se o servidor ainda não fechou, o poll
-        // de partidas detecta a transição para FINALIZED depois).
-        if (primaryFormatId) {
-          await loadRating(primaryFormatId, { force: true }).catch(() => null);
+    const outcome = resultOutcomeAt(selected);
+    try {
+      await api.results.submit(session.accessToken, matchId, round, outcome);
+      let confirmationFailed = false;
+      if (shouldConfirmCaptain(result, round)) {
+        try {
+          await api.results.confirm(session.accessToken, matchId, round, outcome);
+        } catch (error) {
+          confirmationFailed = !(
+            error instanceof ApiError && error.code === 'captain_confirmation_already_submitted'
+          );
         }
-        nav.reset('matches');
-      } catch (error) {
-        toastError(nav, error);
-      } finally {
-        setBusy(false);
       }
-      return;
+      // O voto pode fechar o resultado no servidor; relê o rating confirmado
+      // para a cerimônia pós-partida.
+      if (round === 1 && primaryFormatId) {
+        await loadRating(primaryFormatId, { force: true }).catch(() => null);
+      }
+      nav.replace('result-review', { matchId });
+      if (confirmationFailed) {
+        nav.toast(
+          'Voto registrado, mas a confirmação do capitão não foi confirmada. Tente confirmar na tela do resultado.',
+        );
+      }
+    } catch (error) {
+      toastError(nav, error);
+      setBusy(false);
     }
-    setBusy(false);
-    nav.reset('matches');
   };
+
   return (
-    <Page brandHeader title="Como foi a partida?">
+    <Page brandHeader title={isSecondRound ? 'Segunda rodada' : 'Como foi a partida?'}>
       <Txt variant="lead">
         {match
           ? `${shortDateTime(match.scheduled_start_at)} · ${match.state.replaceAll('_', ' ')}`
-          : 'Partida não carregada'}
+          : `Rodada ${round}`}
       </Txt>
-      <ResultSelection selected={selected} setSelected={setSelected} />
+      {isSecondRound ? (
+        <Card tone="orange">
+          <Txt variant="h3">A primeira votação não fechou um resultado único</Txt>
+          <Txt variant="tiny" style={{ marginTop: 6 }}>
+            O histórico anterior foi preservado. Escolha novamente; você pode confirmar ou corrigir
+            até o prazo.
+          </Txt>
+        </Card>
+      ) : null}
+      <ResultSelection selected={selected} setSelected={setSelected} second={isSecondRound} />
       <TimerCard
-        label="Prazo de relato"
-        value={result?.deadline ? timeOnly(result.deadline) : '--:--'}
-        note={result ? `rodada ${result.round ?? 1}` : 'aguardando resultado'}
+        label={isSecondRound ? 'Segunda rodada' : 'Prazo de relato'}
+        value={result.deadline ? timeOnly(result.deadline) : '--:--'}
+        note={isSecondRound ? `rodada 2 · sem terceira rodada` : `rodada ${round}`}
         tone="on"
       />
       <Notice tone="blue" icon="info">
         Votos são visíveis aos participantes.
       </Notice>
-      <Btn tone="primary" onPress={submit} disabled={busy}>
-        {busy ? 'Enviando…' : 'Enviar voto'}
+      <Btn tone="primary" onPress={() => void submit()} disabled={busy}>
+        {busy ? 'Enviando…' : isSecondRound ? 'Confirmar voto' : 'Enviar voto'}
       </Btn>
     </Page>
   );
 }
 
+function ReportResult() {
+  return <ResultVoteScreen />;
+}
+
 function ResultSecondRound() {
-  const nav = useNav();
-  const { session, matches } = useApp();
-  const [selected, setSelected] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const match = matches.find((item) => item.id === nav.params.matchId) ?? matches[0];
-  const submit = async () => {
-    if (busy) {
-      return;
-    }
-    setBusy(true);
-    if (session && match) {
-      const outcome = selected === 0 ? 'TEAM_1' : selected === 1 ? 'DRAW' : 'TEAM_2';
-      try {
-        await api.results.submit(session.accessToken, match.id, 2, outcome);
-      } catch (error) {
-        toastError(nav, error);
-        setBusy(false);
-        return;
-      }
-    }
-    setBusy(false);
-    nav.replace('result-review');
-  };
-  return (
-    <Page brandHeader title="Segunda rodada">
-      <TimerCard
-        label="Segunda rodada"
-        value="04:12"
-        note="5 min · sem terceira rodada"
-        tone="on"
-      />
-      <Card tone="orange">
-        <Txt variant="h3">A primeira votação ficou exatamente em 50%</Txt>
-        <Txt variant="tiny" style={{ marginTop: 6 }}>
-          O histórico anterior foi preservado. Escolha novamente; você pode confirmar ou corrigir.
-        </Txt>
-      </Card>
-      <ResultSelection selected={selected} setSelected={setSelected} second />
-      <Btn tone="primary" onPress={submit} disabled={busy}>
-        {busy ? 'Confirmando…' : 'Confirmar voto'}
-      </Btn>
-    </Page>
-  );
+  return <ResultVoteScreen secondRoundOnly />;
 }
 
 function Dispute() {
   const nav = useNav();
   const { session, matches } = useApp();
+  const paramMatchId = typeof nav.params.matchId === 'string' ? nav.params.matchId : null;
+  const matchId = paramMatchId ?? matches[0]?.id ?? null;
+  const [result, setResult] = useState<ResultView | null>(null);
+  const [existingText, setExistingText] = useState<string | null>(null);
+  const [loading, setLoading] = useState(!!(session && matchId));
+  const [failed, setFailed] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [understood, setUnderstood] = useState(false);
-  const match = matches.find((item) => item.id === nav.params.matchId) ?? matches[0];
-  const submit = async () => {
-    if (busy) {
+
+  useEffect(() => {
+    if (!session || !matchId) {
       return;
     }
-    setBusy(true);
-    if (session && match) {
+    let active = true;
+    const load = async () => {
       try {
-        const result = await api.results.get(session.accessToken, match.id);
-        if (result.dispute_id) {
-          await api.results.submitEvidence(session.accessToken, match.id, result.dispute_id, text);
+        const value = await api.results.get(session.accessToken, matchId);
+        let mine: string | null = null;
+        if (canContestResult(value) && value.dispute_id) {
+          try {
+            const evidence = await api.results.myEvidence(
+              session.accessToken,
+              matchId,
+              value.dispute_id,
+            );
+            mine = evidence.text;
+          } catch (error) {
+            if (!(error instanceof ApiError && error.status === 404)) {
+              throw error;
+            }
+          }
         }
-      } catch (error) {
-        toastError(nav, error);
-        setBusy(false);
-        return;
+        if (!active) {
+          return;
+        }
+        setResult(value);
+        setExistingText(mine);
+      } catch {
+        if (active) {
+          setFailed(true);
+          setResult(null);
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
       }
+    };
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [matchId, reloadTick, session]);
+
+  const submit = async () => {
+    if (
+      busy ||
+      !session ||
+      !matchId ||
+      !result ||
+      !canContestResult(result) ||
+      !result.dispute_id
+    ) {
+      return;
     }
-    setBusy(false);
-    nav.replace('result-review');
+    if (!text.trim()) {
+      nav.toast('Escreva uma justificativa antes de enviar.');
+      return;
+    }
+    const disputeId = result.dispute_id;
+    setBusy(true);
+    try {
+      await api.results.submitEvidence(session.accessToken, matchId, disputeId, text);
+      try {
+        const mine = await api.results.myEvidence(session.accessToken, matchId, disputeId);
+        if (mine.evidence_id) {
+          nav.replace('result-review', { matchId });
+          nav.toast('Evidência registrada na disputa.', 'success');
+          return;
+        }
+      } catch {
+        // Sem confirmação de leitura: recarrega o estado real antes de afirmar sucesso.
+      }
+      setBusy(false);
+      setReloadTick((tick) => tick + 1);
+      nav.toast('Não foi possível confirmar a evidência no servidor. Recarregando o estado.');
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'evidence_already_submitted') {
+        setReloadTick((tick) => tick + 1);
+        nav.toast('Você já enviou uma evidência nesta disputa.', 'info');
+      } else if (error instanceof ApiError && error.code === 'evidence_window_closed') {
+        setReloadTick((tick) => tick + 1);
+        nav.toast('A janela para enviar evidência nesta disputa já encerrou.');
+      } else {
+        toastError(nav, error);
+      }
+      setBusy(false);
+    }
   };
+
+  if (loading) {
+    return (
+      <Page brandHeader title="Abrir disputa">
+        <SkeletonSwap
+          loading
+          skeleton={<LoadingState label="Consultando a disputa." variant="cards" />}
+        >
+          {null}
+        </SkeletonSwap>
+      </Page>
+    );
+  }
+
+  if (failed || !result) {
+    return (
+      <Page brandHeader title="Abrir disputa">
+        <StateScreen
+          icon="alert"
+          title="Disputa indisponível"
+          text="Não foi possível consultar o estado do resultado no servidor."
+          actions={
+            <>
+              <Btn
+                tone="primary"
+                onPress={() => {
+                  setLoading(true);
+                  setFailed(false);
+                  setReloadTick((tick) => tick + 1);
+                }}
+              >
+                Tentar novamente
+              </Btn>
+              <Btn
+                tone="ghost"
+                onPress={() => nav.replace('result-review', matchId ? { matchId } : undefined)}
+              >
+                Ver resultado
+              </Btn>
+            </>
+          }
+        />
+      </Page>
+    );
+  }
+
+  if (!canContestResult(result)) {
+    return (
+      <Page brandHeader title="Abrir disputa">
+        <StateScreen
+          icon="shield"
+          title="Sem disputa aberta"
+          text="A contestação só fica disponível quando o resultado entra em disputa e a revisão está pendente."
+          actions={
+            <>
+              <Btn
+                tone="primary"
+                onPress={() => nav.replace('result-review', matchId ? { matchId } : undefined)}
+              >
+                Ver resultado
+              </Btn>
+              <Btn tone="ghost" go="support">
+                Falar com suporte
+              </Btn>
+            </>
+          }
+        />
+      </Page>
+    );
+  }
+
+  if (existingText != null) {
+    return (
+      <Page brandHeader title="Evidência enviada">
+        <Card tone="orange">
+          <Txt variant="h3">Justificativa registrada</Txt>
+          <Txt variant="tiny" style={{ marginTop: 6 }}>
+            {existingText}
+          </Txt>
+        </Card>
+        <Notice tone="blue" icon="shield">
+          Sua evidência é privada e já foi recebida pelo servidor. É permitida uma justificativa por
+          participante.
+        </Notice>
+        <Btn
+          tone="primary"
+          onPress={() => nav.replace('result-review', matchId ? { matchId } : undefined)}
+        >
+          Ver resultado
+        </Btn>
+      </Page>
+    );
+  }
+
   return (
     <Page brandHeader title="Abrir disputa">
       <Card tone="orange">
@@ -2502,7 +2772,11 @@ function Dispute() {
       <Check checked={understood} onChange={setUnderstood}>
         Entendo que a divisão fica congelada até a decisão.
       </Check>
-      <Btn tone="primary" onPress={submit} disabled={busy || !understood}>
+      <Btn
+        tone="primary"
+        onPress={() => void submit()}
+        disabled={busy || !understood || !text.trim()}
+      >
         {busy ? 'Enviando…' : 'Enviar disputa'}
       </Btn>
     </Page>
@@ -2515,6 +2789,8 @@ function ResultReview() {
   const matchId = typeof nav.params.matchId === 'string' ? nav.params.matchId : matches[0]?.id;
   const [result, setResult] = useState<ResultView | null>(null);
   const [loading, setLoading] = useState(!!(session && matchId));
+  const [reloadTick, setReloadTick] = useState(0);
+  const [confirming, setConfirming] = useState(false);
   const reviewMatch = matches.find((item) => item.id === matchId) ?? null;
   const casualClosedLobby = !!reviewMatch?.closed_lobby_id;
   const ratingRefreshedFor = useRef<string | null>(null);
@@ -2539,7 +2815,7 @@ function ResultReview() {
     return () => {
       active = false;
     };
-  }, [matchId, session]);
+  }, [matchId, reloadTick, session]);
 
   // Resultado final confirmado: relê o rating do servidor (força rede) para a
   // cerimônia pós-partida comparar com o último valor confirmado. Lobby
@@ -2589,6 +2865,29 @@ function ResultReview() {
     );
   }
   const votes = result.aggregate?.valid_votes ?? result.valid_votes;
+  const voteRoute = resultVoteRoute(result);
+  const contestOpen = canContestResult(result);
+  const confirmCaptain = async () => {
+    if (!session || !matchId || !result || confirming) {
+      return;
+    }
+    const outcome = result.my_vote?.outcome ?? result.my_confirmation?.outcome;
+    const round = result.round;
+    if (!isResultOutcome(outcome) || round == null) {
+      nav.toast('Não há voto registrado para confirmar nesta rodada.');
+      return;
+    }
+    setConfirming(true);
+    try {
+      await api.results.confirm(session.accessToken, matchId, round, outcome);
+      setReloadTick((tick) => tick + 1);
+      nav.toast('Confirmação do capitão registrada.', 'success');
+    } catch (error) {
+      toastError(nav, error);
+    } finally {
+      setConfirming(false);
+    }
+  };
   return (
     <Page brandHeader title="Resultado">
       <SkeletonSwap
@@ -2604,18 +2903,30 @@ function ResultReview() {
               : 'A partida não altera a divisão até a decisão.'
           }
           actions={
-            result.can_vote ? (
-              <Btn
-                tone="primary"
-                onPress={() => nav.go('report-result', matchId ? { matchId } : undefined)}
-              >
-                Relatar resultado
-              </Btn>
-            ) : (
-              <Btn tone="primary" go="matches">
-                Ver partidas
-              </Btn>
-            )
+            <View style={{ gap: 8, alignSelf: 'stretch' }}>
+              {voteRoute ? (
+                <Btn
+                  tone="primary"
+                  onPress={() => nav.go(voteRoute, matchId ? { matchId } : undefined)}
+                >
+                  {result.round === 2 ? 'Votar na segunda rodada' : 'Relatar resultado'}
+                </Btn>
+              ) : (
+                <Btn tone="primary" go="matches">
+                  Ver partidas
+                </Btn>
+              )}
+              {contestOpen && matchId ? (
+                <Btn tone="ghost" onPress={() => nav.go('dispute', { matchId })}>
+                  Contestar resultado
+                </Btn>
+              ) : null}
+              {contestOpen ? (
+                <Btn tone="ghost" go="support">
+                  Falar sobre a disputa
+                </Btn>
+              ) : null}
+            </View>
           }
         />
         <Card>
@@ -2628,6 +2939,22 @@ function ResultReview() {
             value={result.my_vote ? result.my_vote.outcome.replaceAll('_', ' ') : 'não registrado'}
           />
         </Card>
+        {canConfirmCaptainNow(result) ? (
+          <Card>
+            <Txt variant="h3">Confirmação do capitão</Txt>
+            <Txt variant="tiny" style={{ marginTop: 4 }}>
+              Como capitão, confirme o resultado desta rodada. A confirmação é um registro separado
+              e não conta como voto adicional.
+            </Txt>
+            <Btn tone="primary" onPress={() => void confirmCaptain()} disabled={confirming}>
+              {confirming ? 'Confirmando…' : 'Confirmar resultado como capitão'}
+            </Btn>
+          </Card>
+        ) : result.my_confirmation ? (
+          <Notice tone="blue" icon="check">
+            {`Confirmação do capitão registrada: ${result.my_confirmation.outcome.replaceAll('_', ' ')}.`}
+          </Notice>
+        ) : null}
         <Notice tone="blue" icon="shield">
           A divisão só muda depois do resultado fechado. Evidências e votos de terceiros não são
           expostos.
@@ -2636,11 +2963,6 @@ function ResultReview() {
           <Notice tone="blue" icon="info">
             {CASUAL_NO_OP_NOTICE}
           </Notice>
-        ) : null}
-        {result.dispute_id ? (
-          <Btn tone="ghost" go="support">
-            Falar sobre a disputa
-          </Btn>
         ) : null}
       </SkeletonSwap>
     </Page>
@@ -2657,7 +2979,10 @@ function nextMatchAction(match: MatchSummary): { label: string; go: string } | n
     return { label: 'Confirmar presença', go: 'lobby-t1' };
   }
   if (match.state === 'RESULT_PENDING' || match.state === 'DISPUTED') {
-    return { label: 'Relatar resultado', go: 'report-result' };
+    return {
+      label: match.state === 'DISPUTED' ? 'Ver contestação' : 'Relatar resultado',
+      go: 'result-review',
+    };
   }
   if (match.state === 'FINALIZED') {
     const canHonor = honorWindowStatus(match) === 'open' && !honorRecordFor(match.id);
@@ -3112,6 +3437,14 @@ function MatchDetail() {
     }
     nav.reset('matches');
   };
+  const targetMatchId = match?.id ?? matchId;
+  const footerLinks: { label: string; go: string | null }[] = [
+    ...(canContestResult(result) && targetMatchId
+      ? [{ label: 'Contestar resultado', go: 'dispute' }]
+      : []),
+    { label: 'Compartilhar', go: null },
+    { label: 'Suporte', go: 'support' },
+  ];
   return (
     <Page
       brandHeader
@@ -3128,16 +3461,12 @@ function MatchDetail() {
               justifyContent: 'space-between',
             }}
           >
-            {[
-              { label: 'Contestar resultado', go: 'dispute' },
-              { label: 'Compartilhar', go: null },
-              { label: 'Suporte', go: 'support' },
-            ].map((item) => (
+            {footerLinks.map((item) => (
               <Pressable
                 key={item.label}
                 onPress={() => {
                   if (item.go) {
-                    nav.go(item.go, { matchId: match?.id });
+                    nav.go(item.go, { matchId: targetMatchId });
                     return;
                   }
                   nav.openModal('share');
@@ -3770,8 +4099,8 @@ export const venueScreens: ScreenDef[] = [
   { id: 'substitute-called', tab: 'jogar', render: () => <SubstituteCalled /> },
   { id: 'no-show', tab: 'jogar', hidden: true, render: () => <NoShow /> },
   { id: 'report-result', tab: 'jogar', render: () => <ReportResult /> },
-  { id: 'result-second-round', tab: 'jogar', hidden: true, render: () => <ResultSecondRound /> },
-  { id: 'dispute', tab: 'jogar', hidden: true, render: () => <Dispute /> },
+  { id: 'result-second-round', tab: 'jogar', render: () => <ResultSecondRound /> },
+  { id: 'dispute', tab: 'jogar', render: () => <Dispute /> },
   { id: 'result-review', tab: 'jogar', render: () => <ResultReview /> },
   { id: 'matches', tab: 'partidas', render: () => <Matches /> },
   { id: 'match-detail', tab: 'partidas', immersive: true, render: () => <MatchDetail /> },

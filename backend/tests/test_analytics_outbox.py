@@ -36,6 +36,7 @@ from app.modules.profile.models import (
     UserRegion,
     UserSportProfile,
 )
+from tests.matchmaking_court_helpers import add_court
 from workers.analytics_outbox import AnalyticsOutboxWorker
 
 NOW = datetime(2026, 12, 8, 10, 0, tzinfo=UTC)
@@ -70,6 +71,7 @@ def make_format(session: Session, *, team_size: int = 2) -> SportFormat:
     )
     session.add(sport_format)
     session.flush()
+    add_court(session, sport_format)
     return sport_format
 
 
