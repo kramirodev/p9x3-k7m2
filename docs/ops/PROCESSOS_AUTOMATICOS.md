@@ -134,10 +134,12 @@ Resposta resumida:
 
 O worker de avisos dedicado aparece como `runner: dedicated` e **não** derruba
 o `status` geral; sem provedor configurado ele pode aparecer como `never`.
-O endpoint é somente leitura e não grava auditoria. A tela no painel web
-**não** foi implementada nesta entrega porque `web/node_modules` não existe
-neste ambiente e não era permitido instalar pacotes; o contrato está pronto
-para a área admin consumir.
+O endpoint é somente leitura e não grava auditoria. O painel web consome o
+contrato em `/admin/automation` (tela "Processos automáticos", link no menu
+administrativo), sob `AdminRoute`/`platform_admin`: mostra o estado geral, as
+rotinas do ciclo com as que precisam de atenção primeiro e o worker dedicado em
+bloco separado, sem exibir mensagem livre, stack ou detalhes brutos. A tela
+atualiza a cada 30 s e mantém a última leitura quando uma atualização falha.
 
 ## Custo e limitações
 

@@ -1185,6 +1185,56 @@ export interface ActivityEventFilters {
   limit?: number;
 }
 
+/** Estado de uma rotina ou do ciclo no último evento lido de `log_events`. */
+export type AutomationRoutineStatus =
+  "finished" | "failed" | "timeout" | "skipped" | "running" | "never";
+
+/** Estado geral calculado pelo backend para o ciclo automático. */
+export type AutomationHealthStatus = "ok" | "attention";
+
+/** Alias de leitura para o mesmo estado geral. */
+export type AutomationOverallStatus = AutomationHealthStatus;
+
+/** `cycle` = rotina do worker automático; `dedicated` = worker separado. */
+export type AutomationRunnerKind = "cycle" | "dedicated";
+
+export interface AutomationRoutineHealth {
+  name: string;
+  title: string;
+  job: string;
+  runner: AutomationRunnerKind;
+  status: AutomationRoutineStatus;
+  last_event_at: string | null;
+  last_run_at: string | null;
+  duration_ms: number | null;
+  error_code: string | null;
+  stale: boolean;
+  stale_after_seconds: number;
+  details: Record<string, unknown>;
+}
+
+export interface AutomationCycleHealth {
+  job: string;
+  status: AutomationRoutineStatus;
+  last_event_at: string | null;
+  last_run_at: string | null;
+  duration_ms: number | null;
+  stale: boolean;
+  stale_after_seconds: number;
+  details: Record<string, unknown>;
+}
+
+/** Resposta de `GET /admin/automation/health` (somente `platform_admin`). */
+export interface AutomationHealthResponse {
+  status: AutomationHealthStatus;
+  checked_at: string;
+  interval_seconds: number;
+  routine_timeout_seconds: number;
+  stale_after_seconds: number;
+  cycle: AutomationCycleHealth;
+  routines: AutomationRoutineHealth[];
+}
+
 /** Fonte de um cartão do painel de inteligência. */
 export type InsightsSource = "postgres" | "posthog";
 

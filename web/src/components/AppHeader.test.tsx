@@ -84,6 +84,7 @@ describe("AppHeader — moderação por capability", () => {
     expect(screen.queryByRole("link", { name: "Quadras" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Inteligência" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Monitoramento" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Processos automáticos" })).not.toBeInTheDocument();
   });
 
   it("mostra moderação e sino com moderation.read", () => {
@@ -128,6 +129,7 @@ describe("AppHeader — moderação por capability", () => {
     expect(screen.getByRole("link", { name: "Esportes" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Quadras" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Monitoramento" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Processos automáticos" })).toBeInTheDocument();
   });
 
   it("troca a senha autenticada com senha atual e nova", async () => {
@@ -224,6 +226,18 @@ describe("AppHeader — hierarquia da organização e da plataforma", () => {
     expect(screen.getByText("Gestão")).toBeInTheDocument();
   });
 
+  it("aponta processos automáticos na navegação e na trilha do admin", () => {
+    renderHeader(["platform.admin"], "/admin/automation");
+
+    const link = screen.getByRole("link", { name: "Processos automáticos" });
+    expect(link).toHaveAttribute("href", "/admin/automation");
+    expect(link).toHaveAttribute("aria-current", "page");
+
+    const trail = screen.getByRole("navigation", { name: "Trilha de navegação" });
+    expect(within(trail).getByText("Administração")).toBeInTheDocument();
+    expect(within(trail).getByText("Processos automáticos")).toBeInTheDocument();
+  });
+
   it("mantém a trilha do topbar nas áreas de administração", () => {
     renderHeader(["platform.admin"], "/admin/finance");
 
@@ -281,13 +295,13 @@ describe("AppHeader — hierarquia da organização e da plataforma", () => {
     expect(screen.getByRole("link", { name: "Moderação" })).toHaveFocus();
 
     await user.keyboard("{End}");
-    expect(screen.getByRole("link", { name: "Monitoramento" })).toHaveFocus();
+    expect(screen.getByRole("link", { name: "Processos automáticos" })).toHaveFocus();
 
     await user.keyboard("{Home}");
     expect(organizacoes).toHaveFocus();
 
     await user.keyboard("{ArrowUp}");
-    expect(screen.getByRole("link", { name: "Monitoramento" })).toHaveFocus();
+    expect(screen.getByRole("link", { name: "Processos automáticos" })).toHaveFocus();
   });
 });
 

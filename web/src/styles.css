@@ -7877,3 +7877,151 @@ dl.dialog-summary dd.dialog-summary__amount {
     white-space: normal;
   }
 }
+
+/* ---------- Processos automáticos: saúde das rotinas (Q-159) ---------- */
+
+.admin-automation {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.admin-automation .badge {
+  gap: 0.3rem;
+}
+
+.admin-automation__facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px;
+  margin: 0;
+  padding-top: 20px;
+  border-top: 1px solid var(--divider);
+}
+
+.admin-automation__facts dt {
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.admin-automation__facts dd {
+  margin: 0.25rem 0 0;
+  color: var(--ink);
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.admin-automation__facts small {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+
+.admin-automation__stale-error {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.admin-automation__list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-automation__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: 20px;
+  padding: 0.85rem 0;
+  border-bottom: 1px solid var(--divider);
+}
+
+.admin-automation__row:first-child {
+  padding-top: 0.1rem;
+}
+
+.admin-automation__row:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.admin-automation__identity {
+  min-width: 0;
+}
+
+.admin-automation__identity strong {
+  display: block;
+  color: var(--ink);
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.admin-automation__note {
+  display: block;
+  margin-top: 0.2rem;
+  color: var(--ink-muted);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.admin-automation__note code {
+  font-size: 0.76rem;
+}
+
+.admin-automation__when {
+  color: var(--ink);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.admin-automation__when small {
+  display: block;
+  margin-top: 0.1rem;
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+}
+
+@media (max-width: 960px) {
+  .admin-automation__facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .admin-automation__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 0.4rem;
+  }
+
+  .admin-automation__identity {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .admin-automation__when {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    text-align: left;
+  }
+
+  .admin-automation__row > .badge {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+  }
+}
