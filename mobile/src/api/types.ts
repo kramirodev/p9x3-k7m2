@@ -1659,6 +1659,123 @@ export type ClosedLobbyJoinRequest = {
   person: ClosedLobbyPerson;
 };
 
+/** Cédula congelada da enquete de categoria do lobby fechado (Q-162). */
+export type ClosedLobbyPollOption = {
+  code: string;
+  label: string;
+  tickets_per_seat: number;
+  is_public: boolean;
+  is_eligible: boolean;
+};
+
+export type ClosedLobbyPollWhoDecides = 'SYSTEM' | 'USERS';
+
+export type ClosedLobbyPollVote = {
+  user_id: string;
+  display_name: string | null;
+  tag: string;
+  avatar_url: string | null;
+  category: string;
+  who_decides: ClosedLobbyPollWhoDecides | string;
+  voted_at: string;
+};
+
+export type ClosedLobbyPollViewer = {
+  is_owner: boolean;
+  can_vote: boolean;
+  tickets_balance: number;
+  eligible_categories: Record<string, boolean>;
+};
+
+export type ClosedLobbyPollQuorum = {
+  eligible_participants: number;
+  category_eligible: number;
+  category_quorum: number;
+  who_decides_quorum: number;
+  category_votes: number;
+  who_decides_votes: number;
+  quorum_met: boolean;
+};
+
+export type ClosedLobbyPollTally = {
+  code: string;
+  votes: number;
+};
+
+export type ClosedLobbyPollResult = {
+  decision: 'DECIDED' | 'NO_QUORUM' | 'NO_MAJORITY' | string;
+  category: string | null;
+  who_decides: ClosedLobbyPollWhoDecides | string | null;
+  reason: string | null;
+  executed_at: string;
+  category_tally: ClosedLobbyPollTally[];
+  who_decides_tally: ClosedLobbyPollTally[];
+};
+
+export type ClosedLobbyPoll = {
+  id: string;
+  lobby_id: string;
+  status: 'OPEN' | 'CLOSED' | 'EXECUTED' | string;
+  opened_by: string;
+  opened_at: string;
+  closes_at: string;
+  duration_minutes: number;
+  options: ClosedLobbyPollOption[];
+  votes: ClosedLobbyPollVote[];
+  viewer: ClosedLobbyPollViewer;
+  quorum: ClosedLobbyPollQuorum;
+  result: ClosedLobbyPollResult | null;
+};
+
+export type ClosedLobbyPollVotePayload = {
+  category: string;
+  who_decides: ClosedLobbyPollWhoDecides;
+};
+
+export type ClosedLobbyCourtCandidate = {
+  venue_id: string;
+  venue_name: string;
+  city: string | null;
+  space_id: string;
+  space_name: string;
+  is_public: boolean;
+  price_cents: number;
+  price_per_seat_cents: number;
+  tickets_per_seat: number | null;
+  distance_km: number | null;
+};
+
+export type ClosedLobbyCourtChooser = 'SYSTEM' | 'USERS';
+
+export type ClosedLobbyCourtList = {
+  lobby_id: string;
+  category: string;
+  chooser: ClosedLobbyCourtChooser | string;
+  items: ClosedLobbyCourtCandidate[];
+  total: number;
+};
+
+export type ClosedLobbyCourtBooking = {
+  id: string;
+  status: string;
+  seats: number;
+  price_cents: number;
+  tickets_per_seat: number | null;
+};
+
+export type ClosedLobbyCourt = {
+  lobby_id: string;
+  status: string;
+  poll_id: string | null;
+  category: string | null;
+  chooser: ClosedLobbyCourtChooser | string | null;
+  selected_at: string | null;
+  court: ClosedLobbyCourtCandidate | null;
+  /** Quadra completa para o CourtInfoCard; ausente em respostas antigas. */
+  court_info?: ChosenCourtView | null;
+  booking: ClosedLobbyCourtBooking | null;
+};
+
 export type Substitute = {
   id: string;
   lobby_id: string;

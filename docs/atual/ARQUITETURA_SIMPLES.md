@@ -29,6 +29,8 @@ Para formar um grupo, a API exige jogadores suficientes/próximos para o formato
 
 Quadra pública é grátis por definição. Explorar serve para descobrir/localizar e consultar horários de funcionamento, não reservar quadra pública. Q-160 (código mergeado; validação Expo Go pendente): cadastro/publicação aceita preço zero e vitrine/detalhe exibem os horários; a exibição unificada como “Horário de funcionamento” está pendente (#391). Após a escolha do matchmaking, o app exibe a quadra no lobby/partida e no histórico/detalhe pelo `CourtInfoCard` (nome, endereço completo, fotos, “Abrir no mapa”, data/horário, custo e pública/privada; Q-155, código mergeado; validação Expo Go pendente).
 
+No lobby fechado, a votação de categoria e a escolha de quadra usam os endpoints de `closed-lobbies` e a tela `Quadra do lobby` (Q-162, código mergeado; validação Expo Go pendente). Categoria pública confirma o lobby e cria a partida; categoria privada reserva a quadra e para em “Aguardando rateio”, pois pagamento/rateio continuam fora do app.
+
 ## Onde ficam os dados principais
 
 | Informação | Responsabilidade principal |

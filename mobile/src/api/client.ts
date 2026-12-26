@@ -44,10 +44,14 @@ import type {
   ModerationReport,
   LobbyKeys,
   ClosedLobbyCreatePayload,
+  ClosedLobbyCourt,
+  ClosedLobbyCourtList,
   ClosedLobbyDetail,
   ClosedLobbyJoinRequest,
   ClosedLobbyList,
   ClosedLobbyListQuery,
+  ClosedLobbyPoll,
+  ClosedLobbyPollVotePayload,
   ClosedLobbySuggestion,
   HonorResult,
   MyClanRequest,
@@ -991,6 +995,47 @@ export const api = {
     },
     get(token: string, lobbyId: string) {
       return call<ClosedLobbyDetail>(`/closed-lobbies/${encodeURIComponent(lobbyId)}`, { token });
+    },
+    poll(token: string, lobbyId: string) {
+      return call<ClosedLobbyPoll>(`/closed-lobbies/${encodeURIComponent(lobbyId)}/poll`, {
+        token,
+      });
+    },
+    openPoll(token: string, lobbyId: string) {
+      return call<ClosedLobbyPoll>(`/closed-lobbies/${encodeURIComponent(lobbyId)}/poll`, {
+        method: 'POST',
+        token,
+      });
+    },
+    votePoll(token: string, lobbyId: string, payload: ClosedLobbyPollVotePayload) {
+      return call<ClosedLobbyPoll>(`/closed-lobbies/${encodeURIComponent(lobbyId)}/poll/vote`, {
+        method: 'POST',
+        body: payload,
+        token,
+      });
+    },
+    executePoll(token: string, lobbyId: string) {
+      return call<ClosedLobbyPoll>(`/closed-lobbies/${encodeURIComponent(lobbyId)}/poll/execute`, {
+        method: 'POST',
+        token,
+      });
+    },
+    courts(token: string, lobbyId: string) {
+      return call<ClosedLobbyCourtList>(`/closed-lobbies/${encodeURIComponent(lobbyId)}/courts`, {
+        token,
+      });
+    },
+    court(token: string, lobbyId: string) {
+      return call<ClosedLobbyCourt>(`/closed-lobbies/${encodeURIComponent(lobbyId)}/court`, {
+        token,
+      });
+    },
+    selectCourt(token: string, lobbyId: string, spaceId?: string | null) {
+      return call<ClosedLobbyCourt>(`/closed-lobbies/${encodeURIComponent(lobbyId)}/court`, {
+        method: 'POST',
+        body: spaceId ? { space_id: spaceId } : {},
+        token,
+      });
     },
     create(token: string, payload: ClosedLobbyCreatePayload) {
       return call<ClosedLobbyDetail>('/closed-lobbies', {

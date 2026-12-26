@@ -254,6 +254,7 @@ test('rótulos de modo, status, quadra e pedido são pt-BR', () => {
   assert.equal(lobbyStatusLabel('OPEN'), 'Aberto');
   assert.equal(lobbyStatusLabel('FULL'), 'Cheio');
   assert.equal(lobbyStatusLabel('CONFIRMED'), 'Confirmado');
+  assert.equal(lobbyStatusLabel('COURT_PENDING'), 'Aguardando rateio');
   assert.equal(lobbyStatusLabel('CANCELLED'), 'Cancelado');
   assert.equal(lobbyCourtLabel('PUBLIC'), 'Quadra pública');
   assert.equal(lobbyCourtLabel('PRIVATE'), 'Quadra privada');
@@ -284,6 +285,12 @@ test('erros de lobby viram texto curto sem código cru', () => {
   assert.match(lobbyErrorCopy('approval_required'), /aprova pedidos/);
   assert.match(lobbyErrorCopy('already_joined'), /já está/);
   assert.match(lobbyErrorCopy('insufficient_tickets'), /ingressos/);
+  assert.match(lobbyErrorCopy('poll_needs_participants'), /2 participantes/);
+  assert.match(lobbyErrorCopy('poll_window_open'), /ainda está aberta/);
+  assert.match(lobbyErrorCopy('court_space_unavailable'), /não está mais disponível/);
+  assert.match(lobbyErrorCopy('court_already_selected'), /já foi escolhida/);
+  assert.match(lobbyErrorCopy('poll_without_category'), /sem uma categoria/);
+  assert.match(lobbyErrorCopy('poll_not_eligible'), /entrou depois da abertura/);
   assert.equal(lobbyErrorCopy('codigo_novo'), 'Não foi possível agora. Tente de novo.');
   assert.doesNotMatch(lobbyErrorCopy('codigo_novo'), /codigo_novo/);
 });

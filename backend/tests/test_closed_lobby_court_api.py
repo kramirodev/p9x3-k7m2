@@ -327,6 +327,15 @@ def test_system_owner_selects_cheapest_and_creates_pending_booking(
     assert view["court"]["space_id"] == str(cheap.id)
     assert view["court"]["price_cents"] == 10_000
     assert view["court"]["tickets_per_seat"] == 5
+    info = view["court_info"]
+    assert info["venue_id"] == str(cheap.organization_venue_id)
+    assert info["space_id"] == str(cheap.id)
+    assert info["venue_name"] == "Venue Barata"
+    assert info["space_name"] == "Barata"
+    assert info["is_public"] is False
+    assert info["timezone"] == "UTC"
+    assert info["price_cents"] == 10_000
+    assert info["photos"] == []
     assert view["booking"]["status"] == "PAYMENT_PENDING"
     assert view["booking"]["tickets_per_seat"] == 5
 
@@ -510,6 +519,15 @@ def test_public_category_confirms_without_paid_booking(
     assert view["booking"] is None
     assert view["court"]["space_id"] == str(public_space.id)
     assert view["court"]["price_cents"] == 0
+    info = view["court_info"]
+    assert info["venue_id"] == str(public_space.organization_venue_id)
+    assert info["space_id"] == str(public_space.id)
+    assert info["venue_name"] == "Local Praça pública"
+    assert info["space_name"] == "Praça pública"
+    assert info["is_public"] is True
+    assert info["timezone"] == "UTC"
+    assert info["price_cents"] == 0
+    assert info["photos"] == []
     assert db_session.scalar(select(func.count()).select_from(Booking)) == 0
     assert db_session.scalar(select(func.count()).select_from(TicketLedgerEntry)) == 0
 
