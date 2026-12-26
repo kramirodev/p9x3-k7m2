@@ -1,0 +1,25 @@
+# Contradições e pendências dos documentos antigos
+
+**Levantamento:** 26/12/2026. Não reescrevemos nem apagamos os documentos citados nesta tarefa. Use `docs/atual/` para o estado presente; corrija os documentos históricos numa revisão própria.
+
+| Documento antigo | Divergência observada | Correção necessária depois |
+|---|---|---|
+| `docs/PENDENCIAS.md` | Trata como ausente o consumo de `/me/season-pass` e mistura estado antigo de reservas, lobby, indicação e pagamento de ingressos. | Atualizar pelo que o app realmente apresenta: Passe de Elite funciona (sem ingressos); pagamentos restantes bloqueados; lobby e indicação têm fluxos limitados; distinguir backend de tela utilizável. |
+| `docs/ADR/0080-catalogo-v2-p1-checkout-e-reembolso.md`, `docs/ADR/0079-catalogo-mensal-e-passe-de-temporada.md`, `docs/ADR/0094-assinatura-com-franquia-mensal-expiravel.md`, decisões/roadmap de catálogo | Status/benefícios antigos não refletem Passe de Elite atual e podem misturá-lo à assinatura mensal/legado. | Separar Passe de Elite de três meses e sem ingressos; mensal e compras comuns ficam bloqueadas no app. Preservar a história das decisões. |
+| `docs/ADR/0081-*`, `docs/PENDENCIAS.md`, changelog de decisões | ADR/PENDENCIAS dizem para remover Explorar/reserva avulsa; o app ainda tem Explorar e telas de reserva, e o changelog registra reversão. | Registrar a reversão e o estado atual sem sugerir que a reserva paga está aberta: a jornada continua bloqueada no beta. |
+| `docs/ADR/0082-*` e `docs/product/INDICACAO_POR_CODIGO.md` | Descrevem chaves de lobby/indicação como não implementadas. Há telas e lógica implementadas, com limites de uso. | Atualizar para implementação efetiva e diferenciar o que o app permite do que só existe no backend. |
+| `docs/ADR/0083-*` | Diz que cota solidária não foi implementada; há regras no backend, mas o app não oferece a jornada e pagamentos/rateio seguem bloqueados. | Marcar backend presente e superfície/uso do app ausentes ou bloqueados; não anunciar o recurso como disponível. |
+| `docs/features/FEATURES_INDEX.md` | Índice antigo classifica incorretamente Passe, enquete e áreas recentes. | Reindexar por superfície disponível: app, painel, backend-only e bloqueado de propósito. |
+| `docs/TELAS_DESATIVADAS.md` | Lista telas de loja removidas como se ainda estivessem registradas e não reflete os gates atuais. | Conferir as rotas atuais; manter separado o checkout do Passe de Elite, que não é a compra bloqueada de pacote/assinatura. |
+| `docs/architecture/DATA_FLOW.md` e `docs/features/resultados-e-rating.md` | Descrevem rating como aplicação posterior por script após finalizar resultado. | Atualizar: finalização aplica rating no mesmo fluxo; o script restante é de conferência/reprocessamento seguro, não a etapa normal de aplicação. |
+| `docs/features/notificacoes-e-outbox.md` | Nota de configuração da URL de push não representa as barreiras atuais de entrega. | Diferenciar central interna, registro de token, envio push e agendamento do dispatcher; não declarar push ponta a ponta sem validação. |
+| `docs/JOGA_DOCUMENTACAO_CONCEITO_PRODUTO.md` e `docs/JOGA_DOCUMENTACAO_TECNICA.md` (regras de quadra/votação) | Descrevem votação/seleção de quadra para origens ou visibilidades que não correspondem à decisão atual; também apresentam quadra pública grátis como regra pronta. | Alinhar: matchmaking define a quadra sem escolha/troca pelo jogador; somente lobby fechado pode permitir escolha/troca. Quadra pública gratuita não está implementada. |
+| `README.md`, `AGENTS.md` e `docs/JOGA_DOCUMENTACAO_TECNICA.md` | Descrevem Redis como parte da arquitetura atual. Redis não aparece nas dependências travadas do backend atual; essa descrição parece misturar alvo/histórico e as-built. | Confirmar implementação/runtime e separar arquitetura pretendida de dependência realmente usada. Não apresentar Redis como serviço atual sem evidência. |
+| `render.yaml` e `docs/DEPLOY_DEMO.md` | Blueprint ainda informa gate de versão 1.0.1 e opções de pagamento de demo. `mobile/app.json` indica 1.0.5; configuração efetiva do ambiente/beta não foi consultada. | Atualizar versão de referência e deixar claro que blueprint não prova configuração implantada nem contradiz a confirmação do dono sobre o Passe no beta. |
+| Cópia do app sobre “Pública — grátis” e menções ao benefício “Lobby privado” do Passe | Não é documento antigo, mas a interface promete gratuidade pública não implementada e um benefício do Passe sem enforcement funcional. | Em tarefa de app, alinhar os textos à regra efetiva; não registrar essas promessas como funcionamento. |
+
+## Cuidado com falsas correções
+
+- `docs/product/BUSINESS_RULES.md` já registra que quadra pública gratuita não está implementada; não reescrever essa regra para dizer que está disponível.
+- Telas, endpoints e scripts presentes não provam uma jornada utilizável nem que uma rotina é executada automaticamente.
+- Os arquivos antigos podem continuar como histórico. A correção deve explicar o que mudou, não apagar decisões anteriores.
