@@ -176,6 +176,13 @@ test('detalhe aceita produto puro ou envelope com pagamento', () => {
     payment,
   });
   assert.deepEqual(normalizeSeasonPassDetail(pass), { seasonPass: pass, payment: null });
+  // Sync do passe pode vir sem o bloco de pagamento: preserva o pagamento já
+  // conhecido do pedido local em vez de apagar o QR/status na tela.
+  assert.deepEqual(normalizeSeasonPassDetail(pass, payment), { seasonPass: pass, payment });
+  assert.deepEqual(normalizeSeasonPassDetail({ season_pass: pass }, payment), {
+    seasonPass: pass,
+    payment,
+  });
 });
 
 test('cotação libera o pedido só quando elegível e com a flag ligada', () => {
