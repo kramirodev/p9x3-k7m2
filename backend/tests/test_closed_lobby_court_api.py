@@ -20,6 +20,8 @@ from app.modules.catalog_v2.seed import get_active_product, seed_catalog_v2
 from app.modules.closed_lobbies.models import ClosedLobby, ClosedLobbyPoll
 from app.modules.identity.models import User
 from app.modules.identity.sessions import SessionService
+from app.modules.lobby_keys.models import LobbyKey
+from app.modules.lobby_keys.service import grant as grant_lobby_key
 from app.modules.organizations.models import Organization, OrganizationVenue
 from app.modules.profile.models import UserProfile
 from app.modules.tickets.models import TicketLedgerEntry, TicketLot
@@ -191,9 +193,22 @@ def setup_lobby(
     session: Session,
     *,
     court_type: str = "PRIVATE",
+    queue_join_mode: str = "CLOSED",
+    with_pass: bool = True,
+    with_key: bool = False,
 ) -> dict[str, object]:
     owner_id, owner_token = make_user(session, display_name="Dono")
-    give_pass(session, owner_id)
+    if with_pass:
+        give_pass(session, owner_id)
+    if with_key:
+        grant_lobby_key(
+            session,
+            user_id=owner_id,
+            source="admin",
+            expires_at=NOW + timedelta(days=30),
+            now=NOW,
+        )
+        session.commit()
     give_tickets(session, owner_id, 50)
     _, sport_format = make_format(session, team_size=5)
     response = api.post(
@@ -206,6 +221,7 @@ def setup_lobby(
             "level": "intermediate",
             "scheduled_start_at": START.isoformat(),
             "duration_minutes": 60,
+            "queue_join_mode": queue_join_mode,
         },
     )
     assert response.status_code == 201, response.text
@@ -507,6 +523,111 @@ def test_public_category_confirms_without_paid_booking(
     stored = db_session.get(ClosedLobby, UUID(str(lobby_id)))
     assert stored is not None
     assert stored.status == "CONFIRMED"
+
+
+def test_pass_owner_confirms_public_lobby_without_key(
+    api: TestClient,
+    db_session: Session,
+) -> None:
+    context = setup_lobby(
+        api,
+        db_session,
+        court_type="PUBLIC",
+        queue_join_mode="AUTO",
+    )
+    owner_id = context["owner_id"]
+    sport_id = context["format"].sport_id  # type: ignore[union-attr]
+    assert (
+        db_session.scalar(
+            select(func.count()).select_from(LobbyKey).where(LobbyKey.user_id == owner_id)
+        )
+        == 0
+    )
+    _, public_space = add_public_space(db_session, sport_id)
+    run_poll(api, db_session, context, category=PUBLIC, who_decides="SYSTEM")
+    lobby_id = context["lobby"]["id"]  # type: ignore[index]
+
+    selected = api.post(
+        f"/api/v1/closed-lobbies/{lobby_id}/court",
+        headers=bearer(str(context["owner_token"])),
+        json={},
+    )
+    assert selected.status_code == 200, selected.text
+    assert selected.json()["status"] == "CONFIRMED"
+    assert selected.json()["court"]["space_id"] == str(public_space.id)
+    assert (
+        db_session.scalar(
+            select(func.count()).select_from(LobbyKey).where(LobbyKey.user_id == owner_id)
+        )
+        == 0
+    )
+
+
+def test_non_pass_owner_confirms_public_lobby_and_consumes_held_key(
+    api: TestClient,
+    db_session: Session,
+) -> None:
+    context = setup_lobby(
+        api,
+        db_session,
+        court_type="PUBLIC",
+        queue_join_mode="AUTO",
+        with_pass=False,
+        with_key=True,
+    )
+    owner_id = context["owner_id"]
+    sport_id = context["format"].sport_id  # type: ignore[union-attr]
+    key = db_session.scalars(select(LobbyKey).where(LobbyKey.user_id == owner_id)).one()
+    assert key.status == "HELD"
+    _, public_space = add_public_space(db_session, sport_id)
+    run_poll(api, db_session, context, category=PUBLIC, who_decides="SYSTEM")
+    lobby_id = context["lobby"]["id"]  # type: ignore[index]
+
+    selected = api.post(
+        f"/api/v1/closed-lobbies/{lobby_id}/court",
+        headers=bearer(str(context["owner_token"])),
+        json={},
+    )
+    assert selected.status_code == 200, selected.text
+    assert selected.json()["status"] == "CONFIRMED"
+    assert selected.json()["court"]["space_id"] == str(public_space.id)
+    db_session.refresh(key)
+    assert key.status == "CONSUMED"
+    assert key.consumed_at is not None
+
+
+def test_pass_activated_before_confirm_releases_held_key(
+    api: TestClient,
+    db_session: Session,
+) -> None:
+    context = setup_lobby(
+        api,
+        db_session,
+        court_type="PUBLIC",
+        queue_join_mode="AUTO",
+        with_pass=False,
+        with_key=True,
+    )
+    owner_id = context["owner_id"]
+    sport_id = context["format"].sport_id  # type: ignore[union-attr]
+    key = db_session.scalars(select(LobbyKey).where(LobbyKey.user_id == owner_id)).one()
+    assert key.status == "HELD"
+    give_pass(db_session, owner_id)
+    _, public_space = add_public_space(db_session, sport_id)
+    run_poll(api, db_session, context, category=PUBLIC, who_decides="SYSTEM")
+    lobby_id = context["lobby"]["id"]  # type: ignore[index]
+
+    selected = api.post(
+        f"/api/v1/closed-lobbies/{lobby_id}/court",
+        headers=bearer(str(context["owner_token"])),
+        json={},
+    )
+    assert selected.status_code == 200, selected.text
+    assert selected.json()["status"] == "CONFIRMED"
+    assert selected.json()["court"]["space_id"] == str(public_space.id)
+    db_session.refresh(key)
+    assert key.status == "AVAILABLE"
+    assert key.held_lobby_id is None
 
 
 def test_poll_must_be_executed_with_a_winning_category(
