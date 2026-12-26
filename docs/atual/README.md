@@ -7,6 +7,8 @@ Esta é a documentação atual do JOGA. A fonte de verdade para o estado do prod
 
 Não tivemos acesso ao ambiente do beta durante esta revisão. Onde a configuração ou execução fora do repositório não pôde ser confirmada, está marcado **DESCONHECIDO**. O dono confirmou que o Passe de Elite funciona no beta e que os demais pagamentos ficam bloqueados de propósito.
 
+**Regra de quadra pública:** pública é grátis por definição; o horário de funcionamento determina quando pode ser usada. Explorar serve para descobrir/localizar quadras e consultar horários, não para reservar uma quadra pública. O cadastro/publicação ainda precisa aceitar preço zero e a vitrine precisa exibir os horários.
+
 ## Leia por assunto
 
 1. [Estado atual do app](ESTADO_ATUAL_DO_APP.md) — visão das áreas e seus limites.
