@@ -8,6 +8,7 @@ confundir isso com uma falha temporária de rede.
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -23,11 +24,24 @@ from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.social.models import DevicePushToken
 
 PLATFORMS = ("android", "ios", "web")
+MAX_PUSH_TOKEN_LENGTH = 255
+# O worker envia para o Expo Push Service; o servidor só aceita o token que o
+# Expo emite (``getExpoPushTokenAsync``). Tokens nativos crus de FCM/APNs são
+# recusados no cadastro em vez de virarem tickets de erro depois.
+EXPO_PUSH_TOKEN_PATTERN = re.compile(r"^(?:ExponentPushToken|ExpoPushToken)\[[A-Za-z0-9_-]+\]$")
+DEFAULT_PUSH_CHANNEL_ID = "default"
 
 # Erros de ticket que significam "este token não deve mais receber push".
 # ``DeviceNotRegistered`` é o caso normal (app desinstalado/token rotacionado);
 # ``InvalidPushToken`` cobre token malformado que nunca vai funcionar.
 REVOKE_TICKET_ERRORS = frozenset({"DeviceNotRegistered", "InvalidPushToken"})
+
+
+def is_expo_push_token(token: str) -> bool:
+    """True apenas para tokens emitidos pelo Expo Push Service."""
+    return (
+        len(token) <= MAX_PUSH_TOKEN_LENGTH and EXPO_PUSH_TOKEN_PATTERN.fullmatch(token) is not None
+    )
 
 
 class PushError(Exception):
@@ -90,6 +104,7 @@ class RecordingPushSender:
                     "title": message.title,
                     "body": message.body,
                     "data": message.data,
+                    "channel_id": message.channel_id,
                 }
             )
             error = self._errors.get(message.token)
@@ -166,16 +181,17 @@ class PushService:
     ) -> DevicePushToken:
         if platform not in PLATFORMS:
             raise PushError("plataforma inválida")
-        if not token.strip() or len(token) > 255:
+        normalized = token.strip()
+        if not is_expo_push_token(normalized):
             raise PushError("token inválido")
         moment = ensure_utc(now or utcnow())
         existing = self._session.scalar(
-            select(DevicePushToken).where(DevicePushToken.token == token)
+            select(DevicePushToken).where(DevicePushToken.token == normalized)
         )
         if existing is None:
             existing = DevicePushToken(
                 user_id=user_id,
-                token=token,
+                token=normalized,
                 platform=platform,
                 created_at=moment,
                 last_seen_at=moment,
@@ -280,6 +296,9 @@ class PushService:
 
 
 __all__ = [
+    "DEFAULT_PUSH_CHANNEL_ID",
+    "EXPO_PUSH_TOKEN_PATTERN",
+    "MAX_PUSH_TOKEN_LENGTH",
     "PLATFORMS",
     "REVOKE_TICKET_ERRORS",
     "PushError",
@@ -290,4 +309,5 @@ __all__ = [
     "RecordingPushSender",
     "WebhookPushSender",
     "build_webhook_push_sender",
+    "is_expo_push_token",
 ]

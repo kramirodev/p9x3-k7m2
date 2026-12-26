@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from urllib.parse import quote
 
 import pytest
 from fastapi.testclient import TestClient
@@ -381,17 +382,36 @@ def test_push_token_register_and_revoke(client: TestClient, db_session: Session)
     api = api_client(client, db_session)
     user = make_user(db_session)
     token = make_token(db_session, user)
+    push_token = "ExponentPushToken[push-token-1]"
 
     registered = api.put(
         "/api/v1/push-tokens",
         headers=bearer(token),
-        json={"token": "push-token-1", "platform": "android"},
+        json={"token": push_token, "platform": "android"},
     )
     assert registered.status_code == 200
-    assert registered.json()["token"] == "push-token-1"
+    assert registered.json()["token"] == push_token
 
-    revoked = api.delete("/api/v1/push-tokens/push-token-1", headers=bearer(token))
+    # Token nativo cru de FCM/APNs não é aceito pelo contrato do Expo.
+    invalid = api.put(
+        "/api/v1/push-tokens",
+        headers=bearer(token),
+        json={"token": "fcm-raw-token", "platform": "android"},
+    )
+    assert invalid.status_code == 422
+    assert invalid.json()["detail"]["code"] == "invalid_push_token"
+
+    revoked = api.delete(
+        f"/api/v1/push-tokens/{quote(push_token, safe='')}",
+        headers=bearer(token),
+    )
     assert revoked.status_code == 204
+    other = make_token(db_session, make_user(db_session))
+    missing = api.delete(
+        f"/api/v1/push-tokens/{quote(push_token, safe='')}",
+        headers=bearer(other),
+    )
+    assert missing.status_code == 404
 
 
 def test_social_requires_authentication(client: TestClient) -> None:

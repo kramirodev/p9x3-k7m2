@@ -1292,6 +1292,12 @@ export type Notification = {
   read_at: string | null;
 };
 
+export type PushTokenView = {
+  token: string;
+  platform: string;
+  revoked_at: string | null;
+};
+
 export type ModerationReport = {
   id: string;
   category: string;

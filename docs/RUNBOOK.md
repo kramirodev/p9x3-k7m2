@@ -357,9 +357,37 @@ Padrões: contadores de rate limit 24 h; evidências 365 dias após o encerramen
 - `GET /api/v1/ws` abre o WebSocket autenticado por `Authorization: Bearer <token>`. O cliente envia `{"type":"subscribe","lobby_id":"..."}`.
 - `GET/POST /api/v1/friends`, `/api/v1/blocks`, `/api/v1/lobbies/{id}/invites` e `/api/v1/lobby-invites` cobrem amigos, bloqueios e convites.
 - `PUT /api/v1/push-tokens` registra token; o envio real depende de provedor autorizado.
+  Aceita somente `ExpoPushToken[...]`/`ExponentPushToken[...]` (token do Expo Push
+  Service) e plataforma `android`, `ios` ou `web`; token nativo cru de FCM/APNs
+  responde `422 invalid_push_token`. `DELETE /api/v1/push-tokens/{token}` revoga o
+  token do próprio usuário (404 se não existir).
 - `GET /api/v1/me/notifications`, `/unread-count`, `/{id}/read` e `/read-all` formam a central persistida; push é apenas transporte.
 
 Nesta fase o WebSocket entrega apenas conexões do processo atual. Para reiniciar após queda, o cliente busca o histórico pela API; Redis e fan-out multi-processo ficam para hardening/escala.
+
+#### Push no celular (Q-158, ADR 0074)
+
+- **Provedor:** Expo Push Service (`https://exp.host/--/api/v2/push/send`), que
+  repassa a FCM (Android) e APNs (iOS). O serviço Expo e o FCM não têm custo
+  próprio; iOS exige conta paga do Apple Developer Program para a chave APNs.
+  Não há SLA de entrega: o push é best-effort e a central interna/e-mail seguem
+  como fonte de verdade e fallback.
+- **App (development build):** o Expo Go não recebe push remoto no Android
+  desde o SDK 53; é obrigatório development build (`expo prebuild` + build
+  nativo). Defina `EXPO_PUBLIC_EAS_PROJECT_ID` (UUID público do projeto Expo/EAS,
+  ou `expo.extra.eas.projectId`) no build, inclua `google-services.json` no
+  Android e envie a chave FCM v1/APNs ao projeto Expo. O app usa
+  `getExpoPushTokenAsync({ projectId })`, registra o token em `PUT /api/v1/push-tokens`
+  ao entrar/voltar ao app e revoga com `DELETE /api/v1/push-tokens/{token}` no logout.
+- **Backend:** `JOGA_EXPO_PUSH_URL` já vem com o endpoint do Expo;
+  `JOGA_EXPO_ACCESS_TOKEN` é opcional (push security). O worker
+  `python -m workers.notification_dispatch` (já iniciado em background pelo
+  `deploy/start.sh`) drena `notification.created` a cada
+  `JOGA_NOTIFICATION_DISPATCH_INTERVAL_SECONDS` (padrão 5 s) e envia `data.kind`,
+  `data.notification_id` e `channelId: "default"` para o deep link.
+- **Agendamento:** o Render free não mantém worker acordado; o agendamento
+  versionado do worker depende da Q-159/cron externo. Sem ele, a central
+  interna continua funcionando, mas avisos com o app fechado podem atrasar.
 
 ### Limpeza de comunicação (Fase 9)
 

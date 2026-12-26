@@ -86,15 +86,24 @@ def only_event(session: Session) -> OutboxEvent:
 def test_dispatch_delivers_batch_and_does_not_duplicate(db_session: Session) -> None:
     user = make_user(db_session)
     push = PushService(db_session)
-    push.register_token(user, "token-android", "android", now=AT)
-    push.register_token(user, "token-ios", "ios", now=AT)
+    push.register_token(user, "ExponentPushToken[token-android]", "android", now=AT)
+    push.register_token(user, "ExpoPushToken[token-ios]", "ios", now=AT)
     create_notification(db_session, user)
     sender = RecordingPushSender()
 
     report = dispatch_notifications(db_session, sender, now=AT)
 
     assert report == DispatchReport(processed=1, delivered=1)
-    assert {item["token"] for item in sender.sent} == {"token-android", "token-ios"}
+    assert {item["token"] for item in sender.sent} == {
+        "ExponentPushToken[token-android]",
+        "ExpoPushToken[token-ios]",
+    }
+    # O push carrega a mesma rota da central e o canal criado pelo app.
+    for item in sender.sent:
+        assert item["channel_id"] == "default"
+        assert item["data"]["kind"] == "booking_requested"
+        assert item["data"]["notification_id"]
+        assert item["data"]["ref"] == "x"
     assert only_event(db_session).status == "DISPATCHED"
 
     again = dispatch_notifications(db_session, sender, now=AT)
@@ -119,7 +128,7 @@ def test_no_tokens_marks_outbox_and_respects_retry_window(db_session: Session) -
     # Ainda dentro da janela: não é reenviado no ciclo seguinte.
     assert dispatch_notifications(db_session, sender, now=AT).processed == 0
 
-    PushService(db_session).register_token(user, "late-token", "android", now=AT)
+    PushService(db_session).register_token(user, "ExponentPushToken[late-token]", "android", now=AT)
     later = dispatch_notifications(
         db_session,
         sender,
@@ -131,7 +140,7 @@ def test_no_tokens_marks_outbox_and_respects_retry_window(db_session: Session) -
 
 def test_moderation_notification_has_no_push_or_realtime(db_session: Session) -> None:
     user = make_user(db_session)
-    PushService(db_session).register_token(user, "token-1", "android", now=AT)
+    PushService(db_session).register_token(user, "ExponentPushToken[token-1]", "android", now=AT)
     create_notification(db_session, user, kind="moderation_report", channel="moderation")
     sender = RecordingPushSender()
     publisher = RecordingPublisher()
@@ -183,14 +192,14 @@ def test_dispatch_publishes_websocket_payload(db_session: Session) -> None:
 def test_dispatch_revokes_only_definitive_ticket_errors(db_session: Session) -> None:
     user = make_user(db_session)
     push = PushService(db_session)
-    push.register_token(user, "good-token", "android", now=AT)
-    push.register_token(user, "gone-token", "android", now=AT)
-    push.register_token(user, "malformed-token", "ios", now=AT)
+    push.register_token(user, "ExponentPushToken[good-token]", "android", now=AT)
+    push.register_token(user, "ExponentPushToken[gone-token]", "android", now=AT)
+    push.register_token(user, "ExpoPushToken[malformed-token]", "ios", now=AT)
     create_notification(db_session, user)
     sender = RecordingPushSender(
         errors={
-            "gone-token": "DeviceNotRegistered",
-            "malformed-token": "InvalidPushToken",
+            "ExponentPushToken[gone-token]": "DeviceNotRegistered",
+            "ExpoPushToken[malformed-token]": "InvalidPushToken",
         }
     )
 
@@ -199,14 +208,14 @@ def test_dispatch_revokes_only_definitive_ticket_errors(db_session: Session) -> 
     assert report.delivered == 1
     assert report.revoked == 2
     rows = {row.token: row for row in db_session.scalars(select(DevicePushToken))}
-    assert rows["gone-token"].revoked_at is not None
-    assert rows["malformed-token"].revoked_at is not None
-    assert rows["good-token"].revoked_at is None
+    assert rows["ExponentPushToken[gone-token]"].revoked_at is not None
+    assert rows["ExpoPushToken[malformed-token]"].revoked_at is not None
+    assert rows["ExponentPushToken[good-token]"].revoked_at is None
 
 
 def test_dispatch_transport_error_respects_retry(db_session: Session) -> None:
     user = make_user(db_session)
-    PushService(db_session).register_token(user, "token-1", "android", now=AT)
+    PushService(db_session).register_token(user, "ExponentPushToken[token-1]", "android", now=AT)
     create_notification(db_session, user)
     failing = FailingSender("push_unavailable")
 
@@ -260,7 +269,7 @@ def test_invalid_payload_fails_without_sending(db_session: Session) -> None:
 
 def test_worker_runs_one_cycle_and_marks_outbox(db_session: Session) -> None:
     user = make_user(db_session)
-    PushService(db_session).register_token(user, "token-1", "android", now=AT)
+    PushService(db_session).register_token(user, "ExponentPushToken[token-1]", "android", now=AT)
     create_notification(db_session, user)
     db_session.commit()
     factory = sessionmaker(bind=db_session.get_bind(), expire_on_commit=False)

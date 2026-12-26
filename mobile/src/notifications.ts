@@ -1,17 +1,20 @@
+import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
 import { Platform } from 'react-native';
 
 import { notificationRouteFor, type NotificationRoute } from './state/notificationRoutes';
+import { expoProjectIdFrom, isExpoPushToken } from './state/pushRegistration';
+import { setCurrentPushToken } from './state/pushTokenStore';
 
 export type { NotificationRoute, NotificationRouteParams } from './state/notificationRoutes';
 
 /**
  * Ponto único de notificações do app do jogador.
  *
- * Cobre apenas o cliente: handler em primeiro plano, canal Android, token FCM
- * do dispositivo e o gancho de deep link por `kind`/`data`. O envio remoto e o
- * cadastro do token no backend ficam fora deste módulo.
+ * Cobre o cliente: handler em primeiro plano, canal Android, token do Expo Push
+ * Service (projectId do app) e o gancho de deep link por `kind`/`data`. O
+ * registro/revogação no servidor fica no chamador, que tem o token de sessão.
  */
 
 /** Canal único enquanto não houver preferências de notificação no app. */
@@ -23,6 +26,8 @@ const TEST_DELAY_SECONDS = 6;
 let handlerConfigured = false;
 let channelConfigured = false;
 let registration: Promise<string | null> | null = null;
+let expoToken: string | null = null;
+let permissionAsked = false;
 let testScheduled = false;
 
 /** Mostra alerta e som mesmo com o app em primeiro plano. */
@@ -57,12 +62,21 @@ async function ensureDefaultChannel(): Promise<void> {
 }
 
 /**
- * Pede permissão (Android 13+) e obtém o token FCM do dispositivo.
+ * Pede permissão (Android 13+) e obtém o token do Expo Push Service.
  *
- * A promessa fica memorizada: mesmo com falha, não há novo pedido de permissão
- * em loop. O valor do token nunca é impresso — só o tamanho, para diagnóstico.
+ * O servidor envia pelo Expo (`ADR 0074`), portanto usamos
+ * `getExpoPushTokenAsync` com o projectId do app — não o token nativo cru de
+ * FCM/APNs, que o backend recusa. O pedido de permissão é feito uma única vez
+ * por processo; falhas de rede podem ser repetidas em um próximo ciclo sem
+ * novo prompt. O valor do token nunca é impresso — só o tamanho.
  */
-export function registerForPushNotificationsAsync(): Promise<string | null> {
+export function registerForPushNotificationsAsync(
+  options: { refresh?: boolean } = {},
+): Promise<string | null> {
+  if (expoToken && !options.refresh) {
+    setCurrentPushToken(expoToken);
+    return Promise.resolve(expoToken);
+  }
   if (registration) {
     return registration;
   }
@@ -72,6 +86,10 @@ export function registerForPushNotificationsAsync(): Promise<string | null> {
     const current = await Notifications.getPermissionsAsync();
     let status = current.status;
     if (status !== 'granted') {
+      if (permissionAsked) {
+        return null;
+      }
+      permissionAsked = true;
       const requested = await Notifications.requestPermissionsAsync();
       status = requested.status;
     }
@@ -80,17 +98,27 @@ export function registerForPushNotificationsAsync(): Promise<string | null> {
       return null;
     }
 
-    const device = await Notifications.getDevicePushTokenAsync();
-    const token = typeof device.data === 'string' ? device.data : '';
-    if (!token) {
-      console.warn('[push] token FCM vazio');
+    const projectId = expoProjectIdFrom(Constants);
+    if (!projectId) {
+      console.warn('[push] projectId do Expo ausente; token de push não obtido');
       return null;
     }
-    console.warn(`[push] token FCM obtido (${token.length} caracteres)`);
+    const expo = await Notifications.getExpoPushTokenAsync({ projectId });
+    const token = typeof expo.data === 'string' ? expo.data : '';
+    if (!token || !isExpoPushToken(token)) {
+      console.warn('[push] token do Expo inválido ou vazio');
+      return null;
+    }
+    expoToken = token;
+    setCurrentPushToken(token);
+    console.warn(`[push] token Expo obtido (${token.length} caracteres)`);
     return token;
   })().catch((error: unknown) => {
     console.warn('[push] registro indisponível:', error instanceof Error ? error.message : 'erro');
     return null;
+  });
+  void registration.finally(() => {
+    registration = null;
   });
   return registration;
 }

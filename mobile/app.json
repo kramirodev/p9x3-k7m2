@@ -33,7 +33,13 @@
         }
       ],
       "expo-sharing",
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "default",
+          "color": "#C8F04B"
+        }
+      ],
       [
         "expo-splash-screen",
         {
