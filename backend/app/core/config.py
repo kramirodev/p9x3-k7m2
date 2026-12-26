@@ -5,6 +5,7 @@ import binascii
 from datetime import date
 from functools import lru_cache
 from typing import Self
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -38,6 +39,9 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         env_prefix="JOGA_",
         extra="ignore",
+        # Erros de validação no boot não ecoam o valor recebido (URLs de
+        # download podem carregar token de compartilhamento).
+        hide_input_in_errors=True,
     )
 
     environment: str = "local"
@@ -83,6 +87,13 @@ class Settings(BaseSettings):
     min_app_version: str = Field(default="1.0.1", pattern=r"^\d{1,5}\.\d{1,5}\.\d{1,5}$")
     latest_app_version: str = Field(default="1.0.1", pattern=r"^\d{1,5}\.\d{1,5}\.\d{1,5}$")
     app_update_url: str | None = Field(default=None, max_length=500)
+
+    # Download direto do APK Android (Q-172). Rotas ocultas /baixar (arm64) e
+    # /baixar/32 (armv7): vazio responde 204; preenchido exige https:// e
+    # redireciona (302) direto ao APK. A URL pode carregar token de
+    # compartilhamento: nunca versionar nem registrar em log.
+    android_download_url_arm64: str | None = Field(default=None, max_length=500)
+    android_download_url_armv7: str | None = Field(default=None, max_length=500)
 
     # Segredo de hash de telefone/OTP/IP. O valor padrão só vale para
     # desenvolvimento e testes; ambientes reais precisam definir JOGA_PHONE_HASH_SECRET.
@@ -528,6 +539,30 @@ class Settings(BaseSettings):
         stripped = value.strip()
         if not stripped.startswith("https://"):
             raise ValueError("JOGA_EXPO_PUSH_URL deve usar https")
+        return stripped
+
+    @field_validator("android_download_url_arm64", "android_download_url_armv7", mode="before")
+    @classmethod
+    def blank_android_download_url_is_disabled(cls, value: object) -> object:
+        """Permite ``JOGA_ANDROID_DOWNLOAD_URL_*=`` vazio sem quebrar o boot."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("android_download_url_arm64", "android_download_url_armv7")
+    @classmethod
+    def validate_android_download_url(cls, value: str | None) -> str | None:
+        """Aceita só URL HTTPS absoluta; a mensagem não ecoa o valor."""
+        if value is None:
+            return None
+        stripped = value.strip()
+        parsed = urlsplit(stripped)
+        if (
+            parsed.scheme != "https"
+            or not parsed.netloc
+            or any(char.isspace() for char in stripped)
+        ):
+            raise ValueError("JOGA_ANDROID_DOWNLOAD_URL_ARM64/ARMV7 deve ser uma URL https valida")
         return stripped
 
     @field_validator("trusted_hosts", "render_external_hostname")

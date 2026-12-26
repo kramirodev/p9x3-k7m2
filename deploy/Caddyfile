@@ -5,6 +5,9 @@
 #                propria (tokens/cookies SameSite=Strict).
 # /api/v1/health/* tambem fica aberto: Render e UptimeRobot nao enviam basic
 # auth.
+# /baixar e /baixar/* -> uvicorn em 127.0.0.1:8000, sem basic auth do painel.
+#                Rotas ocultas de download do APK: 204 sem URL configurada ou
+#                302 direto para o APK quando configurada no backend.
 # /           -> SPA compilado em /srv/web. O basic auth e OPCIONAL: so existe
 #                quando DEMO_BASIC_AUTH_HASH esta definido (demo). Sem a
 #                variavel (beta/producao), o painel abre na tela de login web.
@@ -83,6 +86,20 @@
 		# existir (health check interno/direto), o placeholder resolve vazio; o
 		# uvicorn ignora o valor vazio e usa http. Sem repassar esse valor, o
 		# Location absoluto sairia em http:// atras de HTTPS.
+		reverse_proxy 127.0.0.1:8000 {
+			header_up X-Forwarded-For {client_ip}
+			header_up -CF-Connecting-IP
+			header_up -True-Client-IP
+			header_up X-Forwarded-Proto {http.request.header.X-Forwarded-Proto}
+		}
+	}
+
+	# Download direto do APK Android (Q-172): /baixar (arm64, 64 bits) e
+	# /baixar/32 (armv7, 32 bits). Sem basic auth do painel e com o mesmo
+	# encaminhamento do /api/*; o backend responde 204 sem URL configurada ou
+	# 302 direto para o APK HTTPS, sem pagina intermediaria.
+	@baixar path /baixar /baixar/*
+	handle @baixar {
 		reverse_proxy 127.0.0.1:8000 {
 			header_up X-Forwarded-For {client_ip}
 			header_up -CF-Connecting-IP
