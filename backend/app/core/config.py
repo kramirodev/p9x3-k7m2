@@ -321,6 +321,14 @@ class Settings(BaseSettings):
     expo_access_token: SecretStr = SecretStr("")
     notification_dispatch_interval_seconds: int = Field(default=5, ge=1, le=300)
 
+    # Ciclo automático das rotinas centrais (Q-159): o worker
+    # ``workers.automatic_cycle`` roda no mesmo container do Render e usa estes
+    # valores. A API lê os mesmos campos apenas para exibir a saúde. O intervalo
+    # padrão é ~5 min; o timeout é por rotina e não derruba as demais.
+    automation_cycle_interval_seconds: int = Field(default=300, ge=60, le=3600)
+    automation_cycle_routine_timeout_seconds: int = Field(default=45, ge=5, le=600)
+    automation_cycle_stale_after_seconds: int = Field(default=900, ge=60, le=86400)
+
     # Analytics de produto (PostHog). A chave é write-only, vive só no backend e
     # nunca é enviada ao app. Sem chave o worker fica em no-op e a Outbox local
     # continua sendo a fonte da verdade. ``host`` + ``/batch/`` é o endpoint.

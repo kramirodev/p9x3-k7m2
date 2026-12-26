@@ -27,6 +27,7 @@ from app.modules.profile.models import (
     UserSportProfile,
 )
 from app.modules.ratings.models import CasualRatingAccount, RatingAccount
+from tests.matchmaking_court_helpers import add_court
 
 TEST_DATABASE_URL = os.environ.get("JOGA_TEST_DATABASE_URL")
 SCHEMA = "matchmaking_test"
@@ -91,6 +92,7 @@ def seed_format(session: Session) -> SportFormat:
     )
     session.add(sport_format)
     session.flush()
+    add_court(session, sport_format)
     return sport_format
 
 
@@ -514,6 +516,7 @@ def add_format(
     )
     session.add(sport_format)
     session.flush()
+    add_court(session, sport_format)
     return sport_format
 
 

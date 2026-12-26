@@ -1,6 +1,8 @@
+import type { HonorResult } from '../api/types';
+
 /**
- * Honra pós-partida (ADR 0084, PLANNED). O backend ainda não existe; este
- * módulo guarda apenas o estado local do fluxo e nunca inventa honras públicas.
+ * Honra pós-partida (ADR 0084). O backend é a autoridade: o estado local só
+ * reflete o que o servidor confirmou em `POST/GET /matches/{id}/honors`.
  */
 export const HONOR_MAX = 2;
 export const HONOR_WINDOW_HOURS = 48;
@@ -34,6 +36,12 @@ export function honorRecordFor(matchId: string | null | undefined): HonorRecord 
   return matchId ? (records.get(matchId) ?? null) : null;
 }
 
+export function clearHonorRecord(matchId: string | null | undefined): void {
+  if (matchId) {
+    records.delete(matchId);
+  }
+}
+
 export function toggleHonorSelection(
   selected: readonly string[],
   userId: string,
@@ -58,10 +66,44 @@ export function saveHonorRecord(
 ): HonorRecord {
   const record: HonorRecord = {
     matchId,
-    playerIds: [...playerIds].slice(0, HONOR_MAX),
+    playerIds: status === 'skipped' ? [] : [...playerIds].slice(0, HONOR_MAX),
     status,
     at: Date.now(),
   };
   records.set(matchId, record);
   return record;
+}
+
+/** Converte a resposta do servidor no registro local; `null` se nada foi enviado. */
+export function honorRecordFromServer(state: HonorResult): HonorRecord | null {
+  if (!state.submitted) {
+    return null;
+  }
+  return {
+    matchId: state.match_id,
+    playerIds: state.skipped ? [] : state.my_honoree_ids.slice(0, HONOR_MAX),
+    status: state.skipped ? 'skipped' : 'sent',
+    at: Date.now(),
+  };
+}
+
+/** Só considera honras enviadas quando o servidor confirma exatamente a lista pedida. */
+export function honorSubmissionConfirmed(
+  state: HonorResult,
+  requestedIds: readonly string[],
+): boolean {
+  if (!state.submitted || state.skipped) {
+    return false;
+  }
+  const requested = [...new Set(requestedIds.filter(Boolean))].slice(0, HONOR_MAX);
+  if (requested.length === 0) {
+    return false;
+  }
+  const stored = new Set(state.my_honoree_ids);
+  return stored.size === requested.length && requested.every((id) => stored.has(id));
+}
+
+/** Pulo só é confirmado quando o servidor registra a submissão vazia como pulada. */
+export function honorSkipConfirmed(state: HonorResult): boolean {
+  return state.submitted && state.skipped && state.my_honoree_ids.length === 0;
 }

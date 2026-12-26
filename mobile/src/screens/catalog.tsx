@@ -13,6 +13,7 @@ import type {
   CatalogSubscription,
   TermsVersion,
 } from '../api/types';
+import { cache, userCacheKey } from '../cache';
 import { useApp } from '../state/app';
 import {
   BETA_SUBSCRIPTION_BADGE,
@@ -71,6 +72,7 @@ import {
 } from '../ui/kit';
 import { PaymentPix, paymentState, paymentStateLabel } from '../ui/PaymentPix';
 import { PassBenefitList } from '../ui/PassBenefitList';
+import { BottomSheetFrame, useSheetClose } from '../ui/BottomSheetFrame';
 import { useBetaMoneyGate } from '../ui/betaMoney';
 import {
   SEASON_PASS_ONE_PAYMENT_COPY,
@@ -631,14 +633,18 @@ export function LegacySeasonPassScreen() {
                 Vale até {dateOnly(current.ends_at)}.
               </Txt>
             ) : null}
-            <View style={{ marginTop: 12 }}>
-              <Btn
-                tone="ghost"
-                onPress={() => nav.go('catalog-manage', { kind: 'season_pass', id: current.id })}
-              >
-                Gerenciar passe
-              </Btn>
-            </View>
+            {isPaid(current.status) ? (
+              <View style={{ marginTop: 12 }}>
+                <Btn
+                  tone="ghost"
+                  onPress={() =>
+                    nav.go('catalog-checkout', { kind: 'season_pass', id: current.id })
+                  }
+                >
+                  Ver comprovante
+                </Btn>
+              </View>
+            ) : null}
           </Card>
         ) : null}
         <Card>
@@ -674,9 +680,9 @@ export function LegacySeasonPassScreen() {
         {current && !isPaid(current.status) ? (
           <Btn
             tone="primary"
-            onPress={() => nav.go('catalog-manage', { kind: 'season_pass', id: current.id })}
+            onPress={() => nav.go('catalog-checkout', { kind: 'season_pass', id: current.id })}
           >
-            Continuar pagamento
+            Acompanhar pagamento
           </Btn>
         ) : isPaid(current?.status) ? (
           <Notice tone="green" icon="check">
@@ -759,11 +765,13 @@ function BetaSubscriptionCheckoutBlocked() {
 
 export function CatalogCheckoutScreen() {
   const nav = useNav();
-  const { session, billingCatalog, loadBillingCatalog, loadWallet } = useApp();
+  const { session, billingCatalog, loadBillingCatalog, loadWallet, loadSeasonPass } = useApp();
   const kind: CatalogProductKind =
     nav.params.kind === 'season_pass' ? 'season_pass' : 'subscription';
   const subscriptionBlocked = kind === 'subscription';
   const code = typeof nav.params.code === 'string' ? nav.params.code : '';
+  const routeOrderId =
+    kind === 'season_pass' && typeof nav.params.id === 'string' ? nav.params.id : '';
   const initialMethod: CatalogPaymentMethod = nav.params.method === 'card' ? 'card' : 'pix';
   const initialInstallments =
     typeof nav.params.installments === 'number' && nav.params.installments > 1
@@ -781,7 +789,18 @@ export function CatalogCheckoutScreen() {
   const [terms, setTerms] = useState<TermsVersion | null>(null);
   const [termsReady, setTermsReady] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
+  const [receiptVisible, setReceiptVisible] = useState(false);
+  const [receiptLoading, setReceiptLoading] = useState(false);
+  const [receipt, setReceipt] = useState<CatalogReceipt | null>(null);
+  const [receiptFailure, setReceiptFailure] = useState<string | null>(null);
+  const receiptSeq = useRef(0);
   const orderRef = useRef<CheckoutOrder | null>(null);
+
+  useEffect(() => {
+    return () => {
+      receiptSeq.current += 1;
+    };
+  }, []);
 
   useEffect(() => {
     orderRef.current = order;
@@ -842,7 +861,7 @@ export function CatalogCheckoutScreen() {
     }
     let active = true;
     (async () => {
-      const storedId = await SecureStore.getItemAsync(storedOrderKey);
+      const storedId = routeOrderId || (await SecureStore.getItemAsync(storedOrderKey));
       if (!storedId) {
         if (active) {
           setRestoring(false);
@@ -904,7 +923,7 @@ export function CatalogCheckoutScreen() {
     return () => {
       active = false;
     };
-  }, [kind, session, storedOrderKey]);
+  }, [kind, routeOrderId, session, storedOrderKey]);
 
   const finishPaid = useCallback(async () => {
     await Promise.all([
@@ -966,6 +985,53 @@ export function CatalogCheckoutScreen() {
       setRefreshing(false);
     }
   }, [applyDetail, nav, session]);
+
+  const openMyPass = async () => {
+    if (session) {
+      const seasonPassKey = userCacheKey('seasonPass', session.userId);
+      if (seasonPassKey) {
+        await cache.invalidate(seasonPassKey);
+      }
+      await loadSeasonPass({ force: true }).catch(() => null);
+    }
+    nav.replace('season-pass');
+  };
+
+  const openReceipt = useCallback(
+    async (current: CheckoutOrder) => {
+      if (!session || current.kind !== 'season_pass') {
+        return;
+      }
+      const seq = receiptSeq.current + 1;
+      receiptSeq.current = seq;
+      setReceiptVisible(true);
+      setReceipt(null);
+      setReceiptFailure(null);
+      setReceiptLoading(true);
+      try {
+        const result = await api.billing.seasonPassReceipt(
+          session.accessToken,
+          current.seasonPass.id,
+        );
+        if (receiptSeq.current === seq) {
+          setReceipt(result);
+        }
+      } catch (cause) {
+        if (receiptSeq.current === seq) {
+          setReceiptFailure(
+            cause instanceof ApiError && cause.code === 'receipt_not_available'
+              ? 'O recibo aparece depois da confirmação do pagamento.'
+              : 'Não foi possível carregar o recibo agora. Tente novamente.',
+          );
+        }
+      } finally {
+        if (receiptSeq.current === seq) {
+          setReceiptLoading(false);
+        }
+      }
+    },
+    [session],
+  );
 
   const syncRef = useRef(syncOrder);
   useEffect(() => {
@@ -1219,16 +1285,10 @@ export function CatalogCheckoutScreen() {
                 Pagamento confirmado. O Passe de Elite, válido pela temporada inteira, e as
                 recompensas da temporada já estão na sua conta.
               </Notice>
-              <Btn
-                tone="primary"
-                onPress={() => nav.replace('catalog-manage', { kind, id: orderId(order) })}
-              >
+              <Btn tone="primary" onPress={() => void openMyPass()}>
                 Ver meu Passe de Elite
               </Btn>
-              <Btn
-                tone="ghost"
-                onPress={() => nav.go('catalog-receipt', { kind, id: orderId(order) })}
-              >
+              <Btn tone="ghost" onPress={() => void openReceipt(order)}>
                 Ver recibo
               </Btn>
             </>
@@ -1252,6 +1312,26 @@ export function CatalogCheckoutScreen() {
             Voltar
           </Btn>
         </SkeletonSwap>
+        <BottomSheetFrame
+          visible={receiptVisible}
+          onClose={() => setReceiptVisible(false)}
+          title="Recibo"
+          subtitle="Passe de Elite"
+          accessibilityLabel="Recibo do Passe de Elite"
+          footer={<ReceiptCloseButton />}
+        >
+          {receiptLoading ? (
+            <Txt variant="tiny">Buscando o recibo…</Txt>
+          ) : receipt ? (
+            <View style={{ gap: 12 }}>
+              <ReceiptDetails receipt={receipt} kind="season_pass" />
+            </View>
+          ) : (
+            <Notice tone="orange" icon="alert">
+              {receiptFailure ?? 'Não foi possível carregar o recibo agora.'}
+            </Notice>
+          )}
+        </BottomSheetFrame>
       </Page>
     );
   }
@@ -1909,8 +1989,11 @@ export function CatalogManageScreen() {
           </Card>
         ) : null}
         {state === 'paid' ? (
-          <Btn tone="ghost" onPress={() => nav.go('catalog-receipt', { kind, id: orderId(order) })}>
-            Ver recibo
+          <Btn
+            tone="ghost"
+            onPress={() => nav.go('catalog-checkout', { kind, id: orderId(order) })}
+          >
+            Ver comprovante
           </Btn>
         ) : null}
         <Notice tone="blue" icon="info">
@@ -1923,6 +2006,73 @@ export function CatalogManageScreen() {
         </Btn>
       </SkeletonSwap>
     </Page>
+  );
+}
+
+function ReceiptCloseButton() {
+  const close = useSheetClose();
+  return (
+    <Btn tone="ghost" onPress={() => close()}>
+      Fechar
+    </Btn>
+  );
+}
+
+function ReceiptDetails({ receipt, kind }: { receipt: CatalogReceipt; kind: CatalogProductKind }) {
+  const title = receipt.plan_label ?? receipt.product_label ?? receipt.description ?? 'Compra JOGA';
+  return (
+    <>
+      <Card tone="ink">
+        <Badge tone="lime">RECIBO INTERNO</Badge>
+        {receipt.amount_cents != null ? (
+          <Txt
+            variant="display"
+            color="onInk"
+            style={{ fontSize: 28, marginTop: 10, marginBottom: 4 }}
+          >
+            {cents(receipt.amount_cents)}
+          </Txt>
+        ) : null}
+        {kind === 'season_pass' ? (
+          <Txt variant="tiny" color="softOnInk" style={{ marginBottom: 3 }}>
+            {SEASON_PASS_ONE_PAYMENT_COPY}
+          </Txt>
+        ) : null}
+        <Txt variant="tiny" color="softOnInk">
+          {title}
+          {receipt.paid_at ? ` · pago em ${shortDateTime(receipt.paid_at)}` : ''}
+        </Txt>
+      </Card>
+      <Card>
+        <Kv label="Item" value={title} />
+        {receipt.payment_method ? (
+          <Kv
+            label="Forma"
+            value={paymentMethodLabel(receipt.payment_method, receipt.installments ?? 1)}
+          />
+        ) : null}
+        {kind === 'subscription' && receipt.tickets_per_month != null ? (
+          <Kv label="Franquia" value={`${receipt.tickets_per_month} ingressos/mês`} />
+        ) : null}
+        {kind === 'subscription' && receipt.tickets != null ? (
+          <Kv label="Ingressos" value={String(receipt.tickets)} />
+        ) : null}
+        {receipt.amount_cents != null ? (
+          <Kv label="Valor pago" value={cents(receipt.amount_cents)} />
+        ) : null}
+        {receipt.starts_at ? <Kv label="Início" value={dateOnly(receipt.starts_at)} /> : null}
+        {receipt.ends_at ? <Kv label="Fim" value={dateOnly(receipt.ends_at)} /> : null}
+        {receipt.paid_at ? (
+          <Kv label="Data do pagamento" value={shortDateTime(receipt.paid_at)} />
+        ) : null}
+        {receipt.issued_at ? <Kv label="Emissão" value={shortDateTime(receipt.issued_at)} /> : null}
+        {receipt.receipt_id ? <Kv label="Identificador" value={receipt.receipt_id} /> : null}
+        {receipt.status ? <Kv label="Situação" value={catalogStatusLabel(receipt.status)} /> : null}
+      </Card>
+      <Notice tone="blue" icon="info">
+        Recibo interno, sem documento fiscal. Comprova a compra no JOGA.
+      </Notice>
+    </>
   );
 }
 
@@ -1995,8 +2145,8 @@ export function CatalogReceiptScreen() {
           text={failure ?? 'Não foi possível carregar o recibo.'}
           actions={
             <>
-              <Btn tone="primary" onPress={() => nav.go('catalog-manage', { kind, id })}>
-                Voltar à compra
+              <Btn tone="primary" onPress={() => nav.go('season-pass')}>
+                Voltar ao Passe de Elite
               </Btn>
               <Btn tone="ghost" back>
                 Voltar
@@ -2008,68 +2158,14 @@ export function CatalogReceiptScreen() {
     );
   }
 
-  const title = receipt.plan_label ?? receipt.product_label ?? receipt.description ?? 'Compra JOGA';
   return (
     <Page title="Recibo">
       <SkeletonSwap
         loading={false}
         skeleton={<LoadingState label="Buscando o recibo." variant="cards" />}
       >
-        <Card tone="ink">
-          <Badge tone="lime">RECIBO INTERNO</Badge>
-          {receipt.amount_cents != null ? (
-            <Txt
-              variant="display"
-              color="onInk"
-              style={{ fontSize: 28, marginTop: 10, marginBottom: 4 }}
-            >
-              {cents(receipt.amount_cents)}
-            </Txt>
-          ) : null}
-          {kind === 'season_pass' ? (
-            <Txt variant="tiny" color="softOnInk" style={{ marginBottom: 3 }}>
-              {SEASON_PASS_ONE_PAYMENT_COPY}
-            </Txt>
-          ) : null}
-          <Txt variant="tiny" color="softOnInk">
-            {title}
-            {receipt.paid_at ? ` · pago em ${shortDateTime(receipt.paid_at)}` : ''}
-          </Txt>
-        </Card>
-        <Card>
-          <Kv label="Item" value={title} />
-          {receipt.payment_method ? (
-            <Kv
-              label="Forma"
-              value={paymentMethodLabel(receipt.payment_method, receipt.installments ?? 1)}
-            />
-          ) : null}
-          {kind === 'subscription' && receipt.tickets_per_month != null ? (
-            <Kv label="Franquia" value={`${receipt.tickets_per_month} ingressos/mês`} />
-          ) : null}
-          {kind === 'subscription' && receipt.tickets != null ? (
-            <Kv label="Ingressos" value={String(receipt.tickets)} />
-          ) : null}
-          {receipt.amount_cents != null ? (
-            <Kv label="Valor pago" value={cents(receipt.amount_cents)} />
-          ) : null}
-          {receipt.starts_at ? <Kv label="Início" value={dateOnly(receipt.starts_at)} /> : null}
-          {receipt.ends_at ? <Kv label="Fim" value={dateOnly(receipt.ends_at)} /> : null}
-          {receipt.paid_at ? (
-            <Kv label="Data do pagamento" value={shortDateTime(receipt.paid_at)} />
-          ) : null}
-          {receipt.issued_at ? (
-            <Kv label="Emissão" value={shortDateTime(receipt.issued_at)} />
-          ) : null}
-          {receipt.receipt_id ? <Kv label="Identificador" value={receipt.receipt_id} /> : null}
-          {receipt.status ? (
-            <Kv label="Situação" value={catalogStatusLabel(receipt.status)} />
-          ) : null}
-        </Card>
-        <Notice tone="blue" icon="info">
-          Recibo interno, sem documento fiscal. Comprova a compra no JOGA.
-        </Notice>
-        <Btn tone="ghost" onPress={() => nav.go('catalog-manage', { kind, id })}>
+        <ReceiptDetails receipt={receipt} kind={kind} />
+        <Btn tone="ghost" onPress={() => nav.go('season-pass')}>
           Voltar
         </Btn>
       </SkeletonSwap>

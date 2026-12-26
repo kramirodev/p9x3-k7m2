@@ -87,12 +87,50 @@ def court_intersection(preferences: Iterable[str]) -> str | None:
     return "ANY"
 
 
+def court_matches(category: str, *, is_public: bool) -> bool:
+    """A categoria escolhida pelo grupo aceita esta quadra?
+
+    ``ANY`` aceita pública ou privada; ``PUBLIC_ONLY`` só pública;
+    ``PRIVATE_ONLY`` só privada.
+    """
+
+    if category not in COURT_VALUES:
+        raise ValueError("preferência de quadra desconhecida")
+    if category == "PUBLIC_ONLY":
+        return is_public
+    if category == "PRIVATE_ONLY":
+        return not is_public
+    return True
+
+
 def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
     phi1, phi2 = math.radians(lat1), math.radians(lat2)
     d_phi = math.radians(lat2 - lat1)
     d_lambda = math.radians(lng2 - lng1)
     a = math.sin(d_phi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(d_lambda / 2) ** 2
     return 2 * EARTH_RADIUS_KM * math.asin(math.sqrt(a))
+
+
+def within_player_radius(
+    lat: float,
+    lng: float,
+    points: Sequence[RegionPoint],
+    max_radius_km: int,
+) -> bool:
+    """Limite máximo de distância por jogador até a quadra escolhida.
+
+    Usa o raio da região já informado por cada entrada da fila, limitado pelo
+    teto ``max_radius_km`` já existente do matchmaking — nenhum valor novo de
+    produto. Todos os jogadores precisam alcançar a quadra; a média não pode
+    esconder alguém fora do próprio raio.
+    """
+
+    if not points:
+        return False
+    return all(
+        haversine_km(lat, lng, point.lat, point.lng) <= min(point.radius_km, max_radius_km)
+        for point in points
+    )
 
 
 def meeting_region(points: Sequence[RegionPoint], max_radius_km: int) -> MeetingRegion | None:
@@ -253,7 +291,7 @@ def _within_windows(
     return windows_cover(windows, start, end)
 
 
-def select_start(
+def select_starts(
     availability: Sequence[Sequence[AvailabilityWindow]],
     *,
     duration_minutes: int,
@@ -263,19 +301,21 @@ def select_start(
     min_lead_minutes: int = 120,
     default_timezone: str = "America/Sao_Paulo",
     blocked: Sequence[tuple[datetime, datetime]] = (),
-) -> datetime | None:
-    """Primeiro horário em que todos os participantes estão disponíveis.
+) -> list[datetime]:
+    """Todos os horários em que todos os participantes estão disponíveis.
 
-    ``blocked`` são intervalos já comprometidos de qualquer participante
-    (lobbies agendados). Basta que o intervalo cruze um deles para o horário
-    ser descartado; a disponibilidade do perfil não é consumida.
+    Em ordem cronológica, dentro da janela ``search_days``. ``blocked`` são
+    intervalos já comprometidos de qualquer participante (lobbies agendados).
+    Basta que o intervalo cruze um deles para o horário ser descartado; a
+    disponibilidade do perfil não é consumida.
     """
     if not availability or any(not windows for windows in availability):
-        return None
+        return []
     zone = _zone(default_timezone)
     earliest = now.astimezone(zone) + timedelta(minutes=min_lead_minutes)
     duration = timedelta(minutes=duration_minutes)
     slots_per_day = (24 * 60) // slot_minutes
+    starts: list[datetime] = []
 
     for day_offset in range(search_days + 1):
         day: date = earliest.date() + timedelta(days=day_offset)
@@ -298,5 +338,30 @@ def select_start(
             ):
                 continue
             if all(_within_windows(windows, start, end) for windows in availability):
-                return start
-    return None
+                starts.append(start)
+    return starts
+
+
+def select_start(
+    availability: Sequence[Sequence[AvailabilityWindow]],
+    *,
+    duration_minutes: int,
+    now: datetime,
+    search_days: int = 7,
+    slot_minutes: int = 30,
+    min_lead_minutes: int = 120,
+    default_timezone: str = "America/Sao_Paulo",
+    blocked: Sequence[tuple[datetime, datetime]] = (),
+) -> datetime | None:
+    """Primeiro horário em que todos os participantes estão disponíveis."""
+    starts = select_starts(
+        availability,
+        duration_minutes=duration_minutes,
+        now=now,
+        search_days=search_days,
+        slot_minutes=slot_minutes,
+        min_lead_minutes=min_lead_minutes,
+        default_timezone=default_timezone,
+        blocked=blocked,
+    )
+    return starts[0] if starts else None

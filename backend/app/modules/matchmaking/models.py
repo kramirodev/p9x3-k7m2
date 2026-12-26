@@ -154,6 +154,12 @@ class Lobby(Base):
         CheckConstraint("radius_km BETWEEN 1 AND 200", name="radius_valid"),
         CheckConstraint("center_lat BETWEEN -90 AND 90", name="lat_valid"),
         CheckConstraint("center_lng BETWEEN -180 AND 180", name="lng_valid"),
+        CheckConstraint(
+            "(organization_venue_id IS NULL AND venue_space_id IS NULL) "
+            "OR (organization_venue_id IS NOT NULL AND venue_space_id IS NOT NULL)",
+            name="court_pair_valid",
+        ),
+        Index("ix_lobbies_space_schedule", "venue_space_id", "scheduled_start_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -173,6 +179,16 @@ class Lobby(Base):
     radius_km: Mapped[int] = mapped_column(Integer, nullable=False)
     venue_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("venues.id", ondelete="SET NULL"), nullable=True
+    )
+    # Quadra concreta escolhida pelo matchmaking (mesmos vínculos do lobby
+    # fechado): estabelecimento comercial e espaço da agenda. Nulos em lobbies
+    # antigos/manuais sem quadra selecionada; novos lobbies de matchmaking
+    # sempre preenchem o par.
+    organization_venue_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("organization_venues.id", ondelete="RESTRICT"), nullable=True
+    )
+    venue_space_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("venue_spaces.id", ondelete="RESTRICT"), nullable=True
     )
     algorithm_version: Mapped[str] = mapped_column(String(40), nullable=False)
     created_at: Mapped[datetime] = mapped_column(

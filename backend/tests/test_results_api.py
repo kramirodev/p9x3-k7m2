@@ -232,12 +232,30 @@ def test_captain_confirmation_endpoint(api: TestClient, db_session: Session) -> 
     assert forbidden.status_code == 403
     assert forbidden.json() == {"detail": {"code": "not_captain"}}
 
+    captain_before = api.get(f"/api/v1/matches/{match.id}/result", headers=bearer(captain_token))
+    assert captain_before.status_code == 200
+    captain_view = captain_before.json()
+    assert captain_view["is_captain"] is True
+    assert captain_view["can_confirm"] is True
+    assert captain_view["my_confirmation"] is None
+
+    other_view = api.get(f"/api/v1/matches/{match.id}/result", headers=bearer(other_token)).json()
+    assert other_view["is_captain"] is False
+    assert other_view["can_confirm"] is False
+    assert other_view["my_confirmation"] is None
+
     created = api.post(
         f"/api/v1/matches/{match.id}/result-confirmations",
         headers={**bearer(captain_token), "Idempotency-Key": "conf-1"},
         json={"round": 1, "outcome": "TEAM_1"},
     )
     assert created.status_code == 201
+
+    captain_after = api.get(
+        f"/api/v1/matches/{match.id}/result", headers=bearer(captain_token)
+    ).json()
+    assert captain_after["can_confirm"] is False
+    assert captain_after["my_confirmation"]["outcome"] == "TEAM_1"
 
     replay = api.post(
         f"/api/v1/matches/{match.id}/result-confirmations",
@@ -369,6 +387,8 @@ def test_second_round_accepts_multiple_submissions(api: TestClient, db_session: 
 
     detail = api.get(f"/api/v1/matches/{match.id}/result", headers=bearer(token)).json()
     assert detail["round"] == 2
+    assert detail["round_status"] == "OPEN"
+    assert detail["can_vote"] is True
     assert detail["my_vote"]["outcome"] == "TEAM_2"
     assert detail["valid_votes"] == 1
     assert detail["aggregate_visible"] is False

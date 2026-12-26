@@ -10,6 +10,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, cast
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import and_, or_, select, update
 from sqlalchemy.engine import CursorResult
@@ -26,6 +27,7 @@ from app.modules.analytics.events import (
     AnalyticsRecorder,
     waited_seconds,
 )
+from app.modules.bookings.models import Booking, BookingHold
 from app.modules.closed_lobbies.models import ClosedLobby, ClosedLobbyParticipant
 from app.modules.closed_lobbies.service import ClosedLobbyError, ClosedLobbyService
 from app.modules.identity.clock import ensure_utc, utcnow
@@ -41,11 +43,15 @@ from app.modules.matchmaking.policy import (
     balance_teams_by_rating,
     casual_rating_span,
     court_intersection,
+    court_matches,
+    haversine_km,
     meeting_region,
     overlaps,
-    select_start,
+    select_starts,
     windows_cover,
+    within_player_radius,
 )
+from app.modules.organizations.models import Organization, OrganizationVenue
 from app.modules.profile.models import (
     COURT_PREFERENCES,
     Availability,
@@ -56,6 +62,12 @@ from app.modules.profile.models import (
 from app.modules.ratings.casual import casual_initial_rating
 from app.modules.ratings.models import CasualRatingAccount, RatingAccount, TrustAccount
 from app.modules.ratings.trust import TrustService, trust_band
+from app.modules.venues.models import (
+    VenueAvailability,
+    VenueBlackout,
+    VenueSpace,
+    VenueSport,
+)
 
 MMR_ALGORITHM_VERSION = "mmr_v1"
 MAX_RANKED_TEAM_SPAN = 800.0
@@ -110,10 +122,42 @@ class RunResult:
 
 
 @dataclass(frozen=True)
+class CourtChoice:
+    """Quadra concreta disponível escolhida para o grupo."""
+
+    venue_id: uuid.UUID
+    space_id: uuid.UUID
+    is_public: bool
+    price_cents: int
+    distance_km: float
+
+
+@dataclass(frozen=True)
 class Formation:
     court: str
     region: MeetingRegion
     start: datetime
+    venue: CourtChoice
+
+
+@dataclass(frozen=True)
+class CourtSlot:
+    """Espaço candidato do pool do matchmaking (mesmo formato e elegível)."""
+
+    venue: OrganizationVenue
+    space: VenueSpace
+    is_public: bool
+    latitude: float
+    longitude: float
+    availability: tuple[VenueAvailability, ...]
+
+
+@dataclass
+class CourtPool:
+    """Espaços candidatos e intervalos já ocupados no horizonte de busca."""
+
+    slots: list[CourtSlot]
+    conflicts: dict[uuid.UUID, list[tuple[datetime, datetime]]]
 
 
 class MatchmakingService:
@@ -1021,6 +1065,10 @@ class MatchmakingService:
             for entry in entries
             if exclude_users is None or entry.user_id not in exclude_users
         ]
+        court_pool = self._load_court_pool(sport_format, now)
+        if not court_pool.slots:
+            # Sem quadra compatível/cadastrada a fila continua esperando, sem erro.
+            return 0
         trust_scores = (
             self._trust_scores({entry.user_id for entry in pending}) if mode == "casual" else {}
         )
@@ -1090,7 +1138,7 @@ class MatchmakingService:
                 if len(selected) == needed:
                     break
                 trial = [*selected, candidate]
-                trial_formation = self._evaluate(trial, sport_format, now)
+                trial_formation = self._evaluate(trial, sport_format, now, court_pool)
                 if trial_formation is not None:
                     selected.append(candidate)
                     formation = trial_formation
@@ -1120,39 +1168,286 @@ class MatchmakingService:
                 ratings=ratings,
                 teams=teams,
             )
+            # A quadra fica ocupada também para os próximos grupos deste ciclo,
+            # sem depender de reserva paga.
+            self._reserve_court_slot(court_pool, formation, sport_format.duration_minutes)
             if exclude_users is not None:
                 exclude_users.update(entry.user_id for entry in selected)
             formed += 1
             pending = [entry for entry in pending if entry not in selected]
         return formed
 
+    def _load_court_pool(self, sport_format: SportFormat, now: datetime) -> CourtPool:
+        """Carrega espaços elegíveis do formato e intervalos já ocupados.
+
+        Elegível = organização ativa (plataforma ou verificada), estabelecimento
+        e espaço ativos, coordenadas conhecidas, disponibilidade semanal
+        cadastrada e formato aceito (formato explícito do espaço ou modalidade
+        vinculada em ``venue_sports``), mesma união da vitrine.
+        """
+
+        rows = self._session.execute(
+            select(OrganizationVenue, VenueSpace, Organization.is_platform)
+            .join(Organization, Organization.id == OrganizationVenue.organization_id)
+            .join(VenueSpace, VenueSpace.organization_venue_id == OrganizationVenue.id)
+            .outerjoin(
+                VenueSport,
+                and_(
+                    VenueSport.venue_space_id == VenueSpace.id,
+                    VenueSport.sport_id == sport_format.sport_id,
+                ),
+            )
+            .where(
+                Organization.status == "active",
+                or_(
+                    Organization.is_platform.is_(True),
+                    Organization.verification_status == "verified",
+                ),
+                OrganizationVenue.status == "active",
+                VenueSpace.status == "active",
+                OrganizationVenue.latitude.is_not(None),
+                OrganizationVenue.longitude.is_not(None),
+                or_(VenueSpace.format_id == sport_format.id, VenueSport.id.is_not(None)),
+            )
+            .order_by(OrganizationVenue.name.asc(), VenueSpace.name.asc(), VenueSpace.id.asc())
+        ).all()
+
+        slots: list[CourtSlot] = []
+        seen_spaces: set[uuid.UUID] = set()
+        for venue, space, is_platform in rows:
+            if space.id in seen_spaces:
+                continue
+            latitude = venue.latitude
+            longitude = venue.longitude
+            if latitude is None or longitude is None:
+                continue
+            seen_spaces.add(space.id)
+            slots.append(
+                CourtSlot(
+                    venue=venue,
+                    space=space,
+                    is_public=bool(is_platform and venue.is_public),
+                    latitude=latitude,
+                    longitude=longitude,
+                    availability=(),
+                )
+            )
+        if not slots:
+            return CourtPool(slots=[], conflicts={})
+
+        space_ids = [slot.space.id for slot in slots]
+        availability_by_space: dict[uuid.UUID, list[VenueAvailability]] = defaultdict(list)
+        for row in self._session.scalars(
+            select(VenueAvailability)
+            .where(VenueAvailability.venue_space_id.in_(space_ids))
+            .order_by(
+                VenueAvailability.venue_space_id,
+                VenueAvailability.weekday,
+                VenueAvailability.start_time,
+                VenueAvailability.id,
+            )
+        ):
+            availability_by_space[row.venue_space_id].append(row)
+        slots = [
+            CourtSlot(
+                venue=slot.venue,
+                space=slot.space,
+                is_public=slot.is_public,
+                latitude=slot.latitude,
+                longitude=slot.longitude,
+                availability=tuple(availability_by_space.get(slot.space.id, ())),
+            )
+            for slot in slots
+            if availability_by_space.get(slot.space.id)
+        ]
+        return CourtPool(
+            slots=slots,
+            conflicts=self._court_conflicts([slot.space.id for slot in slots], now),
+        )
+
+    def _court_conflicts(
+        self,
+        space_ids: Sequence[uuid.UUID],
+        now: datetime,
+    ) -> dict[uuid.UUID, list[tuple[datetime, datetime]]]:
+        """Intervalos em que cada espaço já está ocupado no horizonte da fila."""
+
+        conflicts: dict[uuid.UUID, list[tuple[datetime, datetime]]] = defaultdict(list)
+        if not space_ids:
+            return conflicts
+        horizon = now + timedelta(days=self._search_days + 2)
+
+        def add(space_id: uuid.UUID | None, starts_at: datetime, ends_at: datetime) -> None:
+            if space_id is None:
+                return
+            start = ensure_utc(starts_at)
+            end = ensure_utc(ends_at)
+            if end <= now or start >= horizon:
+                return
+            conflicts[space_id].append((start, end))
+
+        for space_id, starts_at, ends_at in self._session.execute(
+            select(
+                VenueBlackout.venue_space_id, VenueBlackout.starts_at, VenueBlackout.ends_at
+            ).where(
+                VenueBlackout.venue_space_id.in_(space_ids),
+                VenueBlackout.ends_at > now,
+                VenueBlackout.starts_at < horizon,
+            )
+        ):
+            add(space_id, starts_at, ends_at)
+        for space_id, starts_at, ends_at in self._session.execute(
+            select(BookingHold.venue_space_id, BookingHold.starts_at, BookingHold.ends_at).where(
+                BookingHold.venue_space_id.in_(space_ids),
+                BookingHold.status == "ACTIVE",
+                BookingHold.ends_at > now,
+                BookingHold.starts_at < horizon,
+            )
+        ):
+            add(space_id, starts_at, ends_at)
+        from app.modules.bookings.service import SPACE_BLOCKING_STATUSES
+
+        for space_id, starts_at, ends_at in self._session.execute(
+            select(Booking.venue_space_id, Booking.starts_at, Booking.ends_at).where(
+                Booking.venue_space_id.in_(space_ids),
+                Booking.status.in_(SPACE_BLOCKING_STATUSES),
+                Booking.ends_at > now,
+                Booking.starts_at < horizon,
+            )
+        ):
+            add(space_id, starts_at, ends_at)
+        for lobby_space_id, starts_at, ends_at in self._session.execute(
+            select(Lobby.venue_space_id, Lobby.scheduled_start_at, Lobby.scheduled_end_at).where(
+                Lobby.venue_space_id.in_(space_ids),
+                Lobby.status == "scheduled",
+                Lobby.scheduled_end_at > now,
+                Lobby.scheduled_start_at < horizon,
+            )
+        ):
+            add(lobby_space_id, starts_at, ends_at)
+        for closed_space_id, starts_at, ends_at in self._session.execute(
+            select(
+                ClosedLobby.space_id,
+                ClosedLobby.scheduled_start_at,
+                ClosedLobby.scheduled_end_at,
+            ).where(
+                ClosedLobby.space_id.in_(space_ids),
+                ClosedLobby.status != "CANCELLED",
+                ClosedLobby.scheduled_end_at > now,
+                ClosedLobby.scheduled_start_at < horizon,
+            )
+        ):
+            add(closed_space_id, starts_at, ends_at)
+        return conflicts
+
+    @staticmethod
+    def _matching_availability(
+        slot: CourtSlot,
+        start: datetime,
+        end: datetime,
+    ) -> VenueAvailability | None:
+        try:
+            zone = ZoneInfo(slot.venue.timezone)
+        except (ZoneInfoNotFoundError, ValueError):
+            return None
+        local_start = start.astimezone(zone)
+        local_end = end.astimezone(zone)
+        if local_start.date() != local_end.date():
+            return None
+        weekday = local_start.isoweekday()
+        for row in slot.availability:
+            if (
+                row.weekday == weekday
+                and row.start_time <= local_start.time()
+                and row.end_time >= local_end.time()
+            ):
+                return row
+        return None
+
+    def _court_price_if_free(
+        self,
+        slot: CourtSlot,
+        start: datetime,
+        end: datetime,
+        court_pool: CourtPool,
+    ) -> int | None:
+        availability = self._matching_availability(slot, start, end)
+        if availability is None:
+            return None
+        if any(
+            start < other_end and end > other_start
+            for other_start, other_end in court_pool.conflicts.get(slot.space.id, ())
+        ):
+            return None
+        # Pública é grátis por definição (ADR 0055); privada usa o preço da
+        # janela exata, sem criar reserva nem cobrança neste fluxo.
+        return 0 if slot.is_public else availability.price_cents
+
+    @staticmethod
+    def _reserve_court_slot(
+        court_pool: CourtPool,
+        formation: Formation,
+        duration_minutes: int,
+    ) -> None:
+        end = formation.start + timedelta(minutes=duration_minutes)
+        court_pool.conflicts.setdefault(formation.venue.space_id, []).append((formation.start, end))
+
     def _evaluate(
         self,
         entries: Sequence[QueueEntry],
         sport_format: SportFormat,
         now: datetime,
+        court_pool: CourtPool,
     ) -> Formation | None:
         court = court_intersection(entry.court_preference for entry in entries)
         if court is None:
             return None
 
-        region = meeting_region(
-            [
-                RegionPoint(
-                    lat=entry.center_lat,
-                    lng=entry.center_lng,
-                    radius_km=entry.radius_km,
-                )
-                for entry in entries
-            ],
-            self._max_radius,
-        )
+        points = [
+            RegionPoint(
+                lat=entry.center_lat,
+                lng=entry.center_lng,
+                radius_km=entry.radius_km,
+            )
+            for entry in entries
+        ]
+        region = meeting_region(points, self._max_radius)
         if region is None:
             return None
 
+        eligible: list[tuple[float, CourtSlot]] = []
+        for slot in court_pool.slots:
+            if not court_matches(court, is_public=slot.is_public):
+                continue
+            if not within_player_radius(
+                slot.latitude,
+                slot.longitude,
+                points,
+                self._max_radius,
+            ):
+                continue
+            distance = haversine_km(
+                region.lat,
+                region.lng,
+                slot.latitude,
+                slot.longitude,
+            )
+            eligible.append((distance, slot))
+        if not eligible:
+            return None
+        eligible.sort(
+            key=lambda item: (
+                item[0],
+                item[1].venue.name,
+                item[1].space.name,
+                str(item[1].venue.id),
+                str(item[1].space.id),
+            )
+        )
+
         availability = [self._availability(entry.user_id) for entry in entries]
         blocked = [interval for entry in entries for interval in self._busy.get(entry.user_id, ())]
-        start = select_start(
+        starts = select_starts(
             availability,
             duration_minutes=sport_format.duration_minutes,
             now=now,
@@ -1162,9 +1457,28 @@ class MatchmakingService:
             default_timezone=self._timezone,
             blocked=blocked,
         )
-        if start is None:
+        if not starts:
             return None
-        return Formation(court=court, region=region, start=start)
+        duration = timedelta(minutes=sport_format.duration_minutes)
+        for start in starts:
+            end = start + duration
+            for distance, slot in eligible:
+                price_cents = self._court_price_if_free(slot, start, end, court_pool)
+                if price_cents is None:
+                    continue
+                return Formation(
+                    court=court,
+                    region=region,
+                    start=start,
+                    venue=CourtChoice(
+                        venue_id=slot.venue.id,
+                        space_id=slot.space.id,
+                        is_public=slot.is_public,
+                        price_cents=price_cents,
+                        distance_km=distance,
+                    ),
+                )
+        return None
 
     def _availability(self, user_id: uuid.UUID) -> list[AvailabilityWindow]:
         rows = self._session.scalars(select(Availability).where(Availability.user_id == user_id))
@@ -1203,6 +1517,8 @@ class MatchmakingService:
             center_lat=formation.region.lat,
             center_lng=formation.region.lng,
             radius_km=formation.region.radius_km,
+            organization_venue_id=formation.venue.venue_id,
+            venue_space_id=formation.venue.space_id,
             algorithm_version=algorithm_version,
         )
         self._session.add(lobby)

@@ -4,6 +4,7 @@ import * as SecureStore from 'expo-secure-store';
 
 import { api, ApiError, newIdempotencyKey } from '../api/client';
 import type { CatalogPayment, SeasonPassOffer, TermsVersion } from '../api/types';
+import { cache, userCacheKey } from '../cache';
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
 import { useScreenFocus } from '../state/useScreenFocus';
@@ -15,6 +16,7 @@ import {
 } from '../state/trailSummary';
 import {
   catalogPixParts,
+  normalizeSeasonPassDetail,
   paymentMethodLabel,
   seasonPassInstallmentValues,
   seasonPassPaymentCopy,
@@ -73,6 +75,7 @@ async function clearPurchaseKeys(): Promise<void> {
 }
 
 type EliteOrder = {
+  seasonPassId: string;
   payment: CatalogPayment;
   status: string;
   method: 'pix' | 'card';
@@ -255,7 +258,33 @@ export function SeasonPassScreen() {
     async (silent: boolean) => {
       setRefreshing(true);
       try {
-        const next = await loadSeasonPass();
+        let syncedConfirmed = false;
+        // "Já paguei"/"Atualizar status": com pedido local, sincroniza a
+        // cobrança no servidor antes de reler o entitlement.
+        if (order && session) {
+          try {
+            const raw = await api.billing.syncSeasonPass(session.accessToken, order.seasonPassId);
+            const normalized = normalizeSeasonPassDetail(raw, order.payment);
+            const nextPayment = normalized.payment ?? order.payment;
+            syncedConfirmed =
+              paymentState(normalized.seasonPass.status, nextPayment.status) === 'paid';
+            setOrder((current) =>
+              current && current.seasonPassId === order.seasonPassId
+                ? { ...current, status: normalized.seasonPass.status, payment: nextPayment }
+                : current,
+            );
+            const seasonPassKey = userCacheKey('seasonPass', session.userId);
+            if (seasonPassKey) {
+              await cache.invalidate(seasonPassKey);
+            }
+          } catch {
+            if (!silent) {
+              nav.toast('Não foi possível consultar o pagamento agora.');
+            }
+            return;
+          }
+        }
+        const next = await loadSeasonPass({ force: true });
         if (next?.active) {
           setOrder(null);
           setError(null);
@@ -267,7 +296,11 @@ export function SeasonPassScreen() {
           setOrder((current) => (current ? { ...current, status: next.status } : current));
         }
         if (!silent) {
-          nav.toast('O pagamento ainda não foi confirmado.');
+          nav.toast(
+            syncedConfirmed
+              ? 'Pagamento confirmado. Atualizando seu Passe de Elite.'
+              : 'O pagamento ainda não foi confirmado.',
+          );
         }
       } catch {
         if (!silent) {
@@ -277,7 +310,7 @@ export function SeasonPassScreen() {
         setRefreshing(false);
       }
     },
-    [loadSeasonPass, loadWallet, nav],
+    [loadSeasonPass, loadWallet, nav, order, session],
   );
 
   const retry = () => {
@@ -403,6 +436,7 @@ export function SeasonPassScreen() {
         checkout_url: null,
       };
       setOrder({
+        seasonPassId: result.season_pass.id,
         payment,
         status: result.season_pass.status,
         method,

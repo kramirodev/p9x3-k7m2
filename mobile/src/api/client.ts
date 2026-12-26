@@ -875,12 +875,15 @@ export const api = {
         token,
       });
     },
-    honor(token: string, matchId: string, playerIds: readonly string[]) {
+    honor(token: string, matchId: string, userIds: readonly string[]) {
       return call<HonorResult>(`/matches/${encodeURIComponent(matchId)}/honors`, {
         method: 'POST',
-        body: { player_ids: playerIds },
+        body: { user_ids: userIds },
         token,
       });
+    },
+    honorState(token: string, matchId: string) {
+      return call<HonorResult>(`/matches/${encodeURIComponent(matchId)}/honors`, { token });
     },
   },
 
