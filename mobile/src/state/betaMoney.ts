@@ -58,7 +58,6 @@ export const BETA_MONEY_ROUTES = [
   'pass-receipt',
   'pass-past-due',
   'catalog-manage',
-  'catalog-receipt',
   'booking-payment',
   'monetization',
   'refunds',

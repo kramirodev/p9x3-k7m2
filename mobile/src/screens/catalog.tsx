@@ -21,6 +21,7 @@ import {
   BETA_SUBSCRIPTION_DETAIL,
   BETA_SUBSCRIPTION_NOTICE,
   BETA_SUBSCRIPTION_TITLE,
+  betaMoneyBlockedRoute,
 } from '../state/betaMoney';
 import { useNav, useTheme } from '../state/context';
 import { useScreenFocus } from '../state/useScreenFocus';
@@ -638,7 +639,11 @@ export function LegacySeasonPassScreen() {
                 <Btn
                   tone="ghost"
                   onPress={() =>
-                    nav.go('catalog-checkout', { kind: 'season_pass', id: current.id })
+                    nav.go('catalog-checkout', {
+                      kind: 'season_pass',
+                      id: current.id,
+                      receipt: true,
+                    })
                   }
                 >
                   Ver comprovante
@@ -694,8 +699,10 @@ export function LegacySeasonPassScreen() {
               Quero o Passe de Elite
             </Btn>
             <Notice tone="blue" icon="trophy">
-              {SEASON_PASS_ONE_PAYMENT_COPY} As recompensas são entregues na temporada, e o passe
-              não substitui a assinatura mensal.
+              {SEASON_PASS_ONE_PAYMENT_COPY} As recompensas são entregues na temporada
+              {betaMoneyBlockedRoute('pass')
+                ? '.'
+                : ', e o passe não substitui a assinatura mensal.'}
             </Notice>
           </>
         )}
@@ -794,6 +801,8 @@ export function CatalogCheckoutScreen() {
   const [receipt, setReceipt] = useState<CatalogReceipt | null>(null);
   const [receiptFailure, setReceiptFailure] = useState<string | null>(null);
   const receiptSeq = useRef(0);
+  const autoReceiptOpened = useRef(false);
+  const openReceiptOnLoad = nav.params.receipt === true;
   const orderRef = useRef<CheckoutOrder | null>(null);
 
   useEffect(() => {
@@ -999,7 +1008,7 @@ export function CatalogCheckoutScreen() {
 
   const openReceipt = useCallback(
     async (current: CheckoutOrder) => {
-      if (!session || current.kind !== 'season_pass') {
+      if (!session) {
         return;
       }
       const seq = receiptSeq.current + 1;
@@ -1009,10 +1018,10 @@ export function CatalogCheckoutScreen() {
       setReceiptFailure(null);
       setReceiptLoading(true);
       try {
-        const result = await api.billing.seasonPassReceipt(
-          session.accessToken,
-          current.seasonPass.id,
-        );
+        const result =
+          current.kind === 'season_pass'
+            ? await api.billing.seasonPassReceipt(session.accessToken, current.seasonPass.id)
+            : await api.billing.subscriptionReceipt(session.accessToken, current.subscription.id);
         if (receiptSeq.current === seq) {
           setReceipt(result);
         }
@@ -1032,6 +1041,20 @@ export function CatalogCheckoutScreen() {
     },
     [session],
   );
+
+  useEffect(() => {
+    if (!openReceiptOnLoad || autoReceiptOpened.current || !order) {
+      return;
+    }
+    if (paymentState(orderStatus(order), order.payment.status) !== 'paid') {
+      return;
+    }
+    autoReceiptOpened.current = true;
+    // Abertura automática pedida pela rota ("Ver comprovante"): o sheet e a
+    // busca do recibo são efeitos externos do pedido, não estado derivado.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void openReceipt(order);
+  }, [openReceipt, openReceiptOnLoad, order]);
 
   const syncRef = useRef(syncOrder);
   useEffect(() => {
@@ -1316,15 +1339,17 @@ export function CatalogCheckoutScreen() {
           visible={receiptVisible}
           onClose={() => setReceiptVisible(false)}
           title="Recibo"
-          subtitle="Passe de Elite"
-          accessibilityLabel="Recibo do Passe de Elite"
+          subtitle={order.kind === 'subscription' ? 'Assinatura' : 'Passe de Elite'}
+          accessibilityLabel={
+            order.kind === 'subscription' ? 'Recibo da assinatura' : 'Recibo do Passe de Elite'
+          }
           footer={<ReceiptCloseButton />}
         >
           {receiptLoading ? (
             <Txt variant="tiny">Buscando o recibo…</Txt>
           ) : receipt ? (
             <View style={{ gap: 12 }}>
-              <ReceiptDetails receipt={receipt} kind="season_pass" />
+              <ReceiptDetails receipt={receipt} kind={order.kind} />
             </View>
           ) : (
             <Notice tone="orange" icon="alert">
@@ -1991,7 +2016,7 @@ export function CatalogManageScreen() {
         {state === 'paid' ? (
           <Btn
             tone="ghost"
-            onPress={() => nav.go('catalog-checkout', { kind, id: orderId(order) })}
+            onPress={() => nav.go('catalog-checkout', { kind, id: orderId(order), receipt: true })}
           >
             Ver comprovante
           </Btn>
@@ -2023,7 +2048,7 @@ function ReceiptDetails({ receipt, kind }: { receipt: CatalogReceipt; kind: Cata
   return (
     <>
       <Card tone="ink">
-        <Badge tone="lime">RECIBO INTERNO</Badge>
+        {receipt.status ? <Badge tone="lime">{catalogStatusLabel(receipt.status)}</Badge> : null}
         {receipt.amount_cents != null ? (
           <Txt
             variant="display"
@@ -2040,11 +2065,9 @@ function ReceiptDetails({ receipt, kind }: { receipt: CatalogReceipt; kind: Cata
         ) : null}
         <Txt variant="tiny" color="softOnInk">
           {title}
-          {receipt.paid_at ? ` · pago em ${shortDateTime(receipt.paid_at)}` : ''}
         </Txt>
       </Card>
       <Card>
-        <Kv label="Item" value={title} />
         {receipt.payment_method ? (
           <Kv
             label="Forma"
@@ -2057,9 +2080,6 @@ function ReceiptDetails({ receipt, kind }: { receipt: CatalogReceipt; kind: Cata
         {kind === 'subscription' && receipt.tickets != null ? (
           <Kv label="Ingressos" value={String(receipt.tickets)} />
         ) : null}
-        {receipt.amount_cents != null ? (
-          <Kv label="Valor pago" value={cents(receipt.amount_cents)} />
-        ) : null}
         {receipt.starts_at ? <Kv label="Início" value={dateOnly(receipt.starts_at)} /> : null}
         {receipt.ends_at ? <Kv label="Fim" value={dateOnly(receipt.ends_at)} /> : null}
         {receipt.paid_at ? (
@@ -2067,109 +2087,11 @@ function ReceiptDetails({ receipt, kind }: { receipt: CatalogReceipt; kind: Cata
         ) : null}
         {receipt.issued_at ? <Kv label="Emissão" value={shortDateTime(receipt.issued_at)} /> : null}
         {receipt.receipt_id ? <Kv label="Identificador" value={receipt.receipt_id} /> : null}
-        {receipt.status ? <Kv label="Situação" value={catalogStatusLabel(receipt.status)} /> : null}
       </Card>
       <Notice tone="blue" icon="info">
         Recibo interno, sem documento fiscal. Comprova a compra no JOGA.
       </Notice>
     </>
-  );
-}
-
-export function CatalogReceiptScreen() {
-  const nav = useNav();
-  const { session } = useApp();
-  const kind: CatalogProductKind =
-    nav.params.kind === 'season_pass' ? 'season_pass' : 'subscription';
-  const id = typeof nav.params.id === 'string' ? nav.params.id : '';
-  const [receipt, setReceipt] = useState<CatalogReceipt | null>(null);
-  const [loading, setLoading] = useState(Boolean(session && id));
-  const [failure, setFailure] = useState<string | null>(
-    session && id ? null : 'Recibo indisponível.',
-  );
-
-  useEffect(() => {
-    if (!session || !id) {
-      return;
-    }
-    let active = true;
-    const request =
-      kind === 'season_pass'
-        ? api.billing.seasonPassReceipt(session.accessToken, id)
-        : api.billing.subscriptionReceipt(session.accessToken, id);
-    request
-      .then((result) => {
-        if (active) {
-          setReceipt(result);
-          setFailure(null);
-        }
-      })
-      .catch((cause) => {
-        if (!active) {
-          return;
-        }
-        setFailure(
-          cause instanceof ApiError && cause.code === 'receipt_not_available'
-            ? 'O recibo aparece depois da confirmação do pagamento.'
-            : 'Não foi possível carregar o recibo. Tente novamente.',
-        );
-      })
-      .finally(() => {
-        if (active) {
-          setLoading(false);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [id, kind, session]);
-
-  if (loading) {
-    return (
-      <Page title="Recibo">
-        <SkeletonSwap
-          loading
-          skeleton={<LoadingState label="Buscando o recibo." variant="cards" />}
-        >
-          {null}
-        </SkeletonSwap>
-      </Page>
-    );
-  }
-  if (!receipt) {
-    return (
-      <Page title="Recibo">
-        <StateScreen
-          icon="wallet"
-          title="Recibo indisponível"
-          text={failure ?? 'Não foi possível carregar o recibo.'}
-          actions={
-            <>
-              <Btn tone="primary" onPress={() => nav.go('season-pass')}>
-                Voltar ao Passe de Elite
-              </Btn>
-              <Btn tone="ghost" back>
-                Voltar
-              </Btn>
-            </>
-          }
-        />
-      </Page>
-    );
-  }
-
-  return (
-    <Page title="Recibo">
-      <SkeletonSwap
-        loading={false}
-        skeleton={<LoadingState label="Buscando o recibo." variant="cards" />}
-      >
-        <ReceiptDetails receipt={receipt} kind={kind} />
-        <Btn tone="ghost" onPress={() => nav.go('season-pass')}>
-          Voltar
-        </Btn>
-      </SkeletonSwap>
-    </Page>
   );
 }
 
@@ -2366,7 +2288,6 @@ export const catalogScreens: ScreenDef[] = [
   { id: 'season-pass', tab: 'jogar', parent: 'season', render: () => <SeasonPassRoute /> },
   { id: 'catalog-checkout', tab: 'perfil', render: () => <CatalogCheckoutScreen /> },
   { id: 'catalog-manage', tab: 'perfil', render: () => <CatalogManageScreen /> },
-  { id: 'catalog-receipt', tab: 'perfil', render: () => <CatalogReceiptScreen /> },
   { id: 'monetization', tab: 'perfil', render: () => <MonetizationScreen /> },
   { id: 'refunds', tab: 'perfil', render: () => <RefundsScreen /> },
 ];
