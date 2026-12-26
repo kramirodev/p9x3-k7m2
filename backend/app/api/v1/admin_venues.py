@@ -30,7 +30,10 @@ from app.modules.catalog.platform_venues import (
     InvalidPlatformSpace,
     PlatformVenueError,
     PricingNotConfigured,
+    PublicVenueMustBeFree,
     VenueNotPublishable,
+    is_public_venue,
+    validate_public_venue_free,
     validate_publication,
     validate_space_pricing,
 )
@@ -82,6 +85,8 @@ def _handle(exc: Exception) -> HTTPException:
         return _error(status.HTTP_409_CONFLICT, "venue_not_publishable")
     if isinstance(exc, PricingNotConfigured):
         return _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "pricing_not_configured")
+    if isinstance(exc, PublicVenueMustBeFree):
+        return _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "public_venue_must_be_free")
     if isinstance(exc, InvalidCep):
         return _error(status.HTTP_400_BAD_REQUEST, "invalid_postal_code")
     if isinstance(exc, CepNotFound):
@@ -206,7 +211,7 @@ class AdminSpaceCreateRequest(BaseModel):
     is_covered: bool = False
     sport_id: UUID
     format_id: UUID
-    price_cents: int = Field(gt=0, le=100_000_000)
+    price_cents: int = Field(ge=0, le=100_000_000)
     status: Literal["active", "inactive"] = "active"
     reason: FreeText = Field(min_length=1, max_length=500)
 
@@ -217,7 +222,7 @@ class AdminSpaceUpdateRequest(BaseModel):
     is_covered: bool | None = None
     sport_id: UUID | None = None
     format_id: UUID | None = None
-    price_cents: int | None = Field(default=None, gt=0, le=100_000_000)
+    price_cents: int | None = Field(default=None, ge=0, le=100_000_000)
     status: Literal["active", "inactive"] | None = None
     reason: FreeText = Field(min_length=1, max_length=500)
 
@@ -542,6 +547,9 @@ def update_admin_venue(
             changes["geocoding_source"] = geocoded.geocoding_source
             changes["geocoding_precision"] = geocoded.geocoding_precision or "manual"
         if payload.is_public is not None:
+            organization = session.get(Organization, current.organization_id)
+            if payload.is_public and organization is not None and organization.is_platform:
+                validate_public_venue_free(session, current)
             changes["is_public"] = payload.is_public
         record = moderation.update(
             admin.user_id,
@@ -701,11 +709,13 @@ def create_admin_space(
 ) -> AdminSpaceView:
     try:
         organization = _platform_org(session, settings)
+        venue = organization_service.get_venue(admin.user_id, organization.id, venue_id)
         format_, _ = validate_space_pricing(
             session,
             sport_id=payload.sport_id,
             format_id=payload.format_id,
             price_cents=payload.price_cents,
+            is_public=is_public_venue(session, venue),
         )
         space = venue_service.create_space(
             admin.user_id,
@@ -769,11 +779,12 @@ def update_admin_space(
 ) -> AdminSpaceView:
     try:
         organization = _platform_org(session, settings)
+        venue = organization_service.get_venue(admin.user_id, organization.id, venue_id)
         record = venue_service.get_space(admin.user_id, organization.id, venue_id, space_id)
         space = record.space
         sport_id = payload.sport_id or (record.sports[0].id if record.sports else None)
         format_id = payload.format_id or space.format_id
-        price_cents = payload.price_cents or space.price_cents
+        price_cents = payload.price_cents if payload.price_cents is not None else space.price_cents
         if (
             payload.sport_id is not None
             or payload.format_id is not None
@@ -786,6 +797,7 @@ def update_admin_space(
                 sport_id=sport_id,
                 format_id=format_id,
                 price_cents=price_cents,
+                is_public=is_public_venue(session, venue),
             )
             format_id = format_.id
         changes: dict[str, object] = {}

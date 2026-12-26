@@ -85,14 +85,18 @@ def create_catalog(api: TestClient, headers: dict[str, str]) -> dict:
 
 
 def create_venue(
-    api: TestClient, headers: dict[str, str], *, with_coordinates: bool = True
+    api: TestClient,
+    headers: dict[str, str],
+    *,
+    with_coordinates: bool = True,
+    is_public: bool = True,
 ) -> dict:
     payload: dict[str, object] = {
         "name": "Quadra da Praia",
         "city": "Rio de Janeiro",
         "state": "RJ",
         "address_line": "Avenida Atlântica, 100",
-        "is_public": True,
+        "is_public": is_public,
         "reason": "quadra pública de teste",
     }
     if with_coordinates:
@@ -109,7 +113,7 @@ def add_space(
     venue_id: str,
     *,
     sport: dict,
-    price_cents: int = 12_000,
+    price_cents: int = 0,
     name: str = "Quadra 1",
     status: str = "active",
 ) -> dict:
@@ -130,7 +134,12 @@ def add_space(
 
 
 def add_availability(
-    api: TestClient, headers: dict[str, str], venue_id: str, space_id: str
+    api: TestClient,
+    headers: dict[str, str],
+    venue_id: str,
+    space_id: str,
+    *,
+    price_cents: int = 0,
 ) -> dict:
     response = api.post(
         f"/api/v1/admin/venues/{venue_id}/availability",
@@ -140,7 +149,7 @@ def add_availability(
             "weekday": START.isoweekday(),
             "start_time": "17:00:00",
             "end_time": "23:00:00",
-            "price_cents": 12_000,
+            "price_cents": price_cents,
             "slot_minutes": 60,
             "reason": "agenda pública",
         },
@@ -178,10 +187,30 @@ def test_public_venue_appears_in_discovery_and_accepts_booking(
     cards = discovery.json()["venues"]
     assert [item["name"] for item in cards] == ["Quadra da Praia"]
     assert cards[0]["is_public"] is True
+    assert cards[0]["min_tickets"] == 0
+    assert cards[0]["min_price_cents"] == 0
+    assert cards[0]["hours"] == [
+        {
+            "weekday": START.isoweekday(),
+            "start_time": "17:00:00",
+            "end_time": "23:00:00",
+        }
+    ]
 
     detail = api.get(f"/api/v1/discovery/bookable-venues/{venue['id']}", headers=headers)
     assert detail.status_code == 200, detail.text
     assert detail.json()["is_public"] is True
+    assert detail.json()["hours"] == [
+        {
+            "weekday": START.isoweekday(),
+            "start_time": "17:00:00",
+            "end_time": "23:00:00",
+        }
+    ]
+    space_body = detail.json()["spaces"][0]
+    assert space_body["availability"][0]["price_cents"] == 0
+    assert space_body["availability"][0]["band"] is None
+    assert space_body["next_slots"][0]["price_cents"] == 0
 
     users = [make_user(db_session) for _ in range(4)]
     _, lobby_format = make_format(db_session, team_size=2)
@@ -328,11 +357,11 @@ def test_space_update_and_schedule_contract(client: TestClient, db_session: Sess
     updated = api.patch(
         f"/api/v1/admin/venues/{venue['id']}/spaces/{space['id']}",
         headers=headers,
-        json={"name": "Quadra Central", "price_cents": 15_000, "reason": "ajuste"},
+        json={"name": "Quadra Central", "price_cents": 0, "reason": "ajuste"},
     )
     assert updated.status_code == 200, updated.text
     assert updated.json()["name"] == "Quadra Central"
-    assert updated.json()["price_cents"] == 15_000
+    assert updated.json()["price_cents"] == 0
 
     availability = api.get(
         f"/api/v1/admin/venues/{venue['id']}/availability",
@@ -341,13 +370,13 @@ def test_space_update_and_schedule_contract(client: TestClient, db_session: Sess
     )
     assert availability.status_code == 200, availability.text
     assert len(availability.json()) == 1
-    assert availability.json()[0]["price_cents"] == 15_000
+    assert availability.json()[0]["price_cents"] == 0
 
     detail = api.get(f"/api/v1/admin/venues/{venue['id']}", headers=headers)
     assert detail.status_code == 200, detail.text
     assert detail.json()["spaces_count"] == 1
     assert len(detail.json()["spaces"]) == 1
-    assert detail.json()["spaces"][0]["price_cents"] == 15_000
+    assert detail.json()["spaces"][0]["price_cents"] == 0
 
     spaces = api.get(f"/api/v1/admin/venues/{venue['id']}/spaces", headers=headers)
     assert spaces.status_code == 200, spaces.text
@@ -371,6 +400,124 @@ def test_space_update_and_schedule_contract(client: TestClient, db_session: Sess
     business_hours = api.get(f"/api/v1/admin/venues/{venue['id']}/business-hours", headers=headers)
     assert business_hours.status_code == 200
     assert len(business_hours.json()) == 1
+
+
+def test_public_venue_rejects_nonzero_space_price(client: TestClient, db_session: Session) -> None:
+    admin_id, headers = admin_setup(db_session)
+    api = api_client(client, db_session, admin_id=admin_id)
+    sport = create_catalog(api, headers)
+    venue = create_venue(api, headers)
+
+    blocked_create = api.post(
+        f"/api/v1/admin/venues/{venue['id']}/spaces",
+        headers=headers,
+        json={
+            "name": "Quadra Paga",
+            "sport_id": sport["id"],
+            "format_id": sport["formats"][0]["id"],
+            "price_cents": 12_000,
+            "reason": "tentativa de cobrança em pública",
+        },
+    )
+    assert blocked_create.status_code == 422, blocked_create.text
+    assert blocked_create.json() == {"detail": {"code": "public_venue_must_be_free"}}
+
+    space = add_space(api, headers, venue["id"], sport=sport)
+    blocked_update = api.patch(
+        f"/api/v1/admin/venues/{venue['id']}/spaces/{space['id']}",
+        headers=headers,
+        json={"price_cents": 15_000, "reason": "tentativa de cobrança"},
+    )
+    assert blocked_update.status_code == 422, blocked_update.text
+    assert blocked_update.json() == {"detail": {"code": "public_venue_must_be_free"}}
+
+    blocked_window = api.post(
+        f"/api/v1/admin/venues/{venue['id']}/availability",
+        headers=headers,
+        json={
+            "space_id": space["id"],
+            "weekday": START.isoweekday(),
+            "start_time": "17:00:00",
+            "end_time": "23:00:00",
+            "price_cents": 12_000,
+            "slot_minutes": 60,
+            "reason": "tentativa de cobrança na janela",
+        },
+    )
+    assert blocked_window.status_code == 422, blocked_window.text
+    assert blocked_window.json() == {"detail": {"code": "invalid_input"}}
+
+    stored = db_session.get(VenueSpace, UUID(space["id"]))
+    assert stored is not None
+    assert stored.price_cents == 0
+
+
+def test_publication_rejects_legacy_nonzero_public_price(
+    client: TestClient, db_session: Session
+) -> None:
+    admin_id, headers = admin_setup(db_session)
+    api = api_client(client, db_session, admin_id=admin_id)
+    sport = create_catalog(api, headers)
+    venue = create_venue(api, headers)
+    space = add_space(api, headers, venue["id"], sport=sport)
+    add_availability(api, headers, venue["id"], space["id"])
+    stored = db_session.get(VenueSpace, UUID(space["id"]))
+    assert stored is not None
+    stored.price_cents = 12_000
+    db_session.commit()
+
+    blocked = api.post(
+        f"/api/v1/admin/venues/{venue['id']}/activate",
+        headers=headers,
+        json={"reason": "tentativa de publicar cobrando"},
+    )
+    assert blocked.status_code == 422, blocked.text
+    assert blocked.json() == {"detail": {"code": "public_venue_must_be_free"}}
+
+
+def test_private_platform_venue_still_requires_positive_price(
+    client: TestClient, db_session: Session
+) -> None:
+    admin_id, headers = admin_setup(db_session)
+    api = api_client(client, db_session, admin_id=admin_id)
+    sport = create_catalog(api, headers)
+    venue = create_venue(api, headers, is_public=False)
+
+    blocked_free = api.post(
+        f"/api/v1/admin/venues/{venue['id']}/spaces",
+        headers=headers,
+        json={
+            "name": "Quadra Zero",
+            "sport_id": sport["id"],
+            "format_id": sport["formats"][0]["id"],
+            "price_cents": 0,
+            "reason": "privada exige preço positivo",
+        },
+    )
+    assert blocked_free.status_code == 400, blocked_free.text
+    assert blocked_free.json() == {"detail": {"code": "invalid_space"}}
+
+    space = add_space(api, headers, venue["id"], sport=sport, price_cents=12_000)
+    add_availability(api, headers, venue["id"], space["id"], price_cents=12_000)
+    published = publish_venue(api, headers, venue["id"])
+    assert published["status"] == "active"
+    assert published["is_public"] is False
+
+
+def test_public_toggle_rejects_paid_spaces(client: TestClient, db_session: Session) -> None:
+    admin_id, headers = admin_setup(db_session)
+    api = api_client(client, db_session, admin_id=admin_id)
+    sport = create_catalog(api, headers)
+    venue = create_venue(api, headers, is_public=False)
+    add_space(api, headers, venue["id"], sport=sport, price_cents=12_000)
+
+    blocked = api.patch(
+        f"/api/v1/admin/venues/{venue['id']}",
+        headers=headers,
+        json={"is_public": True, "reason": "tentar marcar pública com preço"},
+    )
+    assert blocked.status_code == 422, blocked.text
+    assert blocked.json() == {"detail": {"code": "public_venue_must_be_free"}}
 
 
 def _listed_venue(api: TestClient, headers: dict[str, str], venue_id: str) -> dict:

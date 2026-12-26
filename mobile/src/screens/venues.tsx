@@ -90,6 +90,7 @@ import {
 } from '../ui/PriceBreakdown';
 import { formatFamily, referenceBreakdown, TICKET_REFERENCE_CENTS } from '../ui/tickets';
 import { VenueFilterSheet } from '../ui/VenueFilterSheet';
+import { normalizeVenueHours, venueHourLabel, venueHoursLabel } from '../ui/venueHours';
 import {
   DEFAULT_VENUE_FILTERS,
   filterChips,
@@ -560,6 +561,11 @@ export function Venues() {
                     {Array.from(new Set(venue.sports.map((sport) => sport.name))).join(' · ')}
                   </Txt>
                 ) : null}
+                {venue.hours?.length ? (
+                  <Txt variant="tiny" numberOfLines={2} style={{ marginTop: 2 }}>
+                    {`Funcionamento: ${venueHoursLabel(venue.hours)}`}
+                  </Txt>
+                ) : null}
                 <Row between style={{ marginTop: 10 }}>
                   <Txt variant="tiny">
                     {venue.spaces_count} {venue.spaces_count === 1 ? 'espaço' : 'espaços'}
@@ -677,6 +683,7 @@ function SpaceBookingCard({
   const [formatId, setFormatId] = useState(formats[0]?.id ?? '');
   const format = formats.find((item) => item.id === formatId) ?? formats[0];
   const slots = space.next_slots.slice(0, 5);
+  const hours = normalizeVenueHours(space.availability);
   const bandLabel = (code: string) =>
     space.availability.find((item) => item.band?.code === code)?.band?.label ?? humanizeBand(code);
   const ticketBands = format
@@ -737,106 +744,129 @@ function SpaceBookingCard({
         </InlineNotice>
       ) : null}
 
-      <Txt variant="label" style={{ marginTop: 14 }}>
-        Próximos horários
-      </Txt>
-      {slots.length ? (
-        <View style={{ marginTop: 6 }}>
-          {slots.map((slot) => {
-            const tickets = ticketsForBand(slot.band_code);
-            return (
-              <View
-                key={`${slot.starts_at}-${slot.band_code}`}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 10,
-                  paddingVertical: 11,
-                  borderBottomWidth: 1,
-                  borderBottomColor: palette.line,
-                }}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                    {zonedShortDateTime(slot.starts_at, timezone)}
-                  </Text>
-                  <Text style={{ fontSize: 13, color: palette.muted, marginTop: 2 }}>
-                    {isPublic
-                      ? 'Pública — grátis'
-                      : `${bandLabel(slot.band_code)} · ${
-                          tickets != null
-                            ? ticketsPerSeatLabel(tickets)
-                            : 'Ingressos não configurados'
-                        }`}
-                  </Text>
-                </View>
-                <Btn
-                  small
-                  block={false}
-                  tone="primary"
-                  disabled={!format}
-                  onPress={() => {
-                    if (!isPublic && gate('private-booking')) {
-                      return;
-                    }
-                    nav.go('booking-request', {
-                      venueId,
-                      venueName,
-                      spaceId: space.id,
-                      spaceName: space.name,
-                      formatId: format?.id,
-                      formatName: format?.name,
-                      startsAt: slot.starts_at,
-                      endsAt: slot.ends_at,
-                      priceCents: slot.price_cents,
-                      bandCode: slot.band_code,
-                      bandLabel: bandLabel(slot.band_code),
-                      ticketsPerSeat: tickets,
-                      covered: space.is_covered,
-                      timezone,
-                      privateBooking: !isPublic,
-                    });
-                  }}
-                >
-                  Reservar
-                </Btn>
-              </View>
-            );
-          })}
-        </View>
-      ) : (
-        <InlineNotice tone="blue" icon="clock" style={{ marginTop: 6 }}>
-          Sem horários livres nos próximos dias para esta quadra.
-        </InlineNotice>
-      )}
-
-      {space.availability.length ? (
+      {isPublic ? (
         <View style={{ marginTop: 14 }}>
-          <Txt variant="label">Agenda semanal</Txt>
-          <View style={{ marginTop: 6, gap: 6 }}>
-            {space.availability.slice(0, 4).map((item) => {
-              const tickets = ticketsForBand(item.band?.code);
-              return (
-                <Row key={`${item.weekday}-${item.start_time}-${item.band?.code ?? ''}`} between>
-                  <Txt variant="tiny">
-                    {weekdayLabel(item.weekday)} · {item.start_time.slice(0, 5)}–
-                    {item.end_time.slice(0, 5)}
-                  </Txt>
+          <Txt variant="label">Horário de funcionamento</Txt>
+          {hours.length ? (
+            <View style={{ marginTop: 6, gap: 6 }}>
+              {hours.map((item) => (
+                <Row key={`${item.weekday}-${item.start_time}-${item.end_time}`} between>
+                  <Txt variant="tiny">{venueHourLabel(item)}</Txt>
                   <Txt variant="tiny" style={{ flexShrink: 1, textAlign: 'right' }}>
-                    {isPublic
-                      ? 'Grátis'
-                      : `${item.band?.label ?? 'Sem faixa'} · ${
-                          tickets != null
-                            ? ticketsPerSeatLabel(tickets)
-                            : 'Ingressos não configurados'
-                        }`}
+                    Grátis · uso livre
                   </Txt>
                 </Row>
-              );
-            })}
-          </View>
+              ))}
+            </View>
+          ) : (
+            <InlineNotice tone="blue" icon="clock" style={{ marginTop: 6 }}>
+              Horário de funcionamento ainda não cadastrado.
+            </InlineNotice>
+          )}
         </View>
-      ) : null}
+      ) : (
+        <>
+          <Txt variant="label" style={{ marginTop: 14 }}>
+            Próximos horários
+          </Txt>
+          {slots.length ? (
+            <View style={{ marginTop: 6 }}>
+              {slots.map((slot) => {
+                const tickets = ticketsForBand(slot.band_code);
+                return (
+                  <View
+                    key={`${slot.starts_at}-${slot.band_code}`}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 10,
+                      paddingVertical: 11,
+                      borderBottomWidth: 1,
+                      borderBottomColor: palette.line,
+                    }}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+                        {zonedShortDateTime(slot.starts_at, timezone)}
+                      </Text>
+                      <Text style={{ fontSize: 13, color: palette.muted, marginTop: 2 }}>
+                        {`${bandLabel(slot.band_code)} · ${
+                          tickets != null
+                            ? ticketsPerSeatLabel(tickets)
+                            : 'Ingressos não configurados'
+                        }`}
+                      </Text>
+                    </View>
+                    <Btn
+                      small
+                      block={false}
+                      tone="primary"
+                      disabled={!format}
+                      onPress={() => {
+                        if (gate('private-booking')) {
+                          return;
+                        }
+                        nav.go('booking-request', {
+                          venueId,
+                          venueName,
+                          spaceId: space.id,
+                          spaceName: space.name,
+                          formatId: format?.id,
+                          formatName: format?.name,
+                          startsAt: slot.starts_at,
+                          endsAt: slot.ends_at,
+                          priceCents: slot.price_cents,
+                          bandCode: slot.band_code,
+                          bandLabel: bandLabel(slot.band_code),
+                          ticketsPerSeat: tickets,
+                          covered: space.is_covered,
+                          timezone,
+                          privateBooking: true,
+                        });
+                      }}
+                    >
+                      Reservar
+                    </Btn>
+                  </View>
+                );
+              })}
+            </View>
+          ) : (
+            <InlineNotice tone="blue" icon="clock" style={{ marginTop: 6 }}>
+              Sem horários livres nos próximos dias para esta quadra.
+            </InlineNotice>
+          )}
+
+          {space.availability.length ? (
+            <View style={{ marginTop: 14 }}>
+              <Txt variant="label">Agenda semanal</Txt>
+              <View style={{ marginTop: 6, gap: 6 }}>
+                {space.availability.map((item) => {
+                  const tickets = ticketsForBand(item.band?.code);
+                  return (
+                    <Row
+                      key={`${item.weekday}-${item.start_time}-${item.band?.code ?? ''}`}
+                      between
+                    >
+                      <Txt variant="tiny">
+                        {weekdayLabel(item.weekday)} · {item.start_time.slice(0, 5)}–
+                        {item.end_time.slice(0, 5)}
+                      </Txt>
+                      <Txt variant="tiny" style={{ flexShrink: 1, textAlign: 'right' }}>
+                        {`${item.band?.label ?? 'Sem faixa'} · ${
+                          tickets != null
+                            ? ticketsPerSeatLabel(tickets)
+                            : 'Ingressos não configurados'
+                        }`}
+                      </Txt>
+                    </Row>
+                  );
+                })}
+              </View>
+            </View>
+          ) : null}
+        </>
+      )}
     </Card>
   );
 }
@@ -976,13 +1006,22 @@ function VenueDetail() {
         ) : null}
         <Card tone="flat">
           <Row between>
-            <Txt variant="tiny">Espaços reserváveis</Txt>
+            <Txt variant="tiny">
+              {detail.is_public === true ? 'Espaços' : 'Espaços reserváveis'}
+            </Txt>
             <Txt variant="h3">{detail.spaces.length}</Txt>
           </Row>
-          <Row between style={{ marginTop: 8 }}>
-            <Txt variant="tiny">Confirmação</Txt>
-            <Txt variant="tiny">confirmada na reserva</Txt>
-          </Row>
+          {detail.is_public === true ? (
+            <Row between style={{ marginTop: 8 }}>
+              <Txt variant="tiny">Uso</Txt>
+              <Txt variant="tiny">livre no horário de funcionamento</Txt>
+            </Row>
+          ) : (
+            <Row between style={{ marginTop: 8 }}>
+              <Txt variant="tiny">Confirmação</Txt>
+              <Txt variant="tiny">confirmada na reserva</Txt>
+            </Row>
+          )}
         </Card>
         {detail.spaces.length ? (
           detail.spaces.map((space) => (
@@ -997,12 +1036,18 @@ function VenueDetail() {
           ))
         ) : (
           <EmptyState
-            title="Sem espaços reserváveis"
-            text="A quadra ainda não publicou espaços ou horários para reserva."
+            title="Sem espaços cadastrados"
+            text={
+              detail.is_public === true
+                ? 'A quadra ainda não publicou horários de funcionamento.'
+                : 'A quadra ainda não publicou espaços ou horários para reserva.'
+            }
           />
         )}
         <Notice tone="blue" icon="info">
-          Horários são referência. A reserva é confirmada após agenda, pagamento e aceite da quadra.
+          {detail.is_public === true
+            ? 'Quadra pública é gratuita e pode ser usada livremente no horário de funcionamento. Explorar mostra endereço e horários; não é preciso reservar.'
+            : 'Horários são referência. A reserva é confirmada após agenda, pagamento e aceite da quadra.'}
         </Notice>
       </SkeletonSwap>
     </Page>
@@ -1038,12 +1083,30 @@ function BookingRequest() {
     typeof nav.params.ticketsPerSeat === 'number' ? nav.params.ticketsPerSeat : null;
   const covered = nav.params.covered === true;
   const privateBooking = nav.params.privateBooking === true;
+  const publicCourt = nav.params.publicCourt === true || !privateBooking;
   const timezone = typeof nav.params.timezone === 'string' ? nav.params.timezone : null;
   const lobbyId =
     (typeof nav.params.lobbyId === 'string' && nav.params.lobbyId) ||
     matches.find((match) => match.lobby_id)?.lobby_id ||
     lobbyIdFromQueue(queue, matchedEntry) ||
     null;
+
+  if (publicCourt) {
+    return (
+      <Page brandHeader title="Quadra pública">
+        <StateScreen
+          icon="pin"
+          title="Uso livre no horário de funcionamento"
+          text="Quadra pública é gratuita e não precisa de reserva pelo Explorar. Consulte endereço e horários na página da quadra."
+          actions={
+            <Btn tone="primary" back>
+              Voltar
+            </Btn>
+          }
+        />
+      </Page>
+    );
+  }
 
   if (!venueId || !spaceId || !startsAt || !endsAt) {
     return (
