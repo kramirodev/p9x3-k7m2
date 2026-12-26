@@ -2101,7 +2101,7 @@ function PassReceiptScreen() {
         skeleton={<LoadingState label="Buscando o recibo." variant="cards" />}
       >
         <Card tone="ink">
-          <Badge tone="lime">RECIBO INTERNO</Badge>
+          <Badge tone="lime">{catalogStatusLabel(receipt.status)}</Badge>
           <Txt
             variant="display"
             color="onInk"
@@ -2110,21 +2110,18 @@ function PassReceiptScreen() {
             {cents(receipt.amount_cents)}
           </Txt>
           <Txt variant="tiny" color="softOnInk">
-            {receipt.plan_label} · pago em {shortDateTime(receipt.paid_at)}
+            {receipt.plan_label}
           </Txt>
         </Card>
         <Card>
-          <Kv label="Plano" value={receipt.plan_label} />
           <Kv
             label="Ciclo"
             value={`${planCycleName(receipt.cycle_months)} · ${planDurationLabel(receipt.cycle_months)}`}
           />
           <Kv label="Franquia mensal" value={`${receipt.tickets_per_month} ingressos`} />
           <Kv label="Total do ciclo" value={cents(receipt.cycle_total_cents)} />
-          <Kv label="Valor pago" value={cents(receipt.amount_cents)} />
           <Kv label="Data do pagamento" value={shortDateTime(receipt.paid_at)} />
           <Kv label="Identificador" value={receipt.receipt_id} />
-          <Kv label="Situação" value={receipt.status.toUpperCase()} />
           {receipt.provider ? <Kv label="Meio de pagamento" value={receipt.provider} /> : null}
         </Card>
         <Notice tone="blue" icon="info">

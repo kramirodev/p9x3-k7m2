@@ -95,7 +95,7 @@ import { TicketBalance } from '../ui/TicketBalance';
 import { KeyBalance } from '../ui/KeyBalance';
 import { MatchFoundScene, type MatchFoundPlayer } from '../ui/MatchFoundScene';
 import { CourtInfoCard } from '../ui/CourtInfoCard';
-import { courtPlaceLabel, courtVenueLabel } from '../ui/courtInfo';
+import { courtPlaceLabel } from '../ui/courtInfo';
 import {
   Badge,
   Btn,
@@ -1188,8 +1188,8 @@ function LobbyDetail() {
           {start ? `${shortDate(start)} · ${timeOnly(start)}` : 'Horário a confirmar'}
         </Text>
         <Txt variant="tiny" color="softOnInk">
-          {`${formatLabel ? `${formatLabel} · ` : ''}${current?.state ?? 'Partida'} · ${
-            current?.court ? courtVenueLabel(current.court) : 'local definido na reserva'
+          {`${formatLabel ? `${formatLabel} · ` : ''}${current?.state ?? 'Partida'}${
+            current?.court ? '' : ' · local definido na reserva'
           }`}
         </Txt>
       </Card>
@@ -1201,12 +1201,6 @@ function LobbyDetail() {
       />
       <View style={{ flexDirection: 'row', gap: 7 }}>
         <TimerCard label="Participação" value="ok" note="confirmada" tone="done" />
-        <TimerCard
-          label="Quadra"
-          value="ok"
-          note={current?.court ? 'escolhida pelo matchmaking' : 'reserva aceita'}
-          tone="done"
-        />
       </View>
       <Card tone="lime">
         <Row between wrap style={{ rowGap: 8 }}>
@@ -1351,10 +1345,7 @@ function LobbyT1() {
               : '—'
           }
         />
-        <Kv
-          label="Local"
-          value={match?.court ? courtVenueLabel(match.court) : 'Definido na reserva da quadra'}
-        />
+        {!match?.court ? <Kv label="Local" value="Definido na reserva da quadra" /> : null}
         <Kv label="Ingressos" value="Definidos pela faixa e formato" />
       </Card>
       <CourtInfoCard

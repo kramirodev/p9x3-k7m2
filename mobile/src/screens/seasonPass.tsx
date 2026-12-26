@@ -6,6 +6,7 @@ import { api, ApiError, newIdempotencyKey } from '../api/client';
 import type { CatalogPayment, SeasonPassOffer, TermsVersion } from '../api/types';
 import { cache, userCacheKey } from '../cache';
 import { useApp } from '../state/app';
+import { betaMoneyBlockedRoute } from '../state/betaMoney';
 import { useNav, useTheme } from '../state/context';
 import { useScreenFocus } from '../state/useScreenFocus';
 import {
@@ -757,10 +758,12 @@ export function SeasonPassScreen() {
           )
         ) : null}
 
-        <Notice tone="blue" icon="trophy">
-          O Passe de Elite não substitui a assinatura mensal. Os dois podem ficar ativos ao mesmo
-          tempo.
-        </Notice>
+        {betaMoneyBlockedRoute('pass') ? null : (
+          <Notice tone="blue" icon="trophy">
+            O Passe de Elite não substitui a assinatura mensal. Os dois podem ficar ativos ao mesmo
+            tempo.
+          </Notice>
+        )}
       </SkeletonSwap>
     </Page>
   );

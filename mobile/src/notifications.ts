@@ -126,11 +126,11 @@ export function registerForPushNotificationsAsync(
 /**
  * Agenda uma notificação local única para provar o canal `default`.
  *
- * Fora de `__DEV__`, só roda em build de prova com
- * `EXPO_PUBLIC_NOTIFICATION_TEST=1`, para não poluir builds de demonstração.
+ * Só roda em build de prova com `EXPO_PUBLIC_NOTIFICATION_TEST=1`; em
+ * desenvolvimento comum o boot fica sem notificação de teste.
  */
 export async function scheduleLocalTestNotification(): Promise<void> {
-  const enabled = __DEV__ || process.env.EXPO_PUBLIC_NOTIFICATION_TEST === '1';
+  const enabled = process.env.EXPO_PUBLIC_NOTIFICATION_TEST === '1';
   if (!enabled || testScheduled) {
     return;
   }

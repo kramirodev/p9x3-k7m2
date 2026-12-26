@@ -296,19 +296,6 @@ export function HonorScreen() {
     <Page
       brandHeader
       title="Honrar jogadores"
-      rightNode={
-        <Text
-          style={{
-            fontFamily: displayFamily,
-            fontSize: 24,
-            lineHeight: 26,
-            color: palette.ink,
-            fontVariant: ['tabular-nums'],
-          }}
-        >
-          {`${selected.length}/${HONOR_MAX}`}
-        </Text>
-      }
       footer={
         readOnly || skipped ? (
           <Btn tone="ghost" onPress={() => nav.back()}>
@@ -350,7 +337,7 @@ export function HonorScreen() {
 
         {readOnly ? (
           <Notice tone="lime" icon="check">
-            Honras enviadas. Você pode fechar esta tela; a lista fica somente leitura.
+            Honras enviadas. A lista fica somente leitura.
             {selectedNames.length ? ` ${selectedNames.join(' · ')}.` : ''}
           </Notice>
         ) : null}

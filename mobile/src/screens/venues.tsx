@@ -563,7 +563,7 @@ export function Venues() {
                 ) : null}
                 {venue.hours?.length ? (
                   <Txt variant="tiny" numberOfLines={2} style={{ marginTop: 2 }}>
-                    {`Funcionamento: ${venueHoursLabel(venue.hours)}`}
+                    {`Horário de funcionamento: ${venueHoursLabel(venue.hours)}`}
                   </Txt>
                 ) : null}
                 <Row between style={{ marginTop: 10 }}>
@@ -571,31 +571,20 @@ export function Venues() {
                     {venue.spaces_count} {venue.spaces_count === 1 ? 'espaço' : 'espaços'}
                     {venue.distance_km != null ? ` · ${venue.distance_km.toFixed(1)} km` : ''}
                   </Txt>
-                  <View style={{ alignItems: 'flex-end', flexShrink: 1, maxWidth: '48%' }}>
-                    {venue.min_tickets == null ? (
+                  {venue.min_tickets == null ? (
+                    <Txt variant="tiny" align="right" style={{ flexShrink: 1, maxWidth: '48%' }}>
+                      Ingressos não configurados
+                    </Txt>
+                  ) : venue.min_tickets === 0 ? null : (
+                    <View style={{ alignItems: 'flex-end', flexShrink: 1, maxWidth: '48%' }}>
                       <Txt variant="tiny" align="right">
-                        Ingressos não configurados
+                        a partir de
                       </Txt>
-                    ) : venue.min_tickets === 0 ? (
-                      <>
-                        <Txt variant="num" align="right" style={{ fontSize: 18 }}>
-                          Grátis
-                        </Txt>
-                        <Txt variant="tiny" align="right">
-                          quadra pública
-                        </Txt>
-                      </>
-                    ) : (
-                      <>
-                        <Txt variant="tiny" align="right">
-                          a partir de
-                        </Txt>
-                        <Txt variant="num" align="right" style={{ fontSize: 18 }}>
-                          {ticketCountLabel(venue.min_tickets)}
-                        </Txt>
-                      </>
-                    )}
-                  </View>
+                      <Txt variant="num" align="right" style={{ fontSize: 18 }}>
+                        {ticketCountLabel(venue.min_tickets)}
+                      </Txt>
+                    </View>
+                  )}
                 </Row>
               </View>
             </Card>
@@ -750,12 +739,9 @@ function SpaceBookingCard({
           {hours.length ? (
             <View style={{ marginTop: 6, gap: 6 }}>
               {hours.map((item) => (
-                <Row key={`${item.weekday}-${item.start_time}-${item.end_time}`} between>
-                  <Txt variant="tiny">{venueHourLabel(item)}</Txt>
-                  <Txt variant="tiny" style={{ flexShrink: 1, textAlign: 'right' }}>
-                    Grátis · uso livre
-                  </Txt>
-                </Row>
+                <Txt key={`${item.weekday}-${item.start_time}-${item.end_time}`} variant="tiny">
+                  {venueHourLabel(item)}
+                </Txt>
               ))}
             </View>
           ) : (
@@ -998,12 +984,7 @@ function VenueDetail() {
           </View>
           <Badge tone={covered ? 'green' : 'default'}>{covered ? 'COBERTA' : 'ABERTA'}</Badge>
         </Row>
-        {detail.is_public === true ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <PublicVenueBadge />
-            <Txt variant="tiny">Pública — grátis</Txt>
-          </View>
-        ) : null}
+        {detail.is_public === true ? <PublicVenueBadge /> : null}
         <Card tone="flat">
           <Row between>
             <Txt variant="tiny">
@@ -1011,12 +992,7 @@ function VenueDetail() {
             </Txt>
             <Txt variant="h3">{detail.spaces.length}</Txt>
           </Row>
-          {detail.is_public === true ? (
-            <Row between style={{ marginTop: 8 }}>
-              <Txt variant="tiny">Uso</Txt>
-              <Txt variant="tiny">livre no horário de funcionamento</Txt>
-            </Row>
-          ) : (
+          {detail.is_public === true ? null : (
             <Row between style={{ marginTop: 8 }}>
               <Txt variant="tiny">Confirmação</Txt>
               <Txt variant="tiny">confirmada na reserva</Txt>
@@ -1044,11 +1020,12 @@ function VenueDetail() {
             }
           />
         )}
-        <Notice tone="blue" icon="info">
-          {detail.is_public === true
-            ? 'Quadra pública é gratuita e pode ser usada livremente no horário de funcionamento. Explorar mostra endereço e horários; não é preciso reservar.'
-            : 'Horários são referência. A reserva é confirmada após agenda, pagamento e aceite da quadra.'}
-        </Notice>
+        {detail.is_public === true ? null : (
+          <Notice tone="blue" icon="info">
+            Horários são referência. A reserva é confirmada após agenda, pagamento e aceite da
+            quadra.
+          </Notice>
+        )}
       </SkeletonSwap>
     </Page>
   );
@@ -1096,8 +1073,8 @@ function BookingRequest() {
       <Page brandHeader title="Quadra pública">
         <StateScreen
           icon="pin"
-          title="Uso livre no horário de funcionamento"
-          text="Quadra pública é gratuita e não precisa de reserva pelo Explorar. Consulte endereço e horários na página da quadra."
+          title="Não é preciso reservar"
+          text="Consulte endereço e horários de funcionamento na página da quadra."
           actions={
             <Btn tone="primary" back>
               Voltar
@@ -2740,8 +2717,7 @@ function Dispute() {
           </Txt>
         </Card>
         <Notice tone="blue" icon="shield">
-          Sua evidência é privada e já foi recebida pelo servidor. É permitida uma justificativa por
-          participante.
+          Sua evidência é privada e já foi recebida pelo servidor.
         </Notice>
         <Btn
           tone="primary"
@@ -2772,7 +2748,7 @@ function Dispute() {
         <Txt variant="tiny">{text.length} / 2.000</Txt>
       </Row>
       <Check checked={understood} onChange={setUnderstood}>
-        Entendo que a divisão fica congelada até a decisão.
+        Entendo e quero enviar esta justificativa.
       </Check>
       <Btn
         tone="primary"
@@ -2957,11 +2933,11 @@ function ResultReview() {
             {`Confirmação do capitão registrada: ${result.my_confirmation.outcome.replaceAll('_', ' ')}.`}
           </Notice>
         ) : null}
-        <Notice tone="blue" icon="shield">
-          A divisão só muda depois do resultado fechado. Evidências e votos de terceiros não são
-          expostos.
-        </Notice>
-        {casualClosedLobby && result.final_result ? (
+        {!result.final_result ? (
+          <Notice tone="blue" icon="shield">
+            Evidências e votos de terceiros não são expostos.
+          </Notice>
+        ) : casualClosedLobby ? (
           <Notice tone="blue" icon="info">
             {CASUAL_NO_OP_NOTICE}
           </Notice>
