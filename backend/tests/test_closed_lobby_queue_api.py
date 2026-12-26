@@ -36,6 +36,7 @@ from app.modules.profile.models import (
 )
 from app.modules.tickets.models import TicketLot
 from tests.helpers_results import make_format
+from tests.matchmaking_court_helpers import add_court
 
 NOW = datetime.now(UTC)
 RUN_NOW = datetime(2026, 11, 3, 10, 0, tzinfo=UTC)
@@ -240,6 +241,7 @@ def enqueue_players(
     mode: str = "casual",
     court: str = "ANY",
 ) -> list[QueueEntry]:
+    add_court(session, sport_format)
     service = MatchmakingService(session)
     entries = []
     for _ in range(count):

@@ -13,6 +13,7 @@ from app.modules.matchmaking.service import MatchmakingService
 from app.modules.profile.models import UserRegion, UserSportProfile
 from app.modules.ratings.models import CasualRatingAccount, RatingAccount, TrustAccount
 from tests.helpers_results import make_format, make_user
+from tests.matchmaking_court_helpers import add_court
 from tests.test_closed_lobby_queue_api import (
     RUN_NOW as LOBBY_NOW,
 )
@@ -97,6 +98,7 @@ def test_short_wait_prefers_own_band_then_falls_back_to_rating(
     db_session: Session,
 ) -> None:
     _, sport_format = make_format(db_session, team_size=1)
+    add_court(db_session, sport_format)
     base = add_player(db_session, sport_format.id, trust=100, rating=1500)
     medium = add_player(db_session, sport_format.id, trust=60, rating=1900)
     low = add_player(db_session, sport_format.id, trust=20, rating=1501)
@@ -118,6 +120,7 @@ def test_short_wait_prefers_own_band_then_falls_back_to_rating(
 
 def test_after_expand_minutes_adjacent_band_is_preferred(db_session: Session) -> None:
     _, sport_format = make_format(db_session, team_size=1)
+    add_court(db_session, sport_format)
     base = add_player(db_session, sport_format.id, trust=100, rating=1500)
     medium = add_player(db_session, sport_format.id, trust=60, rating=1900)
     low = add_player(db_session, sport_format.id, trust=20, rating=1501)
@@ -138,6 +141,7 @@ def test_after_expand_minutes_adjacent_band_is_preferred(db_session: Session) ->
 
 def test_no_same_band_never_blocks_formation(db_session: Session) -> None:
     _, sport_format = make_format(db_session, team_size=1)
+    add_court(db_session, sport_format)
     base = add_player(db_session, sport_format.id, trust=100, rating=1500)
     low = add_player(db_session, sport_format.id, trust=20, rating=1501)
     enqueue(
@@ -179,6 +183,7 @@ def test_closed_lobby_auto_ignores_trust_band(db_session: Session) -> None:
 
 def test_ranked_ignores_trust_band(db_session: Session) -> None:
     _, sport_format = make_format(db_session, team_size=1)
+    add_court(db_session, sport_format)
     base = add_player(db_session, sport_format.id, trust=100, rating=1500)
     medium = add_player(db_session, sport_format.id, trust=60, rating=1900)
     low = add_player(db_session, sport_format.id, trust=20, rating=1501)
