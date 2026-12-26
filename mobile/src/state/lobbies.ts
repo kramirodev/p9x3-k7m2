@@ -430,7 +430,7 @@ export function lobbyStatusLabel(status: string): string {
     return 'Cheio';
   }
   if (status === 'COURT_PENDING') {
-    return 'Quadra em escolha';
+    return 'Aguardando rateio';
   }
   if (status === 'CONFIRMED') {
     return 'Confirmado';
@@ -452,6 +452,9 @@ export function lobbyStatusTone(
   }
   if (status === 'CONFIRMED') {
     return 'green';
+  }
+  if (status === 'COURT_PENDING') {
+    return 'orange';
   }
   if (status === 'CANCELLED') {
     return 'red';
@@ -617,6 +620,54 @@ export function lobbyErrorCopy(code: string): string {
   }
   if (code === 'tickets_rule_unavailable') {
     return 'O preço em ingressos deste formato está indisponível agora.';
+  }
+  if (code === 'poll_not_found') {
+    return 'A votação ainda não foi aberta neste lobby.';
+  }
+  if (code === 'poll_already_active') {
+    return 'Já existe uma votação aberta neste lobby.';
+  }
+  if (code === 'poll_needs_participants') {
+    return 'São necessários pelo menos 2 participantes para abrir a votação.';
+  }
+  if (code === 'poll_not_open') {
+    return 'Esta votação não está mais aberta.';
+  }
+  if (code === 'poll_window_closed') {
+    return 'O tempo da votação terminou. Atualize para apurar o resultado.';
+  }
+  if (code === 'poll_window_open') {
+    return 'A votação ainda está aberta; aguarde o encerramento para apurar.';
+  }
+  if (code === 'poll_not_eligible') {
+    return 'Quem entrou depois da abertura não vota nesta rodada.';
+  }
+  if (code === 'invalid_poll_category') {
+    return 'Escolha uma categoria da cédula.';
+  }
+  if (code === 'poll_not_executed') {
+    return 'A votação ainda não foi apurada.';
+  }
+  if (code === 'poll_without_category') {
+    return 'A votação terminou sem uma categoria vencedora.';
+  }
+  if (code === 'court_not_selectable') {
+    return 'A quadra não pode mais ser escolhida neste lobby.';
+  }
+  if (code === 'court_already_selected') {
+    return 'A quadra deste lobby já foi escolhida.';
+  }
+  if (code === 'court_needs_participants') {
+    return 'São necessários pelo menos 2 participantes para escolher a quadra.';
+  }
+  if (code === 'court_space_unavailable') {
+    return 'Esta quadra não está mais disponível. Escolha outra.';
+  }
+  if (code === 'court_space_out_of_category') {
+    return 'Esta quadra não pertence à categoria vencedora.';
+  }
+  if (code === 'invalid_court_choice') {
+    return 'Escolha uma quadra da lista.';
   }
   if (code === 'network_unavailable' || code === 'request_timeout') {
     return 'Sem conexão. Tente de novo.';

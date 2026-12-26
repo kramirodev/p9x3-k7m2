@@ -20,6 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.v1.auth import get_current_session
+from app.api.v1.court_views import ChosenCourtView, build_chosen_court_view
 from app.infrastructure.database.dependency import get_session
 from app.modules.avatar.public import avatar_urls_for
 from app.modules.bookings.models import Booking
@@ -304,6 +305,7 @@ class ClosedLobbyCourtView(BaseModel):
     chooser: Literal["SYSTEM", "USERS"] | None
     selected_at: datetime | None
     court: CourtCandidateView | None
+    court_info: ChosenCourtView | None = None
     booking: CourtBookingView | None
 
 
@@ -747,6 +749,16 @@ def _court_view(
             tickets_per_seat=tickets_per_seat,
         )
 
+    court_info = build_chosen_court_view(
+        session,
+        venue_id=lobby.venue_id,
+        space_id=lobby.space_id,
+        starts_at=lobby.scheduled_start_at,
+        ends_at=lobby.scheduled_end_at,
+    )
+    if court_info is not None and booking is not None:
+        court_info = court_info.model_copy(update={"price_cents": booking.price_cents})
+
     return ClosedLobbyCourtView(
         lobby_id=lobby.id,
         status=lobby.status,
@@ -759,6 +771,7 @@ def _court_view(
         chooser=cast(Literal["SYSTEM", "USERS"] | None, chooser),
         selected_at=ensure_utc(lobby.court_selected_at) if lobby.court_selected_at else None,
         court=court,
+        court_info=court_info,
         booking=booking_view,
     )
 
