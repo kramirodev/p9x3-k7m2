@@ -115,6 +115,21 @@ class Settings(BaseSettings):
     phone_required_for_booking: bool = False
     signup_mode: str = Field(default="open", pattern="^(open|closed)$")
 
+    # Login com Google no Android (Q-170). Desligado por padrão e sem client
+    # IDs reais no repositório. A lista aceita o client ID Web e os client IDs
+    # Android como audiências válidas do ID token.
+    google_auth_enabled: bool = False
+    google_client_ids: str = ""
+    google_jwks_url: str = Field(
+        default="https://www.googleapis.com/oauth2/v3/certs",
+        min_length=1,
+        max_length=500,
+    )
+    google_jwks_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
+    google_jwks_cache_ttl_seconds: int = Field(default=300, ge=30, le=3600)
+    google_token_leeway_seconds: int = Field(default=60, ge=0, le=300)
+    google_login_max_per_ip: int = Field(default=30, ge=1, le=300)
+
     # E-mail transacional (ADR 0050). Nenhum segredo tem valor padrão.
     email_provider: str = Field(default="none", pattern="^(brevo|resend|none|fake)$")
     email_api_key: SecretStr | None = None
@@ -587,6 +602,15 @@ class Settings(BaseSettings):
     def webauthn_origins(self) -> list[str]:
         return [self.webauthn_origin_android, self.webauthn_origin_web]
 
+    @property
+    def google_client_id_list(self) -> tuple[str, ...]:
+        """Client IDs do Google Cloud separados por vírgula, sem vazios."""
+        return tuple(
+            dict.fromkeys(
+                part.strip() for part in self.google_client_ids.split(",") if part.strip()
+            )
+        )
+
     @model_validator(mode="after")
     def validate_matchmaking_trust_bands(self) -> Self:
         """Faixas precisam ser ordenadas e a janela de alargamento coerente."""
@@ -764,6 +788,12 @@ class Settings(BaseSettings):
 
         if not (self.auth_email_enabled or self.auth_phone_enabled):
             raise ValueError("pelo menos uma credencial deve estar habilitada")
+
+        if self.google_auth_enabled:
+            if not self.google_client_id_list:
+                raise ValueError("JOGA_GOOGLE_AUTH_ENABLED=true exige JOGA_GOOGLE_CLIENT_IDS")
+            if not self.google_jwks_url.startswith("https://"):
+                raise ValueError("JOGA_GOOGLE_JWKS_URL deve usar https://")
 
         if not self.auth_phone_enabled:
             if self.allow_phone_registration:

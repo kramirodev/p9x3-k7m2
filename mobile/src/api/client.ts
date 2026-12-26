@@ -538,6 +538,16 @@ export const api = {
         headers: await installationHeaders(),
       });
     },
+    async googleLogin(idToken: string, device?: { name: string; platform: string }) {
+      return call<Tokens>('/auth/google', {
+        method: 'POST',
+        body: {
+          id_token: idToken,
+          ...(device ? { device_name: device.name, platform: device.platform } : {}),
+        },
+        headers: await installationHeaders(),
+      });
+    },
     async passwordReset(challengeId: string, email: string, newPassword: string) {
       return call<{ status: string }>('/auth/email/password/reset', {
         method: 'POST',

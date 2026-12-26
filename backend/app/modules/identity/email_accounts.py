@@ -52,6 +52,10 @@ class EmailAlreadyRegistered(EmailAccountError):
     """Endereço já vinculado a outra conta ativa."""
 
 
+class VerifiedEmailRegistrationNotAllowed(EmailAccountError):
+    """Cadastro por identidade externa bloqueado pela configuração atual."""
+
+
 class EmailUnchanged(EmailAccountError):
     """Novo endereço é igual ao atual."""
 
@@ -177,6 +181,80 @@ class EmailAccountService:
             )
         self._session.flush()
         return EmailAccountUser(id=user.id, status=user.status)
+
+    def login_or_register_verified_email(
+        self,
+        email: str,
+        *,
+        display_name: str | None = None,
+        installation_hash: str | None = None,
+        allow_registration: bool = True,
+        now: datetime | None = None,
+    ) -> tuple[EmailAccountUser, bool]:
+        """Entra por e-mail verificado externamente ou cria conta sem senha.
+
+        O chamador já provou a posse do endereço (ex.: ID token do Google
+        validado no servidor). E-mail ativo existente resolve para a mesma
+        conta, sem exigir ``UserPassword``. O retorno é ``(usuário, criado)``.
+        """
+        moment = ensure_utc(now or utcnow())
+        normalized = normalize_email(email)
+
+        if self._privacy is not None:
+            self._privacy.assert_installation_not_restricted(installation_hash)
+
+        existing = self._active_credential(normalized)
+        if existing is not None:
+            user = self._session.get(User, existing.user_id)
+            if user is None:
+                raise InvalidCredentials("conta inconsistente")
+            if self._privacy is not None:
+                self._privacy.assert_login_allowed(user, installation_hash=installation_hash)
+            elif user.status != "active":
+                raise AccountRestricted("conta não está ativa")
+            if existing.verified_at is None:
+                existing.verified_at = moment
+            if self._privacy is not None:
+                self._privacy.record_installation(user.id, installation_hash, now=moment)
+            self._session.flush()
+            return EmailAccountUser(id=user.id, status=user.status), False
+
+        if not allow_registration:
+            raise VerifiedEmailRegistrationNotAllowed("cadastro bloqueado")
+        if self._privacy is not None:
+            self._privacy.assert_registration_allowed(
+                email_hash=hash_email(normalized, self._secret),
+                installation_hash=installation_hash,
+            )
+
+        user_id = uuid.uuid4()
+        user = User(
+            id=user_id,
+            status="active",
+            tag=next_available_tag(self._session, user_id),
+        )
+        self._session.add(user)
+        self._session.flush()
+        self._session.add(
+            UserEmail(
+                user_id=user.id,
+                email_normalized=normalized,
+                verified_at=moment,
+                is_primary=True,
+                created_at=moment,
+            )
+        )
+        self._session.add(
+            UserProfile(
+                user_id=user.id,
+                display_name=_clean_display_name(display_name),
+                created_at=moment,
+            )
+        )
+        if self._privacy is not None:
+            self._privacy.record_installation(user.id, installation_hash, now=moment)
+        self._session.flush()
+        return EmailAccountUser(id=user.id, status=user.status), True
 
     def authenticate(
         self,
@@ -570,4 +648,5 @@ __all__ = [
     "InvalidCredentials",
     "InvalidEmailReceipt",
     "InvalidPasswordReset",
+    "VerifiedEmailRegistrationNotAllowed",
 ]

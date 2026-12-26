@@ -3,6 +3,7 @@
 **Atualizada em:** 26/12/2026
 **Versão mobile registrada no código:** 1.0.5 (novo APK 1.0.6 ainda não gerado)
 **Ícones:** 7 assets PNG otimizados integrados em `mobile/assets` (~624 KB; Q-166/#387, código mergeado; validação visual em aparelho pendente). Os arquivos não usados de Instagram/semfundo não foram copiados.
+**Google Auth:** backend e botão Android implementados no código desta branch (#390 / Q-170; ADR 0096); credenciais OAuth do Google Cloud, validação em build próprio Android, Play Store e Apple/iOS pendentes. Os documentos em `docs/legal/` foram atualizados (versão 2026-12-26) com os dados do responsável (sem CNPJ; DPO ainda pendente de definição).
 
 Esta é a documentação atual do JOGA. A fonte de verdade para o estado do produto é o app implementado e o comportamento real quando verificável, junto com as issues e decisões atuais do dono. A documentação antiga em `docs/` é histórica e está sendo corrigida; em caso de conflito, use esta série para entender o que está utilizável hoje, sem apagar o registro antigo.
 
@@ -35,6 +36,7 @@ As mesmas regras estão registradas em `AGENTS.md` e valem para todo agente/work
 
 - **Funcionando:** há caminho utilizável no app/código; não significa que todos os ambientes externos foram testados.
 - **Código mergeado; validação pendente:** implementado na `main` com testes no repositório quando aplicável, mas ainda não validado em aparelho/Expo Go ou no beta.
+- **Código implementado; credenciais/validação pendentes:** a implementação existe no código da branch/PR, mas depende de configuração externa e ainda não foi validada em aparelho/beta.
 - **Decisão confirmada; implementação pendente:** regra decidida pelo dono, ainda sem implementação (issue indicada no texto).
 - **Bloqueado de propósito:** o app impede o uso nesta fase beta; não é autorização para liberar.
 - **Em breve:** não há jornada utilizável completa no app, ou a tela/etapa está oculta.

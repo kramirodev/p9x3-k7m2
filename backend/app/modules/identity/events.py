@@ -53,6 +53,11 @@ EMAIL_BUDGET_EXHAUSTED = "email.budget_exhausted"
 EMAIL_BOUNCE = "email.bounce"
 EMAIL_DELIVERY_FAILED = "email.delivery_failed"
 
+# Login com Google (Q-170). Eventos nunca carregam ID token, e-mail ou CPF.
+GOOGLE_LOGIN_COMPLETED = "auth.google_login_completed"
+GOOGLE_LOGIN_FAILED = "auth.google_login_failed"
+GOOGLE_REGISTRATION_COMPLETED = "auth.google_registration_completed"
+
 # Sinais gerados pelo middleware HTTP (ADR 0078).
 HTTP_UNAUTHORIZED = "http.unauthorized"
 HTTP_FORBIDDEN = "http.forbidden"

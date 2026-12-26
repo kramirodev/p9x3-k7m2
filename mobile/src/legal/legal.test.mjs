@@ -54,10 +54,10 @@ function markdownFile(name) {
 }
 
 test('versão, vigência e aviso curto embarcados', () => {
-  assert.equal(LEGAL_VERSION, '2026-12-15');
-  assert.equal(LEGAL_EFFECTIVE_DATE, '15 de dezembro de 2026');
-  assert.equal(LEGAL_VERSION_LABEL, 'v2026-12-15');
-  assert.equal(LEGAL_EFFECTIVE_LABEL, 'Vigência: 15 de dezembro de 2026');
+  assert.equal(LEGAL_VERSION, '2026-12-26');
+  assert.equal(LEGAL_EFFECTIVE_DATE, '26 de dezembro de 2026');
+  assert.equal(LEGAL_VERSION_LABEL, 'v2026-12-26');
+  assert.equal(LEGAL_EFFECTIVE_LABEL, 'Vigência: 26 de dezembro de 2026');
   for (const content of [TERMS_OF_USE, PRIVACY_POLICY]) {
     assert.match(content, new RegExp(`^Versão: ${LEGAL_VERSION}$`, 'm'));
     assert.match(content, new RegExp(`^Data de vigência: ${LEGAL_EFFECTIVE_DATE}$`, 'm'));
@@ -73,7 +73,7 @@ test('títulos, seções-chave e pendências preservadas nos três documentos', 
       TERMS_OF_USE,
       [
         'TERMOS DE USO DO JOGA',
-        'INFORMAÇÕES DO OPERADOR — PENDENTES DE DEFINIÇÃO',
+        'INFORMAÇÕES DO OPERADOR',
         'PENDENTE DE DEFINIÇÃO',
         '1. OBJETO E NATUREZA DA PLATAFORMA',
         '3. ACEITAÇÃO, VIGÊNCIA E REQUISITOS DE USO',
@@ -86,7 +86,7 @@ test('títulos, seções-chave e pendências preservadas nos três documentos', 
       PRIVACY_POLICY,
       [
         'POLÍTICA DE PRIVACIDADE DO JOGA',
-        'INFORMAÇÕES DO CONTROLADOR E DO ENCARREGADO — PENDENTES DE DEFINIÇÃO',
+        'INFORMAÇÕES DO CONTROLADOR E DO ENCARREGADO',
         'PENDENTE DE DEFINIÇÃO',
         '5. GEOLOCALIZAÇÃO',
         '11. CRIANÇAS E ADOLESCENTES',

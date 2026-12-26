@@ -25,6 +25,7 @@ from app.api.v1.discovery import router as discovery_router
 from app.api.v1.email_auth import router as email_auth_router
 from app.api.v1.friend_chat import router as friend_chat_router
 from app.api.v1.geo import router as geo_router
+from app.api.v1.google_auth import router as google_auth_router
 from app.api.v1.health import router as health_router
 from app.api.v1.legal import router as legal_router
 from app.api.v1.lobby_keys import router as lobby_keys_router
@@ -61,6 +62,7 @@ api_router.include_router(app_config_router)
 api_router.include_router(auth_router)
 api_router.include_router(avatar_router)
 api_router.include_router(email_auth_router)
+api_router.include_router(google_auth_router)
 api_router.include_router(legal_router)
 api_router.include_router(catalog_router)
 api_router.include_router(profile_router)

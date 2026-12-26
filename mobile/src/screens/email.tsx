@@ -4,6 +4,7 @@ import { Platform, TextInput, View } from 'react-native';
 import { api, ApiError } from '../api/client';
 import type { EmailCredential, Tokens } from '../api/types';
 import { authConfig } from '../auth/config';
+import { GoogleSignInButton } from '../auth/GoogleSignInButton';
 import { getInstallationId } from '../installation';
 import { createPasskey, passkeyAvailable } from '../passkey';
 import { useApp } from '../state/app';
@@ -856,6 +857,13 @@ function EmailLogin() {
     nav.reset('home');
   };
 
+  const finishGoogle = async (tokens: Tokens) => {
+    await setSession(tokens);
+    setAuth({ purpose: 'login', email: '', challengeId: null, verifiedChallengeId: null });
+    await loadProfile();
+    nav.reset('home');
+  };
+
   const login = async () => {
     if (busy) {
       return;
@@ -949,6 +957,7 @@ function EmailLogin() {
         title="Entrar"
         subtitle="Use o e-mail e a senha da conta. A passkey continua disponível na tela anterior."
       />
+      <GoogleSignInButton device={deviceInfo()} onTokens={finishGoogle} />
       <Field label="E-mail">
         <Input
           value={email}

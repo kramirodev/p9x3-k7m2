@@ -18,10 +18,41 @@ const emailEnabled = flag(process.env.EXPO_PUBLIC_AUTH_EMAIL_ENABLED, true);
 const phoneEnabled = flag(process.env.EXPO_PUBLIC_AUTH_PHONE_ENABLED, false);
 const phoneRequired = flag(process.env.EXPO_PUBLIC_AUTH_PHONE_REQUIRED, false);
 
+export type GoogleAuthConfig = {
+  enabled: boolean;
+  androidClientId: string | null;
+  webClientId: string | null;
+};
+
+function optional(value: string | undefined): string | null {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : null;
+}
+
+/**
+ * O botão “Entrar com Google” só aparece quando a flag e os dois client IDs
+ * públicos estão definidos no build. Nenhum segredo/Client Secret entra aqui.
+ */
+export function readGoogleAuthConfig(
+  env: Record<string, string | undefined> = process.env,
+): GoogleAuthConfig {
+  const androidClientId = optional(env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID);
+  const webClientId = optional(env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID);
+  const requested = flag(env.EXPO_PUBLIC_GOOGLE_AUTH_ENABLED, false);
+  return {
+    enabled: requested && Boolean(androidClientId && webClientId),
+    androidClientId,
+    webClientId,
+  };
+}
+
+export const googleAuthConfig = readGoogleAuthConfig();
+
 export const authConfig = {
   emailEnabled,
   phoneEnabled,
   phoneRequired,
+  googleEnabled: googleAuthConfig.enabled,
   /** Cadastro usa telefone primeiro somente quando ele é obrigatório no lançamento. */
   signupMethod:
     !emailEnabled || (phoneEnabled && phoneRequired) ? ('phone' as const) : ('email' as const),
