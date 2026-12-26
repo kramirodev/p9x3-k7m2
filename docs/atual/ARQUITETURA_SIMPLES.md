@@ -14,6 +14,12 @@ Painel web autenticado ┘        │
 
 O app e o painel usam a API; não acessam o banco diretamente. O backend concentra regras e permissões. Há comunicação em tempo real para alguns eventos; a presença de um recurso no código não prova que esteja ativo em todos os ambientes.
 
+## Regra do matchmaking e quadras
+
+Para formar um grupo, a API deve encontrar jogadores suficientes/próximos para o formato e uma categoria de quadra compatível com todos: somente pública não combina com somente privada; “qualquer” combina com ambas. Em seguida, prioriza a quadra livre no horário/duração exatos mais próxima da média das localizações dos selecionados, tenta a seguinte se necessário e respeita um limite máximo de distância por jogador. Sem combinação, a fila continua buscando; espera longa deve ser comunicada e o jogador pode sair. A escolha é do sistema, sem botão de escolha/troca ou reserva pelo jogador.
+
+Pública é grátis por definição. Explorar serve para descobrir/localizar e consultar horários, não reservar quadra pública. A vitrine ainda precisa exibir os horários e o cadastro/publicação precisa aceitar preço zero. Após o matchmaking escolher, o app ainda precisa exibir quadra, endereço completo, fotos, mapa, horário e custo.
+
 ## Onde ficam os dados principais
 
 | Informação | Responsabilidade principal |
