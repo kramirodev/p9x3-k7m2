@@ -56,6 +56,11 @@ const AdminEventsPage = lazy(() =>
     default: module.AdminEventsPage,
   })),
 );
+const AdminAutomationHealthPage = lazy(() =>
+  import("./pages/admin/AdminAutomationHealthPage").then((module) => ({
+    default: module.AdminAutomationHealthPage,
+  })),
+);
 const AdminObservabilityPage = lazy(() =>
   import("./pages/admin/AdminObservabilityPage").then((module) => ({
     default: module.AdminObservabilityPage,
@@ -156,6 +161,8 @@ export default function App() {
                     <Route path="/admin/insights" element={<AdminInsightsPage />} />
                     {/* Central de eventos de negócio; o servidor aplica require_platform_admin. */}
                     <Route path="/admin/events" element={<AdminEventsPage />} />
+                    {/* Saúde dos processos automáticos: o servidor aplica require_platform_admin. */}
+                    <Route path="/admin/automation" element={<AdminAutomationHealthPage />} />
                     <Route path="/admin/observability" element={<AdminObservabilityPage />} />
                     <Route
                       path="/admin/observability/events"

@@ -47,10 +47,20 @@ O PostgreSQL é a base de estado persistente; PostGIS atende consultas geográfi
 
 ## Processos e operação
 
-Existem scripts para formar partidas, avançar partidas e reservas, finalizar resultados, processar repasses, temporadas, notificações e outras tarefas. No repositório há agendamentos para envio/limpeza de e-mail e keepalive, mas não um agendador versionado para o ciclo central de matchmaking, partidas, reservas, resultados e financeiro.
+O `deploy/start.sh` inicia, no mesmo container da API, o ciclo automático
+(`workers.automatic_cycle`, intervalo padrão de ~5 min, sem promessa de tempo
+real) e o worker dedicado de avisos. O ciclo executa as rotinas existentes em
+sequência (reservas, matchmaking, partidas/resultados, MMR, temporada, passe,
+webhooks, repasses, reativações e analytics), com advisory lock no PostgreSQL
+e timeout por rotina; falha em uma não derruba a API. O painel web consulta a
+saúde em `/admin/automation` (`GET /api/v1/admin/automation/health`, somente
+`platform_admin`).
 
-Isso não prova que os processos estejam parados: cron externo, comandos manuais e execução no beta são **DESCONHECIDOS**. Não presumir que um prazo, pareamento, push ou repasse acontecerá sozinho sem confirmação operacional.
+Execução real no beta, disponibilidade do worker e provedores externos são
+**DESCONHECIDOS**. O ciclo não substitui os workflows versionados de
+e-mail/limpeza/keepalive e não há promessa de tempo real nem supervisor próprio
+se o processo cair.
 
 ## Referências técnicas curtas
 
-Configuração e conexão: `backend/app/core/config.py`; módulos de dados: `backend/app/modules/`; API mobile: `mobile/src/api/`; painel: `web/src/`; scripts: `backend/scripts/`; agendamentos versionados: `.github/workflows/`.
+Configuração e conexão: `backend/app/core/config.py`; módulos de dados: `backend/app/modules/`; ciclo automático: `backend/workers/automatic_cycle.py`, `backend/app/modules/automation/` e `deploy/start.sh` (ver `docs/ops/PROCESSOS_AUTOMATICOS.md`); API mobile: `mobile/src/api/`; painel: `web/src/`; scripts: `backend/scripts/`; agendamentos versionados: `.github/workflows/` e `deploy/start.sh`.

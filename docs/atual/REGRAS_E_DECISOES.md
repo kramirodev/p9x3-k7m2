@@ -33,4 +33,4 @@ Esta página separa decisões de produto confirmadas do que está implementado a
 
 ## Fonte e alcance
 
-O código mobile está na versão **1.0.5**. A configuração atual do beta, provedores de e-mail/pagamento/mapas, cron externo e disponibilidade do painel são **DESCONHECIDOS** nesta revisão. A confirmação do dono de que o Passe funciona no beta é a única confirmação de execução do beta usada aqui. Valores padrão do arquivo de deploy não substituem a configuração real do ambiente.
+O código mobile está na versão **1.0.5**. A configuração atual do beta, provedores de e-mail/pagamento/mapas, execução do ciclo automático e disponibilidade do painel são **DESCONHECIDOS** nesta revisão. A confirmação do dono de que o Passe funciona no beta é a única confirmação de execução do beta usada aqui. Valores padrão do arquivo de deploy não substituem a configuração real do ambiente.

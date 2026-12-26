@@ -138,6 +138,7 @@ export const queryKeys = {
     ["admin", "finance", "events", "list", key, offset] as const,
   adminEvents: (filterKey: string, cursor: string) =>
     ["admin", "events", "list", filterKey, cursor] as const,
+  adminAutomationHealth: ["admin", "automation", "health"] as const,
   adminInsightsOverview: (key: string) => ["admin", "insights", "overview", key] as const,
   adminInsightsFamilies: ["admin", "insights", "families"] as const,
   adminInsightsFamily: (family: string, key: string) =>

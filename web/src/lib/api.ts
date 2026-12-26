@@ -30,6 +30,7 @@ import type {
   AdminVenueTrustParams,
   AdminVenueUpdatePayload,
   AuditListResponse,
+  AutomationHealthResponse,
   Booking,
   BookingFinancialResponse,
   BookingListParams,
@@ -1754,6 +1755,15 @@ export const api = {
     if (filters.cursor) query.set("cursor", filters.cursor);
     query.set("limit", String(filters.limit ?? 50));
     return request<ActivityEventListResponse>(`/admin/events?${query.toString()}`);
+  },
+
+  /**
+   * Saúde do ciclo automático (somente `platform_admin`). Somente leitura:
+   * devolve status, horários, duração, código de erro e contadores seguros por
+   * rotina; mensagem livre e stack não atravessam o contrato.
+   */
+  getAutomationHealth(): Promise<AutomationHealthResponse> {
+    return request<AutomationHealthResponse>("/admin/automation/health");
   },
 
   /**
