@@ -35,7 +35,7 @@ Quadra pública é grátis por definição. Explorar serve para descobrir/locali
 |---|---|
 | Contas, credenciais e sessões | Identidade e autenticação |
 | Perfil, esportes, disponibilidade e região | Perfil e descoberta |
-| Fila, lobbies, partidas, check-ins e resultados | Matchmaking e partidas |
+| Fila, lobbies, partidas, presença/check-in único e resultados | Matchmaking e partidas |
 | Organizações, quadras, espaços e horários | Operação de quadras |
 | Reservas, cobranças, saldo/extrato e repasses | Reservas e financeiro |
 | Passe, progresso, XP, temporada e cosméticos | Catálogo/temporada |

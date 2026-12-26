@@ -18,6 +18,7 @@ from app.modules.season.service import (
     week_start,
 )
 from tests.helpers_results import END, build_match
+from tests.test_matches_service import GPS as MATCH_GPS
 from tests.test_matches_service import START as MATCH_START
 from tests.test_matches_service import build_match as build_match_lifecycle
 from tests.test_results_service import AT, close_round, open_round, submit
@@ -100,7 +101,7 @@ def test_on_time_checkin_completes_mission(db_session: Session) -> None:
     service = MatchService(db_session)
     checked_at = MATCH_START - timedelta(minutes=40)
 
-    service.check_in(match.id, users[0], now=checked_at)
+    service.check_in(match.id, users[0], now=checked_at, **MATCH_GPS)
 
     season = active_season(db_session, checked_at)
     mission = db_session.get(
@@ -112,7 +113,7 @@ def test_on_time_checkin_completes_mission(db_session: Session) -> None:
     assert progress is not None and progress.xp_total == 40
 
     # Repetir o check-in não avança a missão de novo.
-    service.check_in(match.id, users[0], now=checked_at + timedelta(minutes=1))
+    service.check_in(match.id, users[0], now=checked_at + timedelta(minutes=1), **MATCH_GPS)
     again = db_session.get(
         MissionProgress, (users[0], season.id, week_start(checked_at), "on_time_checkin")
     )

@@ -139,7 +139,10 @@ function toastError(nav: ToastNav, error: unknown, shortage?: TicketShortage) {
       invalid_transition: 'Esta ação não é válida no estado atual da reserva.',
       cancellation_closed: 'O prazo de cancelamento desta reserva já passou.',
       presence_window_closed: 'O pré-check-in ou a confirmação de presença está fora da janela.',
+      check_in_closed: 'O prazo para confirmar presença já encerrou.',
       presence_closed: 'A presença desta reserva já foi encerrada.',
+      coordinates_required: 'Ative a localização para confirmar presença.',
+      booking_not_confirmed: 'A reserva precisa estar confirmada para registrar presença.',
       too_far: 'Você está longe demais da quadra para confirmar a presença.',
       low_accuracy: 'O GPS do aparelho não tem precisão suficiente. Tente novamente.',
       pre_check_in_required: 'Faça o pré-check-in antes de confirmar a presença.',
@@ -1392,14 +1395,18 @@ function BookingActions({ booking }: { booking: Booking }) {
       const position = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.High,
       });
-      await api.bookings.confirmPresence(session.accessToken, booking.id, {
+      const result = await api.bookings.confirmPresence(session.accessToken, booking.id, {
         method: 'GPS',
         latitude: position.coords.latitude,
         longitude: position.coords.longitude,
         accuracy_m: Math.max(0, Math.round(position.coords.accuracy ?? 0)),
       });
       await loadBookings();
-      nav.toast('Presença confirmada.');
+      if (result.status === 'PRESENT') {
+        nav.toast('Presença confirmada.');
+      } else {
+        nav.go('checkin-fallback', { bookingId: booking.id });
+      }
     } catch (error) {
       toastError(nav, error);
     } finally {
@@ -1886,7 +1893,7 @@ function CheckinPre() {
         </Txt>
       </Card>
       <Notice tone="blue" icon="info">
-        No ranqueado é obrigatório. No casual é recomendado e ajuda o grupo a se organizar.
+        A presença é confirmada pela localização no local ou pela recepção da quadra.
       </Notice>
       <Btn
         tone="primary"
@@ -1916,9 +1923,27 @@ function CheckinPresence() {
     }
     setBusy(true);
     try {
-      await api.matches.checkIn(session.accessToken, match.id);
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (!permission.granted) {
+        nav.go('checkin-denied', { matchId: match.id });
+        return;
+      }
+      const position = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.High,
+      });
+      const result = await api.matches.checkIn(session.accessToken, match.id, {
+        method: 'GPS',
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+        accuracy_m: Math.max(0, Math.round(position.coords.accuracy ?? 0)),
+      });
       await loadMatches();
-      nav.toast('Presença confirmada.');
+      const updated = result.participants?.find((item) => item.user_id === session.userId);
+      if (result.my_status === 'checked_in' || updated?.status === 'checked_in') {
+        nav.toast('Presença confirmada.');
+      } else {
+        nav.go('checkin-fallback', { matchId: match.id });
+      }
     } catch (error) {
       toastError(nav, error);
     } finally {
@@ -1958,18 +1983,26 @@ function CheckinPresence() {
 }
 
 function CheckinFallback() {
+  const nav = useNav();
+  const matchId = typeof nav.params.matchId === 'string' ? nav.params.matchId : undefined;
   return (
     <Page brandHeader title="Presença">
       <StateScreen
         icon="pin"
         title="GPS indisponível ou fora do raio"
-        text="Peça à recepção da quadra para confirmar sua presença no local. A confirmação por GPS pode ser tentada novamente."
+        text={
+          matchId
+            ? 'Peça à recepção da quadra para confirmar sua presença no local. A confirmação por GPS pode ser tentada novamente.'
+            : 'Peça à recepção da quadra para confirmar sua presença no local.'
+        }
         actions={
           <>
-            <Btn tone="primary" go="checkin-presence">
-              Tentar GPS novamente
-            </Btn>
-            <Btn tone="ghost" back>
+            {matchId ? (
+              <Btn tone="primary" onPress={() => nav.go('checkin-presence', { matchId })}>
+                Tentar GPS novamente
+              </Btn>
+            ) : null}
+            <Btn tone={matchId ? 'ghost' : 'primary'} back>
               Voltar
             </Btn>
           </>
@@ -1980,6 +2013,9 @@ function CheckinFallback() {
 }
 
 function CheckinDenied() {
+  const nav = useNav();
+  const matchId = typeof nav.params.matchId === 'string' ? nav.params.matchId : undefined;
+  const bookingId = typeof nav.params.bookingId === 'string' ? nav.params.bookingId : undefined;
   return (
     <Page brandHeader title="Localização">
       <StateScreen
@@ -1991,7 +2027,15 @@ function CheckinDenied() {
             <Btn tone="primary" onPress={() => void Linking.openSettings()}>
               Ativar localização
             </Btn>
-            <Btn tone="ghost" go="checkin-fallback">
+            <Btn
+              tone="ghost"
+              onPress={() =>
+                nav.replace('checkin-fallback', {
+                  ...(matchId ? { matchId } : {}),
+                  ...(bookingId ? { bookingId } : {}),
+                })
+              }
+            >
               Usar fallback do estabelecimento
             </Btn>
           </>

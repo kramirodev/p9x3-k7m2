@@ -15,7 +15,22 @@ from app.modules.analytics.events import (
     QUEUE_MATCH_INVALIDATED,
     AnalyticsRecorder,
 )
-from app.modules.bookings.models import BookingParticipant
+from app.modules.bookings.presence import (
+    PRESENCE_METHODS,
+    BookingPresenceService,
+    PresenceForbidden,
+    PresenceInvalid,
+    booking_participant_for_user,
+    gps_presence_status,
+    linked_booking_for_match,
+    mark_match_participant_absent,
+    match_organization_venue,
+    match_venue_coordinates,
+    record_on_time_presence,
+    require_org_manager,
+    sync_match_no_show,
+    sync_match_present,
+)
 from app.modules.closed_lobbies.models import ClosedLobby, ClosedLobbyParticipant
 from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.matches.models import Match, MatchParticipant, MatchStateTransition
@@ -28,12 +43,6 @@ from app.modules.matchmaking.policy import (
 )
 from app.modules.notifications.service import NotificationService
 from app.modules.profile.models import Availability, SportFormat
-from app.modules.season.service import (
-    SeasonNotFound,
-    active_season,
-    record_mission,
-    week_start,
-)
 
 ALLOWED_TRANSITIONS: dict[str, set[str]] = {
     "PENDING_CONFIRMATION": {"READY", "CANCELLED", "EXPIRED"},
@@ -379,17 +388,68 @@ class MatchService:
         return match
 
     def check_in(
-        self, match_id: uuid.UUID, user_id: uuid.UUID, now: datetime | None = None
+        self,
+        match_id: uuid.UUID,
+        user_id: uuid.UUID,
+        now: datetime | None = None,
+        *,
+        method: str = "GPS",
+        latitude: float | None = None,
+        longitude: float | None = None,
+        accuracy_m: int | None = None,
     ) -> Match:
-        match = self.get_for_user(match_id, user_id)
-        self._lock(match)
-        participant = self._participant(match_id, user_id)
-        assert participant is not None
-        current = ensure_utc(now or utcnow())
+        """Confirma presença por localização (ou recepção) no fluxo único."""
+
+        return self.confirm_presence(
+            user_id,
+            match_id,
+            user_id,
+            method=method,
+            latitude=latitude,
+            longitude=longitude,
+            accuracy_m=accuracy_m,
+            now=now,
+        )
+
+    def confirm_presence(
+        self,
+        actor_user_id: uuid.UUID,
+        match_id: uuid.UUID,
+        target_user_id: uuid.UUID | None = None,
+        *,
+        method: str = "GPS",
+        latitude: float | None = None,
+        longitude: float | None = None,
+        accuracy_m: int | None = None,
+        now: datetime | None = None,
+    ) -> Match:
+        """Confirma presença = localização, valendo para partida e reserva.
+
+        Com reserva vinculada, a reserva é o registro canônico e o
+        ``MatchParticipant`` é espelhado por ``BookingPresenceService``. Sem
+        reserva (ex.: quadra pública), a própria partida guarda o resultado
+        validado no servidor. Check-in sem localização não confirma presença.
+        """
+
+        match = self._session.get(Match, match_id)
+        if match is None:
+            raise MatchNotFound("partida não encontrada")
+        target = target_user_id or actor_user_id
+        participant = self._participant(match_id, target)
+        if participant is None:
+            raise MatchNotFound("partida não encontrada")
+        if method not in PRESENCE_METHODS:
+            raise PresenceInvalid("invalid_method")
+        if method == "GPS" and actor_user_id != target:
+            raise PresenceForbidden
         if participant.status == "checked_in":
             return match
+        if participant.status in ("declined", "no_show"):
+            raise ActionNotAllowed("participante não pode confirmar presença")
+        self._lock(match)
         if match.state != "READY":
             raise ActionNotAllowed("partida não está pronta para check-in")
+        current = ensure_utc(now or utcnow())
         if not participant.is_substitute and current < ensure_utc(match.check_in_opens_at):
             raise CheckInClosed("check-in ainda não abriu")
         deadline = (
@@ -397,65 +457,59 @@ class MatchService:
         )
         if current > ensure_utc(deadline):
             raise CheckInClosed("check-in encerrado")
-        if participant.status not in ("confirmed",):
+        if participant.status != "confirmed":
             raise ActionNotAllowed("confirme a partida antes do check-in")
 
+        booking = linked_booking_for_match(self._session, match)
+        if booking is not None:
+            presence = BookingPresenceService(self._session).confirm(
+                actor_user_id,
+                booking.id,
+                target,
+                method=method,
+                latitude=latitude,
+                longitude=longitude,
+                accuracy_m=accuracy_m,
+                now=current,
+            )
+            if presence.presence_status == "PRESENT":
+                sync_match_present(self._session, match, target, current)
+                record_on_time_presence(self._session, target, current)
+            self._session.flush()
+            return match
+
+        # Sem reserva vinculada: a partida guarda o registro validado no servidor.
+        if method == "GPS":
+            if actor_user_id != target:
+                raise PresenceForbidden
+            if latitude is None or longitude is None or accuracy_m is None:
+                raise PresenceInvalid("coordinates_required")
+            status, _distance = gps_presence_status(
+                self._session,
+                match_venue_coordinates(self._session, match),
+                latitude,
+                longitude,
+                accuracy_m,
+            )
+        else:
+            venue = match_organization_venue(self._session, match)
+            if venue is None:
+                raise PresenceInvalid("venue_unavailable")
+            require_org_manager(self._session, actor_user_id, venue.organization_id)
+            status = "PRESENT"
+        if status != "PRESENT":
+            return match
         participant.status = "checked_in"
         participant.checked_in_at = current
         participant.updated_at = utcnow()
         self._session.flush()
-        self._sync_closed_lobby_presence(match, user_id, current)
-        if current <= ensure_utc(match.scheduled_start_at):
-            self._record_on_time_checkin(user_id, current)
+        record_on_time_presence(self._session, target, current)
         return match
-
-    def _sync_closed_lobby_presence(
-        self, match: Match, user_id: uuid.UUID, moment: datetime
-    ) -> None:
-        """Único check-in do lobby fechado também marca a presença da reserva.
-
-        A conclusão da reserva usa ``BookingParticipant.presence_status`` para
-        XP/trust (``BookingService.complete``). Sem esta sincronização o
-        jogador que faz check-in na partida ficaria ``NO_SHOW`` no fechamento
-        de presença. Não existe uma segunda chamada no app.
-        """
-
-        if match.closed_lobby_id is None:
-            return
-        lobby = self._session.get(ClosedLobby, match.closed_lobby_id)
-        if lobby is None or lobby.booking_id is None:
-            return
-        booking_participant = self._session.scalar(
-            select(BookingParticipant).where(
-                BookingParticipant.booking_id == lobby.booking_id,
-                BookingParticipant.user_id == user_id,
-                BookingParticipant.active.is_(True),
-            )
-        )
-        if booking_participant is None:
-            return
-        if booking_participant.presence_status != "PRESENT":
-            booking_participant.presence_status = "PRESENT"
-            booking_participant.presence_method = "MATCH_CHECK_IN"
-            booking_participant.presence_confirmed_at = moment
-            booking_participant.updated_at = utcnow()
-            self._session.flush()
 
     def _record_on_time_checkin(self, user_id: uuid.UUID, moment: datetime) -> None:
         """Missão semanal de pontualidade (ADR 0043 §4). Silenciosa sem temporada."""
 
-        try:
-            season = active_season(self._session, moment)
-        except SeasonNotFound:
-            return
-        record_mission(
-            self._session,
-            user_id=user_id,
-            season=season,
-            week=week_start(moment),
-            code="on_time_checkin",
-            now=moment,
-        )
+        record_on_time_presence(self._session, user_id, moment)
 
     def advance(self, now: datetime | None = None) -> AdvanceResult:
         current = ensure_utc(now or utcnow())
@@ -475,6 +529,7 @@ class MatchService:
                         expired += 1
                 continue
 
+            self._reconcile_linked_presence(match)
             invited += self._fill_missing(match, current)
 
             if current >= ensure_utc(match.substitution_deadline):
@@ -543,6 +598,37 @@ class MatchService:
             for team in (1, 2)
         )
 
+    def _reconcile_linked_presence(self, match: Match) -> None:
+        """Reserva é a fonte da presença quando existe vínculo com a partida.
+
+        Corrige divergência histórica: presença confirmada no local marca
+        ``checked_in``; ausência fechada marca ``no_show``; check-in antigo sem
+        localização não sobrevive ao fechamento.
+        """
+
+        booking = linked_booking_for_match(self._session, match)
+        if booking is None:
+            return
+        for participant in active_participants(match.id, self._session):
+            presence = booking_participant_for_user(self._session, booking.id, participant.user_id)
+            if presence is None:
+                continue
+            if presence.presence_status == "PRESENT":
+                if participant.status != "checked_in":
+                    sync_match_present(
+                        self._session,
+                        match,
+                        participant.user_id,
+                        ensure_utc(presence.presence_confirmed_at or utcnow()),
+                    )
+            elif presence.presence_status == "NO_SHOW":
+                sync_match_no_show(self._session, match, participant.user_id, utcnow())
+            elif participant.status == "checked_in":
+                participant.status = "confirmed"
+                participant.checked_in_at = None
+                participant.updated_at = utcnow()
+                self._session.flush()
+
     def _fill_missing(self, match: Match, now: datetime) -> int:
         """Marca ausentes no fechamento do check-in e convida suplentes."""
         if now < ensure_utc(match.check_in_deadline):
@@ -560,11 +646,18 @@ class MatchService:
 
         invited = 0
         if match.closed_lobby_id is not None:
-            # Lobby fechado não busca suplente na fila: quem não fez check-in
-            # fica ausente e a partida segue com os presentes.
+            # Lobby fechado não busca suplente na fila: quem não confirmou
+            # presença pelo fluxo único fica ausente e a partida segue com os
+            # presentes; a reserva paga não é cancelada por isso.
             for participant in missing:
-                participant.status = "no_show"
-                participant.updated_at = utcnow()
+                mark_match_participant_absent(
+                    self._session,
+                    match,
+                    participant.user_id,
+                    now,
+                    reason="auto_no_show",
+                    auto_call=False,
+                )
             self._session.flush()
             return 0
 
@@ -581,8 +674,15 @@ class MatchService:
                     participant.status = "declined"
                     participant.updated_at = utcnow()
                 continue
-            participant.status = "no_show"
-            participant.updated_at = utcnow()
+            if not mark_match_participant_absent(
+                self._session,
+                match,
+                participant.user_id,
+                now,
+                reason="auto_no_show",
+                auto_call=False,
+            ):
+                continue
             replacement = self._pick_substitute(match, lobby, participant)
             if replacement is not None:
                 invited += 1
@@ -709,7 +809,7 @@ class MatchService:
     def _cancel(self, match: Match, now: datetime, reason: str) -> None:
         current = ensure_utc(now)
         transition(self._session, match, "CANCELLED", reason=reason)
-        lobby = self._session.get(Lobby, match.lobby_id)
+        lobby = self._session.get(Lobby, match.lobby_id) if match.lobby_id is not None else None
         if lobby is not None:
             lobby.status = "cancelled"
             analytics = AnalyticsRecorder(self._session)

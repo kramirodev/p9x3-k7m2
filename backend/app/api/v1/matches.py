@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
@@ -17,6 +17,12 @@ from app.api.v1.court_views import ChosenCourtView, build_chosen_court_view
 from app.api.v1.visual_views import PublicVisualResponse, public_visual
 from app.infrastructure.database.dependency import get_session
 from app.modules.avatar.public import avatar_urls_for
+from app.modules.bookings.presence import (
+    PresenceClosed,
+    PresenceForbidden,
+    PresenceInvalid,
+    PresenceWindowError,
+)
 from app.modules.closed_lobbies.models import ClosedLobby
 from app.modules.identity.sessions import AuthenticatedSession
 from app.modules.matches.honors import (
@@ -84,6 +90,14 @@ class HonorSubmitRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     user_ids: list[UUID]
+
+
+class MatchPresenceRequest(BaseModel):
+    target_user_id: UUID | None = None
+    method: Literal["GPS", "VENUE"]
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    accuracy_m: int | None = Field(default=None, ge=0, le=5000)
 
 
 class HonorStateResponse(BaseModel):
@@ -400,14 +414,43 @@ def check_in(
     current: Annotated[AuthenticatedSession, Depends(get_current_session)],
     session: Annotated[Session, Depends(get_session)],
     service: Annotated[MatchService, Depends(get_match_service)],
+    payload: MatchPresenceRequest | None = None,
 ) -> MatchSummary:
+    """Confirma presença por localização (GPS ou recepção), fluxo único.
+
+    Sem ``payload`` não há confirmação: o antigo botão sem localização deixou
+    de valer como presença. Com reserva vinculada, o mesmo registro alimenta
+    reserva e partida.
+    """
+
+    if payload is None:
+        raise _error("coordinates_required", status.HTTP_409_CONFLICT)
     try:
-        match = service.check_in(match_id, current.user_id)
+        match = service.confirm_presence(
+            current.user_id,
+            match_id,
+            payload.target_user_id or current.user_id,
+            method=payload.method,
+            latitude=payload.latitude,
+            longitude=payload.longitude,
+            accuracy_m=payload.accuracy_m,
+        )
         session.commit()
     except MatchNotFound:
         raise _error("match_not_found", status.HTTP_404_NOT_FOUND) from None
     except CheckInClosed:
         raise _error("check_in_closed", status.HTTP_409_CONFLICT) from None
+    except PresenceClosed:
+        raise _error("presence_closed", status.HTTP_409_CONFLICT) from None
+    except PresenceForbidden:
+        raise _error("forbidden", status.HTTP_403_FORBIDDEN) from None
+    except PresenceWindowError:
+        raise _error("check_in_closed", status.HTTP_409_CONFLICT) from None
+    except PresenceInvalid as exc:
+        code = str(exc.args[0]) if exc.args else "action_not_allowed"
+        if code == "booking_not_confirmed":
+            code = "action_not_allowed"
+        raise _error(code, status.HTTP_409_CONFLICT) from None
     except ActionNotAllowed:
         raise _error("action_not_allowed", status.HTTP_409_CONFLICT) from None
     session.refresh(match)

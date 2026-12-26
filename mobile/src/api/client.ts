@@ -869,9 +869,20 @@ export const api = {
         token,
       });
     },
-    checkIn(token: string, matchId: string) {
+    checkIn(
+      token: string,
+      matchId: string,
+      input: {
+        method: 'GPS' | 'VENUE';
+        latitude?: number;
+        longitude?: number;
+        accuracy_m?: number;
+        target_user_id?: string;
+      },
+    ) {
       return call<MatchSummary>(`/matches/${encodeURIComponent(matchId)}/check-in`, {
         method: 'POST',
+        body: input,
         token,
       });
     },
