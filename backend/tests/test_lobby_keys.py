@@ -12,6 +12,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.infrastructure.database.dependency import get_session
+from app.modules.catalog_v2.models import CatalogV2SeasonPass, CatalogV2Subscription
+from app.modules.catalog_v2.seed import get_active_product, seed_catalog_v2
 from app.modules.closed_lobbies.models import (
     ClosedLobby,
     ClosedLobbyParticipant,
@@ -109,6 +111,49 @@ def give_key(
         expires_at=expires_at or NOW + timedelta(days=30),
         now=NOW,
     )
+
+
+def give_pass(session: Session, user_id: uuid.UUID, *, expired: bool = False) -> None:
+    seed_catalog_v2(session)
+    product = get_active_product(session, "passe_temporada")
+    assert product is not None
+    session.add(
+        CatalogV2SeasonPass(
+            user_id=user_id,
+            product_id=product.id,
+            amount_cents=4_249,
+            payment_method="pix",
+            installments=1,
+            catalog_version=2,
+            status="active",
+            starts_at=NOW - timedelta(days=10),
+            ends_at=NOW - timedelta(days=1) if expired else NOW + timedelta(days=80),
+            tickets_granted=0,
+        )
+    )
+    session.commit()
+
+
+def give_subscription(session: Session, user_id: uuid.UUID) -> None:
+    seed_catalog_v2(session)
+    product = get_active_product(session, "assinatura_mensal_20")
+    assert product is not None
+    session.add(
+        CatalogV2Subscription(
+            user_id=user_id,
+            product_id=product.id,
+            plan_code=product.code,
+            tickets_per_month=20,
+            amount_cents=6_800,
+            payment_method="pix",
+            installments=1,
+            catalog_version=2,
+            status="active",
+            starts_at=NOW - timedelta(days=1),
+            ends_at=NOW + timedelta(days=20),
+        )
+    )
+    session.commit()
 
 
 def test_grant_balance_and_lazy_expiry(db_session: Session) -> None:
@@ -343,6 +388,190 @@ def test_second_active_lobby_is_blocked(api: TestClient, db_session: Session) ->
             level="intermediate",
             scheduled_start_at=NOW + timedelta(days=2),
         )
+
+
+@pytest.mark.parametrize("mode", ["AUTO", "APPROVAL"])
+def test_pass_owner_creates_queue_lobby_without_key(
+    api: TestClient,
+    db_session: Session,
+    mode: str,
+) -> None:
+    _, sport_format = make_format(db_session)
+    owner_id = make_user(db_session)
+    token = make_token(db_session, owner_id)
+    give_pass(db_session, owner_id)
+
+    created = api.post(
+        "/api/v1/closed-lobbies",
+        headers=bearer(token),
+        json=create_body(sport_format, mode),
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["queue_join_mode"] == mode
+    assert (
+        db_session.scalar(
+            select(func.count()).select_from(LobbyKey).where(LobbyKey.user_id == owner_id)
+        )
+        == 0
+    )
+    assert balance(db_session, owner_id, now=NOW) == 0
+
+    cancelled = api.post(
+        f"/api/v1/closed-lobbies/{created.json()['id']}/cancel",
+        headers=bearer(token),
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json()["status"] == "CANCELLED"
+    assert (
+        db_session.scalar(
+            select(func.count())
+            .select_from(LobbyKeyEvent)
+            .where(LobbyKeyEvent.actor_user_id == owner_id)
+        )
+        == 0
+    )
+
+
+def test_pass_owner_opening_closed_lobby_to_queue_does_not_hold_key(
+    api: TestClient,
+    db_session: Session,
+) -> None:
+    _, sport_format = make_format(db_session)
+    owner_id = make_user(db_session)
+    token = make_token(db_session, owner_id)
+    give_pass(db_session, owner_id)
+    created = api.post(
+        "/api/v1/closed-lobbies",
+        headers=bearer(token),
+        json=create_body(sport_format, "CLOSED"),
+    )
+    assert created.status_code == 201, created.text
+    lobby_id = created.json()["id"]
+
+    opened = api.patch(
+        f"/api/v1/closed-lobbies/{lobby_id}",
+        headers=bearer(token),
+        json={"queue_join_mode": "APPROVAL"},
+    )
+    assert opened.status_code == 200, opened.text
+    assert opened.json()["queue_join_mode"] == "APPROVAL"
+    closed = api.patch(
+        f"/api/v1/closed-lobbies/{lobby_id}",
+        headers=bearer(token),
+        json={"queue_join_mode": "CLOSED"},
+    )
+    assert closed.status_code == 200, closed.text
+    assert (
+        db_session.scalar(
+            select(func.count()).select_from(LobbyKey).where(LobbyKey.user_id == owner_id)
+        )
+        == 0
+    )
+
+
+def test_pass_activated_after_creation_releases_held_key_on_mode_change(
+    api: TestClient,
+    db_session: Session,
+) -> None:
+    _, sport_format = make_format(db_session)
+    owner_id = make_user(db_session)
+    token = make_token(db_session, owner_id)
+    key = give_key(db_session, owner_id)
+    created = api.post(
+        "/api/v1/closed-lobbies",
+        headers=bearer(token),
+        json=create_body(sport_format, "AUTO"),
+    )
+    assert created.status_code == 201, created.text
+    lobby_id = created.json()["id"]
+    db_session.refresh(key)
+    assert key.status == "HELD"
+
+    give_pass(db_session, owner_id)
+    changed = api.patch(
+        f"/api/v1/closed-lobbies/{lobby_id}",
+        headers=bearer(token),
+        json={"queue_join_mode": "APPROVAL"},
+    )
+    assert changed.status_code == 200, changed.text
+    db_session.refresh(key)
+    assert key.status == "AVAILABLE"
+    assert key.held_lobby_id is None
+    assert (
+        db_session.scalar(
+            select(func.count(LobbyKeyEvent.id)).where(
+                LobbyKeyEvent.key_id == key.id,
+                LobbyKeyEvent.kind == "released",
+            )
+        )
+        == 1
+    )
+
+
+def test_expired_pass_does_not_waive_queue_key(api: TestClient, db_session: Session) -> None:
+    _, sport_format = make_format(db_session)
+    owner_id = make_user(db_session)
+    token = make_token(db_session, owner_id)
+    give_pass(db_session, owner_id, expired=True)
+
+    denied = api.post(
+        "/api/v1/closed-lobbies",
+        headers=bearer(token),
+        json=create_body(sport_format, "AUTO"),
+    )
+    assert denied.status_code == 409, denied.text
+    assert denied.json()["detail"]["code"] == "lobby_key_required"
+
+
+def test_subscription_does_not_waive_queue_key(api: TestClient, db_session: Session) -> None:
+    _, sport_format = make_format(db_session)
+    owner_id = make_user(db_session)
+    token = make_token(db_session, owner_id)
+    give_subscription(db_session, owner_id)
+
+    denied = api.post(
+        "/api/v1/closed-lobbies",
+        headers=bearer(token),
+        json=create_body(sport_format, "APPROVAL"),
+    )
+    assert denied.status_code == 409, denied.text
+    assert denied.json()["detail"]["code"] == "lobby_key_required"
+
+
+def test_cancel_returns_held_key_for_non_pass_owner(
+    api: TestClient,
+    db_session: Session,
+) -> None:
+    _, sport_format = make_format(db_session)
+    owner_id = make_user(db_session)
+    token = make_token(db_session, owner_id)
+    key = give_key(db_session, owner_id)
+    created = api.post(
+        "/api/v1/closed-lobbies",
+        headers=bearer(token),
+        json=create_body(sport_format, "AUTO"),
+    )
+    assert created.status_code == 201, created.text
+    db_session.refresh(key)
+    assert key.status == "HELD"
+
+    cancelled = api.post(
+        f"/api/v1/closed-lobbies/{created.json()['id']}/cancel",
+        headers=bearer(token),
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    db_session.refresh(key)
+    assert key.status == "AVAILABLE"
+    assert key.held_lobby_id is None
+    assert (
+        db_session.scalar(
+            select(func.count(LobbyKeyEvent.id)).where(
+                LobbyKeyEvent.key_id == key.id,
+                LobbyKeyEvent.kind == "released",
+            )
+        )
+        == 1
+    )
 
 
 def test_claim_level_grants_key_only_with_pass(db_session: Session) -> None:

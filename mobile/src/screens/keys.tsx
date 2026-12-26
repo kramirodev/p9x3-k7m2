@@ -302,7 +302,8 @@ export function LobbyKeysScreen() {
         <Card tone="flat" padding={16}>
           <KeyBalance balance={balance} variant="card" />
           <Txt variant="tiny" style={{ marginTop: 10 }}>
-            1 chave = 1 lobby aberto na fila casual. Lobby só de convidados é grátis.
+            1 chave = 1 lobby aberto na fila casual. Lobby só de convidados é grátis. Com o Passe de
+            Elite ativo, abrir o lobby para a fila também não gasta chave.
           </Txt>
         </Card>
 
@@ -432,7 +433,7 @@ export function LobbyKeysScreen() {
         </View>
 
         <Btn tone="primary" icon="plus" onPress={() => nav.go('lobby-create')}>
-          Usar chave em um lobby
+          Criar lobby
         </Btn>
         <Txt variant="tiny">A chave volta para você se o lobby for cancelado.</Txt>
       </SkeletonSwap>
