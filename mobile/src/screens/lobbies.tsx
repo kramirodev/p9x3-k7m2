@@ -9,7 +9,7 @@ import type {
   ClosedLobbySummary,
   Sport,
 } from '../api/types';
-import { cache, CACHE_TTL, userCacheKey } from '../cache';
+import { cache, CACHE_TTL } from '../cache';
 import { useEntryPerf } from '../perf/useEntryPerf';
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
@@ -27,7 +27,6 @@ import {
   lobbyInTimeRanges,
   lobbyLevelLabel,
   lobbyModeLabel,
-  lobbyModesForFilter,
   lobbyRequestStatusLabel,
   lobbySpotsLabel,
   lobbyStatusLabel,
@@ -35,10 +34,16 @@ import {
   mergeLobbies,
   profileWindowRanges,
   rememberLobbyForUser,
-  rememberedLobbiesForUser,
   todayKeyInZone,
   type LobbyFilters,
 } from '../state/lobbies';
+import {
+  fetchLobbyList,
+  fetchLobbyOverview,
+  LOBBY_PAGE_SIZE,
+  lobbyListCacheKey,
+  lobbyOverviewCacheKey,
+} from '../state/lobbiesData';
 import {
   invitesForLobby,
   isLobbyInvitePending,
@@ -78,7 +83,7 @@ import { Text } from '../ui/text';
 import { displayFamily } from '../ui/theme';
 import { normalizeTime, TimeField } from '../ui/TimeField';
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE = LOBBY_PAGE_SIZE;
 
 type Mode = 'AUTO' | 'APPROVAL';
 type ModePage = { items: ClosedLobbySummary[]; total: number; offset: number };
@@ -359,11 +364,7 @@ export function LobbiesScreen({
         return;
       }
       const now = new Date();
-      const params = lobbyFilterParams(filters, now, availability);
-      const key = userCacheKey(
-        `lobbies.list.${JSON.stringify(params)}.${lobbyModesForFilter(filters.mode).join(',')}`,
-        session.userId,
-      );
+      const key = lobbyListCacheKey(session.userId, filters, now, availability);
       if (!key) {
         return;
       }
@@ -377,7 +378,6 @@ export function LobbiesScreen({
       setLoadError(null);
       setActionError(null);
       const token = session.accessToken;
-      const modes = lobbyModesForFilter(filters.mode);
       const apply = (nextPages: Partial<Record<Mode, ModePage>>) => {
         if (!mounted.current || seq !== listSeq.current) {
           return;
@@ -389,28 +389,7 @@ export function LobbiesScreen({
       try {
         const result = await cache.load(
           key,
-          async () => {
-            const pageResults = await Promise.all(
-              modes.map((mode) =>
-                api.closedLobbies.list(token, {
-                  ...params,
-                  queue_join_mode: mode,
-                  limit: PAGE_SIZE,
-                  offset: 0,
-                }),
-              ),
-            );
-            const nextPages: Partial<Record<Mode, ModePage>> = {};
-            modes.forEach((mode, index) => {
-              const page = pageResults[index];
-              nextPages[mode] = {
-                items: page.items,
-                total: page.total,
-                offset: page.offset + page.limit,
-              };
-            });
-            return nextPages;
-          },
+          () => fetchLobbyList(token, filters, now, availability, PAGE_SIZE),
           {
             ttlMs: CACHE_TTL.lobbies,
             force,
@@ -458,7 +437,7 @@ export function LobbiesScreen({
       if (!session) {
         return;
       }
-      const key = userCacheKey('lobbies.overview', session.userId);
+      const key = lobbyOverviewCacheKey(session.userId);
       if (!key) {
         return;
       }
@@ -479,94 +458,20 @@ export function LobbiesScreen({
         setMyRequests(data.myRequests);
       };
       try {
-        const result = await cache.load(
-          key,
-          async () => {
-            const [allPage, suggestionList] = await Promise.all([
-              api.closedLobbies.list(token, { limit: 50 }),
-              api.matchmaking.lobbySuggestions(token, { limit: 50 }).catch(() => []),
-            ]);
-            const suggestionMap: Record<string, ClosedLobbySuggestion> = {};
-            for (const suggestion of suggestionList) {
-              suggestionMap[suggestion.id] = suggestion;
-            }
-            const owned = allPage.items.filter((lobby) => lobby.owner.user_id === session.userId);
-            const pendingSuggestionIds = suggestionList
-              .filter((suggestion) => suggestion.has_pending_request)
-              .map((suggestion) => suggestion.id);
-            const detailIds = [
-              ...new Set([
-                ...owned.map((lobby) => lobby.id),
-                ...suggestionList.filter((s) => s.is_member).map((s) => s.id),
-                ...pendingSuggestionIds,
-                ...rememberedLobbiesForUser(session.userId),
-              ]),
-            ];
-            const detailResults = await Promise.all(
-              detailIds.map((id) => api.closedLobbies.get(token, id).catch(() => null)),
-            );
-            const details = detailResults.filter(
-              (detail): detail is ClosedLobbyDetail => detail !== null,
-            );
-            const moment = Date.now();
-            for (const detail of details) {
-              const ended =
-                detail.status === 'CANCELLED' ||
-                new Date(detail.scheduled_end_at).getTime() <= moment;
-              if (ended) {
-                forgetLobbyForUser(session.userId, detail.id);
-              } else if (detail.viewer.is_owner || detail.viewer.is_member) {
-                rememberLobbyForUser(session.userId, detail.id);
-              }
-            }
-            const requestIds = new Set<string>(pendingSuggestionIds);
-            for (const detail of details) {
-              if (!detail.viewer.is_owner) {
-                requestIds.add(detail.id);
-              }
-            }
-            const [requestResults, ownerRequestResults] = await Promise.all([
-              Promise.all(
-                [...requestIds].map((id) =>
-                  api.closedLobbies.joinRequests(token, id).catch(() => []),
-                ),
-              ),
-              Promise.all(
-                details
-                  .filter((detail) => detail.viewer.is_owner)
-                  .map((detail) =>
-                    api.closedLobbies.joinRequests(token, detail.id, 'PENDING').catch(() => []),
-                  ),
-              ),
-            ]);
-            const ownerRequestMap: Record<string, ClosedLobbyJoinRequest[]> = {};
-            details
-              .filter((detail) => detail.viewer.is_owner)
-              .forEach((detail, index) => {
-                ownerRequestMap[detail.id] = ownerRequestResults[index] ?? [];
-              });
-            return {
-              suggestions: suggestionMap,
-              mine: details.filter((detail) => detail.viewer.is_owner || detail.viewer.is_member),
-              ownerRequests: ownerRequestMap,
-              myRequests: requestResults.flat(),
-            };
+        const result = await cache.load(key, () => fetchLobbyOverview(token, session.userId), {
+          ttlMs: CACHE_TTL.lobbies,
+          force,
+          shouldApply: () => mounted.current && seq === overviewSeq.current,
+          onUpdate: (data) => {
+            apply(data);
+            setStale(false);
           },
-          {
-            ttlMs: CACHE_TTL.lobbies,
-            force,
-            shouldApply: () => mounted.current && seq === overviewSeq.current,
-            onUpdate: (data) => {
-              apply(data);
-              setStale(false);
-            },
-            onRevalidateError: () => {
-              if (mounted.current && seq === overviewSeq.current) {
-                setStale(true);
-              }
-            },
+          onRevalidateError: () => {
+            if (mounted.current && seq === overviewSeq.current) {
+              setStale(true);
+            }
           },
-        );
+        });
         apply(result.data);
       } catch {
         // A visão da conta é complementar: falha aqui não apaga a lista aberta.

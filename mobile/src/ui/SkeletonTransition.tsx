@@ -1,9 +1,18 @@
-import { useEffect, useRef, useState, type PropsWithChildren, type ReactNode } from 'react';
+import {
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type PropsWithChildren,
+  type ReactNode,
+} from 'react';
 import { Animated, View, type StyleProp, type ViewStyle } from 'react-native';
 
+import { ScreenActiveContext } from '../state/context';
 import { easing, useReducedMotion } from './motion';
 import { skeletonTransitionPlan } from './skeletonModel';
 import { space } from './theme';
+import { registerTutorialSkeleton } from './tutorialAnchors';
 
 /**
  * Troca skeleton → conteúdo real com crossfade curto.
@@ -38,6 +47,19 @@ export function SkeletonSwap({
   const [skeletonOpacity] = useState(() => new Animated.Value(loading ? 1 : 0));
   const [contentOpacity] = useState(() => new Animated.Value(loading ? 0 : 1));
   const previousLoading = useRef(loading);
+  const screenActive = useContext(ScreenActiveContext);
+  const skeletonToken = useRef<symbol | null>(null);
+
+  // Gate do tutorial: só o skeleton da tela ativa/topo bloqueia o passo.
+  useEffect(() => {
+    if (!mounted.skeleton || !screenActive) {
+      return;
+    }
+    if (!skeletonToken.current) {
+      skeletonToken.current = Symbol('tutorial-skeleton');
+    }
+    return registerTutorialSkeleton(skeletonToken.current);
+  }, [mounted.skeleton, screenActive]);
 
   useEffect(() => {
     const wasLoading = previousLoading.current;

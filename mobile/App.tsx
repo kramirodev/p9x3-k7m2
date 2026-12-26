@@ -23,8 +23,19 @@ import { AppProvider, useApp } from './src/state/app';
 import { pushPlatformFor } from './src/state/pushRegistration';
 import { pushRegistrationGeneration } from './src/state/pushTokenStore';
 import { queueMatchDestination } from './src/state/queueRouting';
-import { TUTORIAL_STEPS, TUTORIAL_VERSION, shouldAutoStartTutorial } from './src/state/tutorial';
+import {
+  TUTORIAL_STEPS,
+  TUTORIAL_VERSION,
+  isTutorialDone,
+  shouldAutoStartTutorial,
+} from './src/state/tutorial';
 import { loadTutorialSeen, saveTutorialSeen } from './src/state/tutorialStorage';
+import {
+  runTutorialWarmup,
+  TUTORIAL_WARMUP_BUDGET_MS,
+  type TutorialWarmupTask,
+} from './src/state/tutorialWarmup';
+import { preloadTutorialLobbies } from './src/state/lobbiesData';
 import { TutorialOverlay } from './src/ui/TutorialOverlay';
 import { RatingCeremonyOverlay } from './src/ui/RatingCeremony';
 import { RankingPositionScene } from './src/ui/RankingPositionScene';
@@ -922,6 +933,20 @@ function Shell() {
   }>({ userId: null, version: null });
   /** Evita reabrir na mesma sessão mesmo se a gravação local falhar. */
   const tutorialDoneRef = useRef(false);
+  /** Warm-up único por conta na primeira abertura (Q-171). */
+  const warmupUserRef = useRef<string | null>(null);
+  const [warmupState, setWarmupState] = useState<{ userId: string; active: boolean } | null>(null);
+  const {
+    loadProfile: warmProfile,
+    loadCatalog: warmCatalog,
+    loadQueue: warmQueue,
+    loadSocial: warmSocial,
+    loadSeason: warmSeason,
+    loadWallet: warmWallet,
+    loadPass: warmPass,
+    loadBillingCatalog: warmBillingCatalog,
+    loadSeasonPass: warmSeasonPass,
+  } = app;
   const showToast = useCallback((message: string, tone: 'info' | 'success' | 'error' = 'info') => {
     toastSeq.current += 1;
     setToast({ message, tone, id: toastSeq.current });
@@ -1150,6 +1175,70 @@ function Shell() {
     openTutorialRoute(TUTORIAL_STEPS[next].route);
     setTutorialRun({ userId, index: next });
   }, [finishTutorial, openTutorialRoute, tutorialIndex, userId]);
+
+  // Warm-up da primeira abertura: enquanto o BrandLoader está na tela e a
+  // conta ainda não viu o tutorial, dispara em paralelo os mesmos
+  // carregamentos das telas do tour — sem montar telas escondidas. O teto
+  // total (~4 s) libera o app mesmo com rede lenta; o gate do passo cobre o
+  // resto. "Rever tutorial" pela Ajuda não repete o warm-up.
+  useEffect(() => {
+    if (!app.ready || !signedIn || !userId || !app.session) {
+      return;
+    }
+    if (tutorialSeen === undefined || isTutorialDone(tutorialSeen)) {
+      return;
+    }
+    if (app.suspended || app.updateRequired || app.matchedEntry) {
+      return;
+    }
+    if (warmupUserRef.current === userId) {
+      return;
+    }
+    warmupUserRef.current = userId;
+    const token = app.session.accessToken;
+    setWarmupState({ userId, active: true });
+    const tasks: TutorialWarmupTask[] = [
+      { id: 'profile', run: () => warmProfile() },
+      { id: 'catalog', run: () => warmCatalog() },
+      { id: 'queue', run: () => warmQueue() },
+      { id: 'lobbies', run: () => preloadTutorialLobbies(token, userId) },
+      { id: 'friends', run: () => warmSocial() },
+      { id: 'season', run: () => warmSeason() },
+      {
+        id: 'wallet',
+        run: () =>
+          Promise.allSettled([
+            warmWallet(),
+            warmPass(),
+            warmBillingCatalog(),
+            warmSeasonPass(),
+          ]).then(() => undefined),
+      },
+    ];
+    void runTutorialWarmup(tasks, TUTORIAL_WARMUP_BUDGET_MS).finally(() => {
+      setWarmupState((current) =>
+        current && current.userId === userId ? { ...current, active: false } : current,
+      );
+    });
+  }, [
+    app.matchedEntry,
+    app.ready,
+    app.session,
+    app.suspended,
+    app.updateRequired,
+    signedIn,
+    tutorialSeen,
+    userId,
+    warmBillingCatalog,
+    warmCatalog,
+    warmPass,
+    warmProfile,
+    warmQueue,
+    warmSeason,
+    warmSeasonPass,
+    warmSocial,
+    warmWallet,
+  ]);
 
   useEffect(() => {
     if (tutorialDoneRef.current || !userId) {
@@ -1615,8 +1704,18 @@ function Shell() {
   const activeRatingCeremony = overlaysAllowed ? app.ratingCeremony : null;
   // Uma cerimônia por vez: a cena de ranking nunca abre por cima da de rating.
   const activeRankingScene = overlaysAllowed && !activeRatingCeremony ? app.rankingScene : null;
+  const unseenTutorial =
+    signedIn && !!userId && tutorialSeen !== undefined && !isTutorialDone(tutorialSeen);
+  const warmupBlocked =
+    !app.ready || !signedIn || !userId || app.suspended || app.updateRequired || !!app.matchedEntry;
+  const tutorialSeenPending = app.ready && signedIn && tutorialSeen === undefined;
+  const tutorialWarmupPending =
+    app.ready &&
+    unseenTutorial &&
+    !warmupBlocked &&
+    (warmupState?.userId !== userId || warmupState.active);
 
-  if (!app.ready) {
+  if (!app.ready || tutorialSeenPending || tutorialWarmupPending) {
     return (
       <ThemeContext.Provider value={theme}>
         <ExpoStatusBar style="light" />
