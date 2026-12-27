@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -52,4 +53,12 @@ test('resumo do card limita itens e indica o restante', () => {
     'Seg · 17:00–23:00 · Ter · 17:00–23:00 · Qua · 17:00–23:00 · +1',
   );
   assert.equal(venueHoursLabel([]), '');
+});
+
+test('vitrine e detalhe exibem o horário efetivo do servidor sob o rótulo único', () => {
+  const source = readFileSync(new URL('../screens/venues.tsx', import.meta.url), 'utf8');
+  assert.ok(source.includes('${VENUE_HOURS_LABEL}: ${venueHoursLabel(venue.hours)}'));
+  assert.ok(source.includes('const hours = normalizeVenueHours(detail.hours)'));
+  assert.ok(source.includes('<Txt variant="label">{VENUE_HOURS_LABEL}</Txt>'));
+  assert.doesNotMatch(source, /Agenda semanal/);
 });

@@ -7,7 +7,11 @@ from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from app.modules.identity.clock import ensure_utc
-from app.modules.venues.models import VenueBusinessHour, VenueClosure
+from app.modules.venues.models import (
+    VenueAvailability,
+    VenueBusinessHour,
+    VenueClosure,
+)
 
 WeeklyHour = tuple[int, time, time]
 
@@ -16,11 +20,12 @@ def effective_weekly_hours(
     business_hours: Sequence[VenueBusinessHour],
     availability_hours: Iterable[WeeklyHour],
 ) -> tuple[WeeklyHour, ...]:
-    """Horário efetivo do estabelecimento (Q-169).
+    """Horário efetivo do estabelecimento (Q-169/Q-177).
 
-    O expediente comercial tem prioridade quando cadastrado; sem expediente,
-    cai para a agenda semanal das quadras. Devolve pares ordenados e sem
-    duplicatas para a exposição única como "Horário de funcionamento".
+    O expediente comercial substitui a agenda semanal das quadras para
+    disponibilidade quando cadastrado; sem expediente, cai para a agenda das
+    quadras. Devolve pares ordenados e sem duplicatas para a exposição única
+    como "Horário de funcionamento".
     """
 
     if business_hours:
@@ -46,25 +51,42 @@ def business_hours_cover(
     )
 
 
-def intersect_day_windows(
+def select_availability_price_row(
+    availability: Sequence[VenueAvailability],
+    weekday: int,
     start_time: time,
     end_time: time,
-    weekday: int,
-    business_hours: Sequence[VenueBusinessHour],
-) -> tuple[tuple[time, time], ...]:
-    """Recorta uma janela da agenda da quadra pelo expediente do local."""
+    *,
+    require_time_cover: bool = True,
+) -> VenueAvailability | None:
+    """Seleciona a linha da agenda que fornece preço/faixa para a janela.
 
-    if not business_hours:
-        return ((start_time, end_time),)
-    windows: set[tuple[time, time]] = set()
-    for item in business_hours:
-        if item.weekday != weekday:
-            continue
-        start = max(start_time, item.opens_at)
-        end = min(end_time, item.closes_at)
-        if start < end:
-            windows.add((start, end))
-    return tuple(sorted(windows))
+    - ``require_time_cover=True`` (sem expediente): a linha da agenda precisa
+      cobrir a janela inteira; é a regra de disponibilidade e preço.
+    - ``require_time_cover=False`` (com expediente): o expediente do local já
+      define a disponibilidade; a agenda é consultada apenas para preço/faixa.
+      Prefere uma linha que cubra a janela e, se não houver, usa a faixa
+      vigente no início ou a primeira faixa do dia.
+    """
+
+    rows = sorted(
+        (item for item in availability if item.weekday == weekday),
+        key=lambda item: item.start_time,
+    )
+    if not rows:
+        return None
+    for row in rows:
+        if row.start_time <= start_time and row.end_time >= end_time:
+            return row
+    if require_time_cover:
+        return None
+    containing = [row for row in rows if row.start_time <= start_time < row.end_time]
+    if containing:
+        return containing[-1]
+    preceding = [row for row in rows if row.start_time <= start_time]
+    if preceding:
+        return preceding[-1]
+    return rows[0]
 
 
 class BusinessMinuteError(Exception):
@@ -166,5 +188,5 @@ __all__ = [
     "business_deadline",
     "business_hours_cover",
     "effective_weekly_hours",
-    "intersect_day_windows",
+    "select_availability_price_row",
 ]

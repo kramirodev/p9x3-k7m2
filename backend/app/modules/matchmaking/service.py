@@ -62,7 +62,10 @@ from app.modules.profile.models import (
 from app.modules.ratings.casual import casual_initial_rating
 from app.modules.ratings.models import CasualRatingAccount, RatingAccount, TrustAccount
 from app.modules.ratings.trust import TrustService, trust_band
-from app.modules.venues.business_hours import business_hours_cover
+from app.modules.venues.business_hours import (
+    business_hours_cover,
+    select_availability_price_row,
+)
 from app.modules.venues.models import (
     VenueAvailability,
     VenueBlackout,
@@ -1263,9 +1266,10 @@ class MatchmakingService:
             for slot in slots
             if availability_by_space.get(slot.space.id)
         ]
-        # Expediente comercial do local (Q-169): quando cadastrado, limita o
-        # horário em que a quadra pode entrar no matchmaking. Sem expediente,
-        # vale apenas a agenda semanal da quadra.
+        # Expediente comercial do local (Q-169/Q-177): quando cadastrado,
+        # substitui a agenda da quadra para disponibilidade no matchmaking;
+        # sem expediente, vale a agenda semanal da quadra. Preço/faixa de
+        # quadra particular continuam vindo da agenda/preço do espaço.
         business_hours_by_venue: dict[uuid.UUID, list[VenueBusinessHour]] = defaultdict(list)
         venue_ids = {slot.venue.id for slot in slots}
         if venue_ids:
@@ -1373,11 +1377,19 @@ class MatchmakingService:
         return conflicts
 
     @staticmethod
-    def _matching_availability(
+    def _matching_price_cents(
         slot: CourtSlot,
         start: datetime,
         end: datetime,
-    ) -> VenueAvailability | None:
+    ) -> int | None:
+        """Preço da janela se ela estiver disponível; ``None`` se não estiver.
+
+        Com expediente comercial cadastrado, o horário do local define
+        abertura/fechamento e substitui a agenda da quadra para disponibilidade.
+        A agenda/preço do espaço é consultada apenas para obter preço/faixa
+        quando existir (pública continua zero). Sem expediente, a agenda da
+        quadra precisa cobrir a janela inteira, como antes.
+        """
         try:
             zone = ZoneInfo(slot.venue.timezone)
         except (ZoneInfoNotFoundError, ValueError):
@@ -1387,23 +1399,39 @@ class MatchmakingService:
         if local_start.date() != local_end.date():
             return None
         weekday = local_start.isoweekday()
-        # Expediente comercial tem prioridade: fecha antes, a quadra não entra
-        # depois desse limite; abre depois, também não entra antes da abertura.
-        if not business_hours_cover(
-            slot.business_hours,
-            weekday,
-            local_start.time(),
-            local_end.time(),
-        ):
-            return None
-        for row in slot.availability:
-            if (
-                row.weekday == weekday
-                and row.start_time <= local_start.time()
-                and row.end_time >= local_end.time()
+        start_time = local_start.time()
+        end_time = local_end.time()
+        if slot.business_hours:
+            if not business_hours_cover(
+                slot.business_hours,
+                weekday,
+                start_time,
+                end_time,
             ):
-                return row
-        return None
+                return None
+            if slot.is_public:
+                return 0
+            row = select_availability_price_row(
+                slot.availability,
+                weekday,
+                start_time,
+                end_time,
+                require_time_cover=False,
+            )
+            return row.price_cents if row is not None else slot.space.price_cents
+
+        row = select_availability_price_row(
+            slot.availability,
+            weekday,
+            start_time,
+            end_time,
+            require_time_cover=True,
+        )
+        if row is None:
+            return None
+        # Pública é grátis por definição (ADR 0055); privada usa o preço da
+        # janela exata, sem criar reserva nem cobrança neste fluxo.
+        return 0 if slot.is_public else row.price_cents
 
     def _court_price_if_free(
         self,
@@ -1412,17 +1440,15 @@ class MatchmakingService:
         end: datetime,
         court_pool: CourtPool,
     ) -> int | None:
-        availability = self._matching_availability(slot, start, end)
-        if availability is None:
+        price_cents = self._matching_price_cents(slot, start, end)
+        if price_cents is None:
             return None
         if any(
             start < other_end and end > other_start
             for other_start, other_end in court_pool.conflicts.get(slot.space.id, ())
         ):
             return None
-        # Pública é grátis por definição (ADR 0055); privada usa o preço da
-        # janela exata, sem criar reserva nem cobrança neste fluxo.
-        return 0 if slot.is_public else availability.price_cents
+        return price_cents
 
     @staticmethod
     def _reserve_court_slot(
