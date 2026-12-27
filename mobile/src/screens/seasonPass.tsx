@@ -6,7 +6,6 @@ import { api, ApiError, newIdempotencyKey } from '../api/client';
 import type { CatalogPayment, SeasonPassOffer, TermsVersion } from '../api/types';
 import { cache, userCacheKey } from '../cache';
 import { useApp } from '../state/app';
-import { betaMoneyBlockedRoute } from '../state/betaMoney';
 import { useNav, useTheme } from '../state/context';
 import { useScreenFocus } from '../state/useScreenFocus';
 import {
@@ -25,6 +24,7 @@ import {
   seasonPassTotalCopy,
 } from '../ui/catalog';
 import { cents, dateOnly, number } from '../ui/datetime';
+import { Appear } from '../ui/Appear';
 import { Muted, ScreenHero, SectionTitle } from '../ui/editorial';
 import {
   Badge,
@@ -34,7 +34,6 @@ import {
   Chip,
   ChipRow,
   InlineNotice,
-  Kv,
   LoadingState,
   Notice,
   Page,
@@ -48,12 +47,12 @@ import { PaymentPix, paymentState, paymentStateLabel } from '../ui/PaymentPix';
 import { PassBenefitList } from '../ui/PassBenefitList';
 import {
   SEASON_PASS_ONE_PAYMENT_COPY,
+  SEASON_PASS_SAFETY_COPY,
   SEASON_PASS_UNAVAILABLE_COPY,
   seasonPassAvailability,
-  seasonPassEntryTone,
   seasonPassPurchaseErrorCopy,
   seasonPassSourceLabel,
-  seasonPassStatusLabel,
+  visiblePassBenefits,
 } from '../ui/seasonPass';
 import { SkeletonSwap } from '../ui/SkeletonTransition';
 import { Text } from '../ui/text';
@@ -98,19 +97,11 @@ function OfferCard({
   const parts = seasonPassInstallmentValues(offer, method, safeInstallments);
   const pieces =
     offer.months > 0
-      ? `${offer.label} · ${offer.months} ${offer.months === 1 ? 'mês' : 'meses'}${
-          offer.tickets_included > 0 ? ` · ${offer.tickets_included} ingressos inclusos` : ''
-        }`
+      ? `${offer.label} · ${offer.months} ${offer.months === 1 ? 'mês' : 'meses'}`
       : offer.label;
   return (
     <Card>
-      <Row between>
-        <Txt variant="h3">Comprar o Passe de Elite</Txt>
-        <Badge tone="blue">TEMPORADA</Badge>
-      </Row>
-      <Txt variant="tiny" style={{ marginTop: 4 }}>
-        {pieces}
-      </Txt>
+      <Txt variant="tiny">{pieces}</Txt>
       <ChipRow style={{ marginTop: 12 }}>
         <Chip on={method === 'pix'} tone="lime" onPress={() => onChoose('pix')}>
           Pix {cents(offer.pix_cents)}
@@ -178,10 +169,10 @@ function OrderCard({
           qrImageBase64={pix.qrImageBase64}
           qrImageUri={pix.qrImageUri}
           expiresAt={order.payment.pix?.expires_at ?? null}
+          refreshLabel="Já paguei"
         />
         <Notice tone="blue" icon="lock">
-          {SEASON_PASS_ONE_PAYMENT_COPY} A tela atualiza sozinha. Se você pagar em outro aparelho,
-          toque em Atualizar status.
+          {SEASON_PASS_ONE_PAYMENT_COPY} A tela atualiza sozinha.
         </Notice>
       </>
     );
@@ -221,8 +212,7 @@ function OrderCard({
   if (state === 'paid') {
     return (
       <Notice tone="green" icon="check">
-        Pagamento confirmado. Estamos liberando o Passe de Elite, válido pela temporada inteira, na
-        sua conta.
+        Pagamento confirmado. Passe de Elite ativo.
       </Notice>
     );
   }
@@ -487,7 +477,7 @@ export function SeasonPassScreen() {
       <Page brandHeader>
         <SkeletonSwap
           loading
-          skeleton={<LoadingState label="Buscando seu Passe de Elite." variant="season" />}
+          skeleton={<LoadingState label="Buscando seu Passe de Elite" variant="season" />}
         >
           {null}
         </SkeletonSwap>
@@ -515,12 +505,23 @@ export function SeasonPassScreen() {
   const availability = seasonPassAvailability(seasonPass);
   const active = availability === 'active';
   const offer = seasonPass?.offer ?? null;
-  const benefits = seasonPass?.benefits ?? [];
+  const benefits = visiblePassBenefits(seasonPass?.benefits ?? []);
   const statusValue = (seasonPass?.status ?? '').toUpperCase();
   const statusPending = ['PENDING', 'PROCESSING', 'WAITING_PAYMENT'].includes(statusValue);
   const statusFailed = ['FAILED', 'REJECTED', 'EXPIRED', 'CANCELLED', 'CANCELED'].includes(
     statusValue,
   );
+  const statusTitle = active
+    ? 'Passe de Elite ativo'
+    : statusPending
+      ? 'Pagamento em processamento'
+      : statusFailed
+        ? 'Pagamento não concluído'
+        : 'Passe de Elite não ativo';
+  const sourceLabel = seasonPassSourceLabel(seasonPass?.source ?? null);
+  const activeMeta = `${seasonPass?.expires_at ? `Válido até ${dateOnly(seasonPass.expires_at)}` : 'Válido pela temporada'}${
+    sourceLabel !== '—' ? ` · origem: ${sourceLabel}` : ''
+  }`;
   const safeInstallments = method === 'card' ? installments : 1;
   const orderPending = order
     ? paymentState(order.status, order.payment.status) === 'pending'
@@ -537,16 +538,82 @@ export function SeasonPassScreen() {
     <Page
       brandHeader
       rightNode={<Muted>{`Temporada ${progress?.season.code?.slice(-2) ?? '26'}`}</Muted>}
-      footer={
-        <Btn tone={active ? 'primary' : 'ghost'} onPress={() => nav.go('season-track')}>
-          {active ? 'Abrir a trilha' : 'Ver a trilha'}
-        </Btn>
-      }
     >
       <SkeletonSwap
         loading={false}
-        skeleton={<LoadingState label="Buscando seu Passe de Elite." variant="season" />}
+        skeleton={<LoadingState label="Buscando seu Passe de Elite" variant="season" />}
       >
+        <Appear trigger={`${statusTitle}:${active ? 'active' : 'inactive'}`}>
+          <Card
+            tone={active ? 'lime' : 'surface'}
+            style={active ? undefined : { borderColor: palette.lineStrong }}
+          >
+            <Txt variant="h3">{statusTitle}</Txt>
+            {active ? (
+              <Txt variant="tiny" style={{ marginTop: 4 }}>
+                {activeMeta}
+              </Txt>
+            ) : (
+              <Txt variant="tiny" style={{ marginTop: 4 }}>
+                {statusPending
+                  ? 'O passe libera assim que o pagamento for confirmado.'
+                  : statusFailed
+                    ? 'A compra anterior não foi concluída. Nenhuma cobrança foi ativada.'
+                    : 'Você está no tier gratuito. A trilha gratuita e o XP continuam valendo.'}
+              </Txt>
+            )}
+            {!active && statusPending && !order ? (
+              <View style={{ marginTop: 12 }}>
+                <Btn tone="primary" onPress={() => void refreshPass(false)} disabled={refreshing}>
+                  {refreshing ? 'Verificando…' : 'Verificar pagamento'}
+                </Btn>
+              </View>
+            ) : null}
+            <View
+              style={{
+                marginTop: 12,
+                paddingTop: 10,
+                borderTopWidth: 1,
+                borderTopColor: active ? palette.lineStrong : palette.line,
+                gap: 6,
+              }}
+            >
+              <Row between>
+                <Text
+                  style={{
+                    fontSize: 13,
+                    lineHeight: 18,
+                    fontWeight: '800',
+                    color: palette.ink,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {levelProgressLabel(trail, number)}
+                </Text>
+                <Text
+                  style={{
+                    fontSize: 12,
+                    lineHeight: 16,
+                    color: palette.muted,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {trail.nextLevel != null && trail.xpToNext != null
+                    ? `Faltam ${number(trail.xpToNext)} XP`
+                    : trail.nextLevel == null
+                      ? 'Nível máximo'
+                      : ''}
+                </Text>
+              </Row>
+              <Progress
+                value={nextPercent ?? (trail.nextLevel == null && trail.level != null ? 100 : 0)}
+                height={4}
+                trackColor={palette.lineStrong}
+              />
+            </View>
+          </Card>
+        </Appear>
+
         <ScreenHero
           art="pass"
           artWidth={200}
@@ -559,93 +626,18 @@ export function SeasonPassScreen() {
           subtitle="Trilha inteira, cosméticos da temporada, CEP e rede em um passe só."
         />
 
-        <Card
-          tone={active ? 'lime' : 'surface'}
-          style={active ? undefined : { borderColor: palette.lineStrong }}
-        >
-          <Row between>
-            <Txt variant="h3">{active ? 'Passe de Elite ativo' : 'Seu Passe de Elite'}</Txt>
-            <Badge
-              tone={active ? 'lime' : statusPending ? 'orange' : statusFailed ? 'red' : 'default'}
-            >
-              {seasonPassStatusLabel(seasonPass)}
-            </Badge>
-          </Row>
-          {active ? (
-            <>
-              <Txt variant="tiny" style={{ marginTop: 4 }}>
-                {seasonPass?.source === 'subscription'
-                  ? 'Benefícios incluídos na sua assinatura.'
-                  : 'Benefícios liberados pelo Passe de Elite.'}
-              </Txt>
-              <View style={{ marginTop: 6 }}>
-                <Kv label="Origem" value={seasonPassSourceLabel(seasonPass?.source ?? null)} />
-                <Kv
-                  label="Vai até"
-                  value={
-                    seasonPass?.expires_at ? dateOnly(seasonPass.expires_at) : 'Fim da temporada'
-                  }
-                />
-              </View>
-            </>
-          ) : (
-            <Txt variant="tiny" style={{ marginTop: 4 }}>
-              {statusPending
-                ? 'Pagamento em processamento. O passe libera assim que o pagamento for confirmado.'
-                : 'Você está no tier gratuito. A trilha gratuita e o XP continuam valendo.'}
-            </Txt>
-          )}
-          <View
-            style={{
-              marginTop: 12,
-              paddingTop: 10,
-              borderTopWidth: 1,
-              borderTopColor: active ? palette.lineStrong : palette.line,
-              gap: 6,
-            }}
-          >
-            <Row between>
-              <Text
-                style={{
-                  fontSize: 13,
-                  lineHeight: 18,
-                  fontWeight: '800',
-                  color: palette.ink,
-                  fontVariant: ['tabular-nums'],
-                }}
-              >
-                {levelProgressLabel(trail, number)}
-              </Text>
-              <Text
-                style={{
-                  fontSize: 12,
-                  lineHeight: 16,
-                  color: palette.muted,
-                  fontVariant: ['tabular-nums'],
-                }}
-              >
-                {trail.nextLevel != null && trail.xpToNext != null
-                  ? `Faltam ${number(trail.xpToNext)} XP`
-                  : trail.nextLevel == null
-                    ? 'Nível máximo'
-                    : ''}
-              </Text>
-            </Row>
-            <Progress
-              value={nextPercent ?? (trail.nextLevel == null && trail.level != null ? 100 : 0)}
-              height={4}
-              trackColor={palette.lineStrong}
-            />
-          </View>
-        </Card>
-
         {!active && order ? (
-          <OrderCard
-            order={order}
-            refreshing={refreshing}
-            onRefresh={() => void refreshPass(false)}
-            onRetry={() => void retryNewCharge()}
-          />
+          <Appear
+            style={{ gap: 20 }}
+            trigger={`${order.method}:${paymentState(order.status, order.payment.status)}`}
+          >
+            <OrderCard
+              order={order}
+              refreshing={refreshing}
+              onRefresh={() => void refreshPass(false)}
+              onRetry={() => void retryNewCharge()}
+            />
+          </Appear>
         ) : null}
 
         <View style={{ gap: 10 }}>
@@ -682,7 +674,7 @@ export function SeasonPassScreen() {
           </Card>
         </View>
 
-        {!active && !order ? (
+        {!active && !order && !statusPending ? (
           availability === 'available' && offer ? (
             <>
               <SectionTitle right={<Muted>{`${offer.months} meses`}</Muted>}>
@@ -727,43 +719,29 @@ export function SeasonPassScreen() {
                       seasonPassPrice(offer, method, safeInstallments),
                     )}`}
               </Btn>
-              <Notice tone="blue" icon="lock">
-                {SEASON_PASS_ONE_PAYMENT_COPY} O pagamento é processado pelo parceiro do JOGA.
-              </Notice>
+              <Txt variant="tiny" style={{ textAlign: 'center' }}>
+                {SEASON_PASS_SAFETY_COPY}
+              </Txt>
             </>
           ) : (
             <Card style={{ borderColor: palette.lineStrong }}>
-              <Row between>
-                <Txt variant="h3">Passe de Elite</Txt>
-                <Badge tone={seasonPassEntryTone(seasonPassStatusLabel(seasonPass))}>
-                  {seasonPassStatusLabel(seasonPass)}
-                </Badge>
-              </Row>
-              <Txt variant="tiny" style={{ marginTop: 4 }}>
-                {statusPending
-                  ? 'Seu pagamento está em processamento. O passe aparece aqui assim que o pagamento for confirmado.'
-                  : statusFailed
-                    ? 'A compra anterior não foi concluída. A ativação do Passe de Elite está fechada agora.'
-                    : 'A ativação do Passe de Elite não está aberta nesta temporada. A trilha gratuita e o XP continuam valendo.'}
-              </Txt>
-              <Txt variant="tiny" style={{ marginTop: 3 }}>
-                Nenhuma cobrança foi aberta. Seus benefícios e a trilha gratuita continuam valendo.
+              <Txt variant="tiny">
+                {statusFailed
+                  ? 'Nenhuma cobrança foi ativada. Você pode tentar novamente.'
+                  : 'A ativação do Passe de Elite não está aberta nesta temporada. A trilha gratuita e o XP continuam valendo.'}
               </Txt>
               <View style={{ marginTop: 12 }}>
                 <Btn tone="ghost" onPress={() => void refreshPass(false)} disabled={refreshing}>
-                  {refreshing ? 'Verificando…' : 'Verificar novamente'}
+                  {refreshing
+                    ? 'Verificando…'
+                    : statusFailed
+                      ? 'Tentar novamente'
+                      : 'Verificar novamente'}
                 </Btn>
               </View>
             </Card>
           )
         ) : null}
-
-        {betaMoneyBlockedRoute('pass') ? null : (
-          <Notice tone="blue" icon="trophy">
-            O Passe de Elite não substitui a assinatura mensal. Os dois podem ficar ativos ao mesmo
-            tempo.
-          </Notice>
-        )}
       </SkeletonSwap>
     </Page>
   );
