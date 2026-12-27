@@ -1,6 +1,6 @@
 # Estado atual do app JOGA
 
-**Revisado em:** 27/12/2026 · **Versão mobile no código:** 1.0.5 (novo APK 1.0.6 ainda não gerado)
+**Revisado em:** 27/12/2026 · **Versão mobile no código:** 1.0.6 (APK 1.0.6 em geração; 1.0.5 era a versão anterior)
 
 O JOGA é um app mobile para encontrar pessoas e organizar partidas esportivas, com comunidade, descoberta de quadras, temporada e um painel web autenticado para operação. Esta página descreve o que chega ao jogador, não tudo o que existe no backend.
 

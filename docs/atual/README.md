@@ -1,7 +1,7 @@
 # Documentação atual do JOGA
 
 **Atualizada em:** 27/12/2026
-**Versão mobile registrada no código:** 1.0.5 (novo APK 1.0.6 ainda não gerado)
+**Versão mobile registrada no código:** 1.0.6 (APK 1.0.6 em geração; 1.0.5 era a versão anterior)
 **Ícones:** 7 assets PNG otimizados integrados em `mobile/assets` (~624 KB; Q-166/#387, código mergeado; validação visual em aparelho pendente). Os arquivos não usados de Instagram/semfundo não foram copiados.
 **Google Auth:** backend, botão Android, redirect nativo do build próprio e login/cadastro no painel web implementados no código (#390 / Q-170, #414 / Q-178, #442 / Q-192; ADR 0096); credenciais OAuth do Google Cloud/Render configuradas em 27/12 (client IDs públicos fora do repositório) e `assetlinks.json` do painel atualizado com o SHA-256 da chave de assinatura própria; validação em build próprio Android e em navegador real, Play Store e Apple/iOS pendentes. O botão no app fica oculto no Expo Go e sem flag/client IDs; no painel fica oculto sem `JOGA_GOOGLE_WEB_CLIENT_ID` (client ID Web público, sem Client Secret). Os documentos em `docs/legal/` foram atualizados (versão 2026-12-26) com os dados do responsável (sem CNPJ; DPO ainda pendente de definição).
 
