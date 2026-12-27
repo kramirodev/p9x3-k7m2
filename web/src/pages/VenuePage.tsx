@@ -3,7 +3,7 @@ import { useMemo } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { ErrorNotice, SkeletonList } from "../components/Feedback";
-import { MapPinIcon } from "../components/ui/Icons";
+import { ClockIcon, MapPinIcon } from "../components/ui/Icons";
 import { Breadcrumbs, PageHeader } from "../components/ui/PageHeader";
 import { Tabs } from "../components/ui/Tabs";
 import { tabId, tabPanelId } from "../components/ui/tab-ids";
@@ -11,6 +11,7 @@ import { api } from "../lib/api";
 import { formatError, requestIdOf, roleLabel } from "../lib/format";
 import { queryKeys } from "../lib/query";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
+import { effectiveHoursSummary } from "../lib/venueToday";
 import { PhotosPanel } from "./venue/PhotosPanel";
 import { SpacesPanel } from "./venue/SpacesPanel";
 
@@ -57,6 +58,7 @@ export function VenuePage() {
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
   const requestedTab = searchParams.get("tab");
   const tab: Tab = requestedTab === "photos" ? "photos" : "spaces";
+  const focusHours = tab === "spaces" && searchParams.get("section") === "hours";
   const requestedSpace = searchParams.get("space");
   const selectedSpaceId =
     requestedSpace && spaces.some((space) => space.id === requestedSpace)
@@ -68,6 +70,7 @@ export function VenuePage() {
   function setTab(next: Tab) {
     const params = new URLSearchParams(searchParams);
     params.set("tab", next);
+    params.delete("section");
     setSearchParams(params);
   }
 
@@ -75,6 +78,7 @@ export function VenuePage() {
     const params = new URLSearchParams(searchParams);
     params.set("space", spaceId);
     params.set("tab", "spaces");
+    params.delete("section");
     setSearchParams(params);
   }
 
@@ -137,8 +141,16 @@ export function VenuePage() {
               {[venue.city, venue.state].filter(Boolean).join(" · ") || "Local não informado"}
               {venue.address_line ? ` · ${venue.address_line}` : ""}
             </span>
-            <span className="inline-meta">Fuso {venue.timezone}</span>
+            <span className="inline-meta venue-hours-summary">
+              <ClockIcon size={15} />
+              Horário de funcionamento: {effectiveHoursSummary(venue.effective_hours)}
+            </span>
           </>
+        }
+        actions={
+          <Link className="button button--small button--ghost" to={`?tab=spaces&section=hours`}>
+            Editar expediente
+          </Link>
         }
       />
 
@@ -170,6 +182,7 @@ export function VenuePage() {
             bands={bandsQuery.data ?? []}
             selectedSpaceId={selectedSpaceId}
             onSelectSpace={selectSpace}
+            focusHours={focusHours}
           />
         ) : (
           <PhotosPanel

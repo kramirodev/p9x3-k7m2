@@ -10,9 +10,9 @@ import { adminErrorMessage, isForbidden } from "../../lib/admin";
 import { api } from "../../lib/api";
 import {
   automationPollInterval,
+  cycleLead,
   cycleMoment,
   formatIntervalSeconds,
-  overallBadge,
   overallSummaryText,
   routineBadge,
   routineCode,
@@ -92,7 +92,7 @@ export function AdminAutomationHealthPage() {
   const isRefreshing = healthQuery.isFetching;
   const { cycle, dedicated } = splitRoutines(data?.routines ?? []);
   const attentionInCycle = cycle.filter(routineNeedsAttention).length;
-  const overall = data ? overallBadge(data.status) : null;
+  const lead = data ? cycleLead(data) : null;
   const lastCycle = data ? cycleMoment(data.cycle) : null;
 
   async function refreshNow() {
@@ -145,19 +145,25 @@ export function AdminAutomationHealthPage() {
         <section className="card">
           <SkeletonList rows={5} label="Carregando saúde das rotinas..." />
         </section>
-      ) : data && overall && lastCycle ? (
+      ) : data && lead && lastCycle ? (
         <>
           <section className="card admin-automation__summary">
-            <SectionHeading
-              title="Resumo do ciclo"
-              description={overallSummaryText(data)}
-              actions={
-                <span className={`badge badge--${overall.tone}`}>
-                  {overall.tone === "success" ? <CheckIcon size={14} /> : <AlertIcon size={14} />}
-                  {overall.label}
-                </span>
-              }
-            />
+            <div
+              className={`admin-automation__lead admin-automation__lead--${lead.tone}`}
+              role="status"
+            >
+              <span
+                className={`admin-automation__lead-mark admin-automation__lead-mark--${lead.tone}`}
+                aria-hidden="true"
+              >
+                {lead.tone === "success" ? <CheckIcon size={20} /> : <AlertIcon size={20} />}
+              </span>
+              <div className="admin-automation__lead-copy">
+                <h2>{lead.title}</h2>
+                <p>{lead.detail}</p>
+              </div>
+            </div>
+            <p className="admin-automation__summary-text">{overallSummaryText(data)}</p>
 
             <dl className="admin-automation__facts">
               <div>

@@ -7,7 +7,6 @@ import { DataFreshness } from "../../components/ui/DataFreshness";
 import { SectionHeading } from "../../components/ui/PageHeader";
 import { api } from "../../lib/api";
 import {
-  bookingStatusLabel,
   cnpjStatusLabel,
   formatDate,
   formatMoney,
@@ -19,7 +18,13 @@ import { useCompactLayout } from "../../lib/useCompactLayout";
 import { nextReleaseLabel, useNextRelease } from "../../lib/useNextRelease";
 import { usePendingBookingRequests } from "../../lib/usePendingBookingRequests";
 import { formatCnpj } from "../../lib/validation";
-import type { Organization } from "../../types";
+import {
+  nextBookingTodayLabel,
+  upcomingGroup,
+  venueTodayStatus,
+  type UpcomingGroupLabel,
+} from "../../lib/venueToday";
+import type { Booking, Organization } from "../../types";
 import { BookingWhen } from "./BookingWhen";
 
 function startOfMonthIso(now: Date): string {
@@ -145,9 +150,22 @@ export function OverviewPanel({
   });
 
   const pendingTotal = pendingRequests.isError ? 0 : (pendingRequests.data?.total ?? 0);
-  const upcoming = [...(upcomingQuery.data?.bookings ?? [])]
-    .sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime())
-    .slice(0, 5);
+  const upcoming = [...(upcomingQuery.data?.bookings ?? [])].sort(
+    (a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime(),
+  );
+  const upcomingGroups: Array<{ label: UpcomingGroupLabel; bookings: Booking[] }> = [];
+  for (const booking of upcoming) {
+    const label = upcomingGroup(booking.starts_at, booking.timezone);
+    if (!label) continue;
+    const existing = upcomingGroups.find((group) => group.label === label);
+    if (existing) existing.bookings.push(booking);
+    else upcomingGroups.push({ label, bookings: [booking] });
+  }
+  upcomingGroups.sort(
+    (a, b) =>
+      ["Hoje", "Amanhã", "Esta semana"].indexOf(a.label) -
+      ["Hoje", "Amanhã", "Esta semana"].indexOf(b.label),
+  );
   const summary = summaryQuery.data;
   const venues = venuesQuery.data ?? [];
   const verified = organization.verification_status === "verified";
@@ -170,11 +188,10 @@ export function OverviewPanel({
     nextRelease || pendingReleaseCents > 0
       ? `${nextReleaseText}; contestações suspendem a liberação`
       : nextReleaseText;
+  // "Solicitações para responder" já tem KPI acionável; a fila de atenção
+  // concentra apenas o que não aparece nos cartões de resumo.
   const attentionCount =
-    (pendingTotal > 0 ? 1 : 0) +
-    (failedReleasePending ? 1 : 0) +
-    (payoutPending ? 1 : 0) +
-    (cnpjPending ? 1 : 0);
+    (failedReleasePending ? 1 : 0) + (payoutPending ? 1 : 0) + (cnpjPending ? 1 : 0);
   // O polling de solicitações tem atualização própria (30 s) e não alimenta o
   // frescor: o horário não deve mudar nem anunciar refetch a cada ciclo.
   // O bloco de KPIs agrega três consultas; o carimbo exibido é o mais antigo
@@ -262,6 +279,58 @@ export function OverviewPanel({
     </div>
   );
 
+  const todaySection = (
+    <section className="card overview-today">
+      <SectionHeading
+        title="Hoje"
+        description="Status de agora e próxima reserva de hoje em cada estabelecimento."
+        actions={
+          <DataFreshness updatedAt={venuesQuery.dataUpdatedAt} fetching={venuesQuery.isFetching} />
+        }
+      />
+      {venuesQuery.isPending ? (
+        <SkeletonList rows={2} label="Carregando o status de hoje..." />
+      ) : venuesQuery.error ? (
+        <p className="hint">Não foi possível carregar o status de hoje dos estabelecimentos.</p>
+      ) : venues.length === 0 ? (
+        <EmptyState title="Nenhum estabelecimento">
+          Cadastre um estabelecimento para acompanhar o status de hoje.
+        </EmptyState>
+      ) : (
+        <ul className="today-list">
+          {venues.map((venue) => {
+            const status = venueTodayStatus(venue);
+            const venuePath = `/organizations/${organization.id}/venues/${venue.id}`;
+            return (
+              <li key={venue.id} className="today-row">
+                <div className="today-row__main">
+                  <div className="today-row__title">
+                    <strong>{venue.name}</strong>
+                    <span className={`today-status today-status--${status.kind}`}>
+                      {status.label}
+                    </span>
+                    {status.kind === "unscheduled" ? (
+                      <Link
+                        className="today-row__action"
+                        to={`${venuePath}?tab=spaces&section=hours`}
+                      >
+                        Definir
+                      </Link>
+                    ) : null}
+                  </div>
+                  <small className="today-row__booking">{nextBookingTodayLabel(venue)}</small>
+                </div>
+                <Link className="button button--small button--ghost" to={venuePath}>
+                  Abrir
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+
   const attentionSection = (
     <section className="card overview-attention">
       <SectionHeading
@@ -272,39 +341,17 @@ export function OverviewPanel({
             : "Nada pendente agora."
         }
       />
-      {pendingRequests.isPending || summaryQuery.isPending ? (
+      {summaryQuery.isPending ? (
         <SkeletonList rows={2} label="Verificando pendências..." />
       ) : attentionCount === 0 ? (
         <p className="overview-empty">
           <span className="material-symbols-outlined" aria-hidden="true">
             check_circle
           </span>
-          Tudo em dia. Nenhuma solicitação, verificação ou repasse esperando você.
+          Tudo em dia. Nenhuma verificação ou repasse esperando você.
         </p>
       ) : (
         <ul className="attention-list">
-          {pendingTotal > 0 ? (
-            <li>
-              <span className="attention-list__mark" aria-hidden="true">
-                {pendingTotal}
-              </span>
-              <span>
-                <strong>
-                  {pendingTotal === 1
-                    ? "1 solicitação aguardando resposta"
-                    : `${pendingTotal} solicitações aguardando resposta`}
-                </strong>
-                <small>Responder a tempo mantém a agenda e os jogadores alinhados.</small>
-              </span>
-              <button
-                type="button"
-                className="button button--small button--ghost"
-                onClick={() => onOpenTab("bookings", { status: "REQUESTED" })}
-              >
-                Responder
-              </button>
-            </li>
-          ) : null}
           {failedReleasePending ? (
             <li>
               <span className="attention-list__mark attention-list__mark--warn" aria-hidden="true">
@@ -382,8 +429,21 @@ export function OverviewPanel({
     <div className="overview">
       {/* No celular a fila de atenção vem antes dos cartões de resumo: a
           pergunta do dia é "o que exige ação", não "quanto eu tenho". */}
-      {compact ? attentionSection : kpiSection}
-      {compact ? kpiSection : attentionSection}
+      {compact ? (
+        <>
+          {attentionSection}
+          {todaySection}
+          {kpiSection}
+        </>
+      ) : (
+        <>
+          {kpiSection}
+          <div className="overview-primary">
+            {todaySection}
+            {attentionSection}
+          </div>
+        </>
+      )}
 
       <section className="card">
         <SectionHeading
@@ -415,57 +475,64 @@ export function OverviewPanel({
           <SkeletonList rows={2} label="Carregando próximas reservas..." />
         ) : upcomingQuery.error ? (
           <p className="hint">Não foi possível carregar as próximas reservas.</p>
-        ) : upcoming.length === 0 ? (
+        ) : upcomingGroups.length === 0 ? (
           <EmptyState title="Sem reservas nos próximos 7 dias">
             As reservas confirmadas aparecem aqui com data, quadra e valor.
           </EmptyState>
         ) : (
-          <div className="data-table-wrap">
-            <table className="data-table bookings-table bookings-table--compact">
-              <caption className="sr-only">
-                Próximas reservas confirmadas nos próximos sete dias
-              </caption>
-              <thead>
-                <tr>
-                  <th scope="col">Data e hora</th>
-                  <th scope="col">Estabelecimento · Quadra</th>
-                  <th scope="col">Status</th>
-                  <th scope="col" className="is-numeric">
-                    Valor
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {upcoming.map((booking) => (
-                  <tr key={booking.id} className="bookings-table__row">
-                    <td data-label="Data e hora" className="bookings-table__when tabular-nums">
-                      <strong>
-                        <BookingWhen
-                          startsAt={booking.starts_at}
-                          endsAt={booking.ends_at}
-                          timeZone={booking.timezone}
-                        />
-                      </strong>
-                    </td>
-                    <td data-label="Estabelecimento · Quadra" className="bookings-table__place">
-                      <strong>{booking.organization_venue_name ?? "Estabelecimento"}</strong>
-                      <small className="muted">{booking.venue_space_name ?? "Quadra"}</small>
-                    </td>
-                    <td data-label="Status" className="bookings-table__status">
-                      <span className="badge badge--success">
-                        {bookingStatusLabel(booking.status)}
-                      </span>
-                    </td>
-                    <td
-                      data-label="Valor"
-                      className="is-numeric tabular-nums bookings-table__value"
-                    >
-                      <strong>{formatMoney(booking.price_cents)}</strong>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="upcoming-groups">
+            {upcomingGroups.map((group) => (
+              <section key={group.label} className="upcoming-group">
+                <h3 className="upcoming-group__title">{group.label}</h3>
+                <div className="data-table-wrap bookings-table-wrap">
+                  <table className="data-table bookings-table bookings-table--compact overview-upcoming-table">
+                    <caption className="sr-only">
+                      Próximas reservas confirmadas — {group.label}
+                    </caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Data e hora</th>
+                        <th scope="col">Estabelecimento · Quadra</th>
+                        <th scope="col" className="is-numeric">
+                          Valor
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {group.bookings.map((booking) => (
+                        <tr key={booking.id} className="bookings-table__row">
+                          <td
+                            data-label="Data e hora"
+                            className="bookings-table__when tabular-nums"
+                          >
+                            <strong>
+                              <BookingWhen
+                                startsAt={booking.starts_at}
+                                endsAt={booking.ends_at}
+                                timeZone={booking.timezone}
+                              />
+                            </strong>
+                          </td>
+                          <td
+                            data-label="Estabelecimento · Quadra"
+                            className="bookings-table__place"
+                          >
+                            <strong>{booking.organization_venue_name ?? "Estabelecimento"}</strong>
+                            <small className="muted">{booking.venue_space_name ?? "Quadra"}</small>
+                          </td>
+                          <td
+                            data-label="Valor"
+                            className="is-numeric tabular-nums bookings-table__value"
+                          >
+                            <strong>{formatMoney(booking.price_cents)}</strong>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            ))}
           </div>
         )}
       </section>
@@ -500,30 +567,32 @@ export function OverviewPanel({
           </EmptyState>
         ) : (
           <ul className="venue-list venue-list--compact">
-            {venues.map((venue) => (
-              <li key={venue.id} className="venue-row">
-                <span className="venue-row__identity">
-                  <strong>{venue.name}</strong>
-                  <small>
-                    {venue.city ?? "Cidade não informada"}
-                    {venue.state ? ` / ${venue.state}` : ""}
-                  </small>
-                </span>
-                <span
-                  className={
-                    venue.status === "active" ? "badge badge--success" : "badge badge--muted"
-                  }
-                >
-                  {venue.status === "active" ? "Ativo" : "Inativo"}
-                </span>
-                <Link
-                  className="button button--small button--ghost"
-                  to={`/organizations/${organization.id}/venues/${venue.id}`}
-                >
-                  Abrir
-                </Link>
-              </li>
-            ))}
+            {venues.map((venue) => {
+              const status = venueTodayStatus(venue);
+              return (
+                <li key={venue.id} className="venue-row">
+                  <span className="venue-row__identity">
+                    <strong>{venue.name}</strong>
+                    <small>
+                      {venue.city ?? "Cidade não informada"}
+                      {venue.state ? ` / ${venue.state}` : ""}
+                    </small>
+                    <span className={`today-status today-status--${status.kind}`}>
+                      {status.label}
+                    </span>
+                  </span>
+                  <span className="venue-row__secondary">
+                    {venue.status === "active" ? "Ativo" : "Inativo"}
+                  </span>
+                  <Link
+                    className="button button--small button--ghost"
+                    to={`/organizations/${organization.id}/venues/${venue.id}`}
+                  >
+                    Abrir
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>

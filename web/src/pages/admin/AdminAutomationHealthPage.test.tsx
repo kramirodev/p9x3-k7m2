@@ -47,8 +47,8 @@ function healthPayload(
     cycle: {
       job: "cycle.run",
       status: "finished",
-      last_event_at: "2026-12-26T15:09:30Z",
-      last_run_at: "2026-12-26T15:09:30Z",
+      last_event_at: "2026-12-26T15:08:00Z",
+      last_run_at: "2026-12-26T15:08:00Z",
       duration_ms: 800,
       stale: false,
       stale_after_seconds: 900,
@@ -120,7 +120,8 @@ describe("AdminAutomationHealthPage", () => {
     const fetchMock = stubFetch(() => jsonResponse(healthPayload()));
     renderPage();
 
-    expect(await screen.findByText("Tudo em ordem")).toBeInTheDocument();
+    expect(await screen.findByText("Ciclo em dia")).toBeInTheDocument();
+    expect(screen.getByText("Última execução há 2 min.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Processos automáticos" })).toBeInTheDocument();
     expect(document.title).toContain("Processos automáticos");
     expect(document.title).toContain("JOGA y GESTÃO");
@@ -180,7 +181,7 @@ describe("AdminAutomationHealthPage", () => {
     );
     renderPage();
 
-    expect(await screen.findByText("Precisa de atenção")).toBeInTheDocument();
+    expect(await screen.findByText("Atenção: rotina atrasada")).toBeInTheDocument();
     expect(rowTitles()).toEqual([
       "Matchmaking",
       "Partidas e resultados",
@@ -216,7 +217,7 @@ describe("AdminAutomationHealthPage", () => {
     );
     renderPage();
 
-    expect(await screen.findByText("Tudo em ordem")).toBeInTheDocument();
+    expect(await screen.findByText("Ciclo em dia")).toBeInTheDocument();
     expect(cycleSection()).not.toHaveTextContent("Avisos push (worker dedicado)");
     const dedicatedSection = screen
       .getByRole("heading", { name: "Processos dedicados" })
@@ -239,7 +240,7 @@ describe("AdminAutomationHealthPage", () => {
     );
     renderPage();
 
-    expect(await screen.findByText("Tudo em ordem")).toBeInTheDocument();
+    expect(await screen.findByText("Ciclo em dia")).toBeInTheDocument();
     expect(screen.getByText("Em dia")).toBeInTheDocument();
     expect(screen.getByText("Integração de analytics não configurada")).toBeInTheDocument();
   });
@@ -269,11 +270,63 @@ describe("AdminAutomationHealthPage", () => {
 
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Tentar novamente" }));
-    expect(await screen.findByText("Tudo em ordem")).toBeInTheDocument();
+    expect(await screen.findByText("Ciclo em dia")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Atualizar" }));
     await waitFor(() => expect(calls).toBe(3));
-    expect(screen.getByText("Tudo em ordem")).toBeInTheDocument();
+    expect(screen.getByText("Ciclo em dia")).toBeInTheDocument();
+  });
+
+  it("lidera com 'Sem execução recente' quando o ciclo está atrasado", async () => {
+    stubFetch(() =>
+      jsonResponse(
+        healthPayload({
+          status: "attention",
+          cycle: {
+            ...healthPayload().cycle,
+            status: "finished",
+            stale: true,
+            last_event_at: "2026-12-26T14:00:00Z",
+            last_run_at: "2026-12-26T14:00:00Z",
+          },
+        }),
+      ),
+    );
+    renderPage();
+
+    const lead = (await screen.findByText("Sem execução recente")).closest(
+      ".admin-automation__lead",
+    ) as HTMLElement;
+    expect(within(lead).getByText(/Último sinal em/)).toBeInTheDocument();
+    // A manchete do ciclo aparece antes da lista de rotinas.
+    const routinesHeading = screen.getByRole("heading", { name: "Rotinas do ciclo" });
+    expect(
+      lead.compareDocumentPosition(routinesHeading) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("mostra 'Sem execução recente' quando o ciclo nunca rodou", async () => {
+    stubFetch(() =>
+      jsonResponse(
+        healthPayload({
+          status: "attention",
+          cycle: {
+            ...healthPayload().cycle,
+            status: "never",
+            stale: true,
+            last_event_at: null,
+            last_run_at: null,
+            duration_ms: null,
+          },
+        }),
+      ),
+    );
+    renderPage();
+
+    const lead = (await screen.findByText("Sem execução recente")).closest(
+      ".admin-automation__lead",
+    ) as HTMLElement;
+    expect(within(lead).getByText("O ciclo automático ainda não rodou.")).toBeInTheDocument();
   });
 
   it("mantém os dados visíveis quando a atualização periódica falha", async () => {
@@ -287,12 +340,12 @@ describe("AdminAutomationHealthPage", () => {
     const user = userEvent.setup();
     renderPage();
 
-    expect(await screen.findByText("Tudo em ordem")).toBeInTheDocument();
+    expect(await screen.findByText("Ciclo em dia")).toBeInTheDocument();
     failNext = true;
     await user.click(screen.getByRole("button", { name: "Atualizar" }));
 
     expect(await screen.findByText(/última leitura concluída com sucesso/)).toBeInTheDocument();
     expect(screen.getByText("Matchmaking")).toBeInTheDocument();
-    expect(screen.getByText("Tudo em ordem")).toBeInTheDocument();
+    expect(screen.getByText("Ciclo em dia")).toBeInTheDocument();
   });
 });

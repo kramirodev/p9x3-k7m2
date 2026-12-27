@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
@@ -43,6 +43,20 @@ const venue: Venue = {
   geocoded_at: null,
   timezone: "America/Sao_Paulo",
   status: "active",
+  schedule_source: "business_hours",
+  effective_hours: [
+    { weekday: 1, start_time: "08:00:00", end_time: "22:00:00" },
+    { weekday: 2, start_time: "08:00:00", end_time: "22:00:00" },
+    { weekday: 3, start_time: "08:00:00", end_time: "22:00:00" },
+    { weekday: 4, start_time: "08:00:00", end_time: "22:00:00" },
+    { weekday: 5, start_time: "08:00:00", end_time: "22:00:00" },
+    { weekday: 6, start_time: "08:00:00", end_time: "22:00:00" },
+    { weekday: 7, start_time: "08:00:00", end_time: "22:00:00" },
+  ],
+  open_now: true,
+  closes_at: "2026-12-15T22:00:00Z",
+  next_open_at: null,
+  next_booking_today: null,
   created_at: "2026-11-01T12:00:00Z",
   updated_at: "2026-11-01T12:00:00Z",
 };
@@ -119,7 +133,11 @@ function stubApi(role: Role, canReview: boolean) {
     }
     if (url.includes("/availability")) return jsonResponse({ availability: [] });
     if (url.includes("/blackouts")) return jsonResponse({ blackouts: [] });
-    if (url.endsWith("/business-hours")) return jsonResponse({ business_hours: [] });
+    if (url.endsWith("/business-hours")) {
+      return jsonResponse({
+        business_hours: [{ id: "hour-1", weekday: 1, opens_at: "08:00:00", closes_at: "22:00:00" }],
+      });
+    }
     if (url.endsWith("/closures")) return jsonResponse({ closures: [] });
     if (url.endsWith("/api/v1/pricing/bands")) return jsonResponse({ bands: [] });
     return jsonResponse({ detail: { code: "not_found" } });
@@ -128,14 +146,14 @@ function stubApi(role: Role, canReview: boolean) {
   return fetchMock;
 }
 
-function renderPage() {
+function renderPage(initialEntry = "/organizations/org-1/venues/venue-1") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   render(
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
-        <MemoryRouter initialEntries={["/organizations/org-1/venues/venue-1"]}>
+        <MemoryRouter initialEntries={[initialEntry]}>
           <AuthContext.Provider
             value={{
               user: { id: "user-1", status: "active" },
@@ -186,5 +204,31 @@ describe("VenuePage — quadras, agenda e fotos", () => {
     expect(await screen.findByRole("button", { name: "Aprovar" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Rejeitar" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remover" })).toBeInTheDocument();
+  });
+
+  it("mostra o horário efetivo no cabeçalho e foca o expediente pelo atalho", async () => {
+    stubApi("OWNER", true);
+    const user = userEvent.setup();
+    renderPage();
+
+    expect(
+      await screen.findByText("Horário de funcionamento: Seg–Dom 08:00–22:00"),
+    ).toBeInTheDocument();
+    const shortcut = screen.getByRole("link", { name: "Editar expediente" });
+    expect(shortcut).toHaveAttribute(
+      "href",
+      "/organizations/org-1/venues/venue-1?tab=spaces&section=hours",
+    );
+
+    await user.click(shortcut);
+    const hours = document.getElementById("venue-business-hours") as HTMLElement;
+    await waitFor(() => expect(hours).toHaveFocus());
+    expect(hours).toHaveClass("card--focused");
+    expect(
+      screen.getByRole("heading", {
+        name: "Horário de funcionamento (expediente e fechamentos)",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Como funciona").closest("details")).not.toHaveAttribute("open");
   });
 });
