@@ -6,12 +6,18 @@ import {
   chosenCourtFromLobbyCourt,
   courtCandidateCostLabel,
   courtCandidateDistanceLabel,
+  courtCandidateScheduleLabel,
+  lobbyCourtContextLabel,
   lobbyCourtCta,
   lobbyCourtHint,
   lobbyCourtPerSeatLabel,
   lobbyCourtStage,
+  lobbyCourtStageBadge,
+  lobbyCourtTimeRangeLabel,
+  lobbyFormatLabel,
   myPollVote,
   pollCategoryVotes,
+  pollCountdownLabel,
   pollOptionCostLabel,
   pollOptionLabel,
   pollOutcomeDetail,
@@ -297,20 +303,79 @@ test('dono só abre ou reabre com 2+ participantes e rodada anterior sem decisã
 });
 
 test('CTA e dica do lobby acompanham a etapa e o papel', () => {
-  assert.equal(lobbyCourtCta('no_poll', true, false), 'Abrir votação de quadra');
-  assert.equal(lobbyCourtCta('no_poll', false, false), 'Acompanhar votação');
-  assert.equal(lobbyCourtCta('poll_open', false, true), 'Votar na quadra');
-  assert.equal(lobbyCourtCta('poll_open', false, false), 'Acompanhar votação');
+  assert.equal(lobbyCourtCta('no_poll', true, false), 'Abrir votação');
+  assert.equal(lobbyCourtCta('no_poll', false, false), 'Aguardar o dono');
+  assert.equal(lobbyCourtCta('poll_open', false, true), 'Confirmar voto');
+  assert.equal(lobbyCourtCta('poll_open', false, false), 'Aguardar votação');
   assert.equal(lobbyCourtCta('poll_closed', false, false), 'Apurar votação');
   assert.equal(lobbyCourtCta('poll_undecided', true, false), 'Abrir nova votação');
   assert.equal(lobbyCourtCta('choose_system', true, true), 'Confirmar quadra');
-  assert.equal(lobbyCourtCta('choose_system', false, true), 'Acompanhar escolha');
-  assert.equal(lobbyCourtCta('choose_users', false, true), 'Escolher quadra');
-  assert.equal(lobbyCourtCta('court_pending', true, true), 'Ver quadra escolhida');
-  assert.equal(lobbyCourtCta('confirmed', false, true), 'Ver quadra e partida');
-  assert.match(lobbyCourtHint('court_pending', true), /rateio/);
+  assert.equal(lobbyCourtCta('choose_system', false, true), 'Aguardar o dono');
+  assert.equal(lobbyCourtCta('choose_users', false, true), 'Escolher');
+  assert.equal(lobbyCourtCta('court_pending', true, true), 'Aguardando rateio');
+  assert.equal(lobbyCourtCta('confirmed', false, true), 'Ver partida');
+  assert.match(lobbyCourtHint('court_pending', true), /Aguardando rateio/);
+  assert.match(lobbyCourtHint('court_pending', true), /pagamento em grupo/);
   assert.match(lobbyCourtHint('choose_users', true), /quadras disponíveis/);
   assert.match(lobbyCourtHint('no_poll', false), /dono/);
+});
+
+test('selo de estado do bloco é único por etapa', () => {
+  assert.equal(lobbyCourtStageBadge('no_poll'), null);
+  assert.deepEqual(lobbyCourtStageBadge('poll_open'), { label: 'Na votação', tone: 'lime' });
+  assert.deepEqual(lobbyCourtStageBadge('poll_closed'), {
+    label: 'Votação encerrada',
+    tone: 'orange',
+  });
+  assert.deepEqual(lobbyCourtStageBadge('choose_users'), {
+    label: 'Escolhendo quadra',
+    tone: 'blue',
+  });
+  assert.deepEqual(lobbyCourtStageBadge('court_pending'), {
+    label: 'Aguardando rateio',
+    tone: 'orange',
+  });
+  assert.deepEqual(lobbyCourtStageBadge('confirmed'), {
+    label: 'Quadra confirmada',
+    tone: 'green',
+  });
+  assert.deepEqual(lobbyCourtStageBadge('cancelled'), {
+    label: 'Lobby cancelado',
+    tone: 'red',
+  });
+});
+
+test('contexto, faixa de horário e contagem da votação', () => {
+  const start = new Date(2026, 11, 25, 19, 30, 0);
+  const end = new Date(2026, 11, 25, 21, 0, 0);
+  assert.equal(
+    lobbyCourtTimeRangeLabel(start.toISOString(), end.toISOString()),
+    'Sex 25/12 19:30-21:00',
+  );
+  assert.equal(lobbyCourtTimeRangeLabel('inválido', end.toISOString()), null);
+  assert.equal(lobbyFormatLabel('Futebol', 'Futebol 5x5'), 'Futebol 5x5');
+  assert.equal(lobbyFormatLabel('Futebol', '5x5'), 'Futebol 5x5');
+  assert.equal(
+    lobbyCourtContextLabel({
+      sportName: 'Futebol',
+      formatName: 'Futebol 5x5',
+      startsAt: start.toISOString(),
+      endsAt: end.toISOString(),
+    }),
+    'Futebol 5x5 - Sex 25/12 19:30-21:00',
+  );
+  const closesAt = new Date(2026, 11, 25, 20, 0, 0).toISOString();
+  const nowMs = new Date(2026, 11, 25, 19, 50, 48).toISOString();
+  assert.equal(pollCountdownLabel(closesAt, new Date(nowMs).getTime()), '09:12');
+  assert.equal(pollCountdownLabel(closesAt, new Date(closesAt).getTime()), '00:00');
+  assert.equal(
+    courtCandidateScheduleLabel({
+      starts_at: start.toISOString(),
+      ends_at: end.toISOString(),
+    }),
+    'Sex 25/12 19:30-21:00',
+  );
+  assert.equal(courtCandidateScheduleLabel({}), null);
 });
 
 test('quadra escolhida usa court_info e tem fallback seguro', () => {

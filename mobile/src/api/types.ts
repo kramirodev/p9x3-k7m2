@@ -1749,6 +1749,11 @@ export type ClosedLobbyCourtCandidate = {
   price_per_seat_cents: number;
   tickets_per_seat: number | null;
   distance_km: number | null;
+  /** Primeira foto aprovada da quadra (Q-185/BL-7); nula sem foto. */
+  photo_url?: string | null;
+  /** Janela do lobby avaliada para a candidata (Q-185/BL-7). */
+  starts_at?: string;
+  ends_at?: string;
 };
 
 export type ClosedLobbyCourtChooser = 'SYSTEM' | 'USERS';

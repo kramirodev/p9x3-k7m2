@@ -12,6 +12,110 @@ export const LOBBY_COURT_SYNC_MS = 10_000;
 
 export const MIN_LOBBY_POLL_PARTICIPANTS = 2;
 
+const SHORT_WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+
+function twoDigits(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+function validDate(value: string | null | undefined): Date | null {
+  if (!value) {
+    return null;
+  }
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date : null;
+}
+
+/** Faixa curta no fuso do aparelho: `Sex 27/12 19:30-21:00`. */
+export function lobbyCourtTimeRangeLabel(
+  startsAt: string | null | undefined,
+  endsAt: string | null | undefined,
+): string | null {
+  const start = validDate(startsAt);
+  const end = validDate(endsAt);
+  if (!start || !end) {
+    return null;
+  }
+  const dateLabel = (date: Date) =>
+    `${SHORT_WEEKDAYS[date.getDay()]} ${twoDigits(date.getDate())}/${twoDigits(date.getMonth() + 1)}`;
+  const timeLabel = (date: Date) => `${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`;
+  const startDate = dateLabel(start);
+  const endDate = dateLabel(end);
+  if (startDate === endDate) {
+    return `${startDate} ${timeLabel(start)}-${timeLabel(end)}`;
+  }
+  return `${startDate} ${timeLabel(start)}-${endDate} ${timeLabel(end)}`;
+}
+
+/** Evita repetir o esporte quando o nome do formato já o contém. */
+export function lobbyFormatLabel(
+  sportName: string | null | undefined,
+  formatName: string | null | undefined,
+): string {
+  const sport = (sportName ?? '').trim();
+  const format = (formatName ?? '').trim();
+  if (!sport) {
+    return format;
+  }
+  if (!format) {
+    return sport;
+  }
+  if (format.toLocaleLowerCase('pt-BR').includes(sport.toLocaleLowerCase('pt-BR'))) {
+    return format;
+  }
+  return `${sport} ${format}`;
+}
+
+/** Contexto do bloco: `Futebol 5x5 - Sex 27/12 19:30-21:00`. */
+export function lobbyCourtContextLabel(input: {
+  sportName: string | null | undefined;
+  formatName: string | null | undefined;
+  startsAt: string;
+  endsAt: string;
+}): string {
+  const format = lobbyFormatLabel(input.sportName, input.formatName);
+  const range = lobbyCourtTimeRangeLabel(input.startsAt, input.endsAt);
+  return [format, range].filter(Boolean).join(' - ');
+}
+
+/** Contagem regressiva da votação a partir de `closes_at` do servidor. */
+export function pollCountdownLabel(closesAt: string, nowMs: number): string {
+  const end = validDate(closesAt);
+  if (!end) {
+    return '00:00';
+  }
+  const remainingSeconds = Math.max(0, Math.floor((end.getTime() - nowMs) / 1000));
+  return `${twoDigits(Math.floor(remainingSeconds / 60))}:${twoDigits(remainingSeconds % 60)}`;
+}
+
+export type LobbyCourtBadge = {
+  label: string;
+  tone: 'default' | 'lime' | 'blue' | 'green' | 'orange' | 'red';
+};
+
+/** Selo único de estado do bloco "Quadra do lobby". */
+export function lobbyCourtStageBadge(stage: LobbyCourtStage): LobbyCourtBadge | null {
+  if (stage === 'poll_open') {
+    return { label: 'Na votação', tone: 'lime' };
+  }
+  if (stage === 'poll_closed' || stage === 'poll_undecided') {
+    return { label: 'Votação encerrada', tone: 'orange' };
+  }
+  if (stage === 'choose_system' || stage === 'choose_users') {
+    return { label: 'Escolhendo quadra', tone: 'blue' };
+  }
+  if (stage === 'court_pending') {
+    return { label: 'Aguardando rateio', tone: 'orange' };
+  }
+  if (stage === 'confirmed') {
+    return { label: 'Quadra confirmada', tone: 'green' };
+  }
+  if (stage === 'cancelled') {
+    return { label: 'Lobby cancelado', tone: 'red' };
+  }
+  return null;
+}
+
 export type LobbyCourtStage =
   | 'cancelled'
   | 'confirmed'
@@ -195,64 +299,64 @@ export function canOpenLobbyPoll(input: {
 
 export function lobbyCourtCta(stage: LobbyCourtStage, isOwner: boolean, canVote: boolean): string {
   if (stage === 'poll_open') {
-    return canVote ? 'Votar na quadra' : 'Acompanhar votação';
+    return canVote ? 'Confirmar voto' : 'Aguardar votação';
   }
   if (stage === 'poll_closed') {
     return 'Apurar votação';
   }
   if (stage === 'poll_undecided') {
-    return isOwner ? 'Abrir nova votação' : 'Ver resultado';
+    return isOwner ? 'Abrir nova votação' : 'Aguardar o dono';
   }
   if (stage === 'choose_system') {
-    return isOwner ? 'Confirmar quadra' : 'Acompanhar escolha';
+    return isOwner ? 'Confirmar quadra' : 'Aguardar o dono';
   }
   if (stage === 'choose_users') {
-    return 'Escolher quadra';
+    return 'Escolher';
   }
   if (stage === 'court_pending') {
-    return 'Ver quadra escolhida';
+    return 'Aguardando rateio';
   }
   if (stage === 'confirmed') {
-    return 'Ver quadra e partida';
+    return 'Ver partida';
   }
   if (stage === 'no_poll') {
-    return isOwner ? 'Abrir votação de quadra' : 'Acompanhar votação';
+    return isOwner ? 'Abrir votação' : 'Aguardar o dono';
   }
   return 'Ver lobby';
 }
 
 export function lobbyCourtHint(stage: LobbyCourtStage, isOwner: boolean): string {
   if (stage === 'poll_open') {
-    return 'Votação de categoria aberta: escolha a faixa da quadra e quem decide.';
+    return 'Escolha a categoria da quadra e quem decide.';
   }
   if (stage === 'poll_closed') {
-    return 'A votação encerrou; qualquer participante pode apurar o resultado.';
+    return 'Votação encerrada - aguardando apuração.';
   }
   if (stage === 'poll_undecided') {
     return isOwner
-      ? 'A votação terminou sem decisão. Abra uma nova rodada.'
-      : 'A votação terminou sem decisão; aguarde o dono abrir outra rodada.';
+      ? 'A votação terminou sem decisão. Abra uma nova votação.'
+      : 'Aguarde o dono abrir uma nova votação.';
   }
   if (stage === 'choose_system') {
     return isOwner
-      ? 'O sistema escolhe a melhor quadra da categoria; confirme para reservar.'
-      : 'O dono confirma a quadra escolhida pelo sistema.';
+      ? 'O sistema escolhe a melhor quadra disponível nesta categoria e reserva para o horário do lobby.'
+      : 'Aguardando o dono confirmar a quadra escolhida pelo sistema.';
   }
   if (stage === 'choose_users') {
-    return 'Os participantes escolhem entre as quadras disponíveis na categoria.';
+    return 'Escolha uma das quadras disponíveis na categoria vencedora para o horário do lobby.';
   }
   if (stage === 'court_pending') {
-    return 'Quadra reservada; o rateio em ingressos ainda não está disponível no app.';
+    return 'Aguardando rateio. O pagamento em grupo ainda não está disponível no app.';
   }
   if (stage === 'confirmed') {
     return 'Quadra confirmada e partida criada.';
   }
   if (stage === 'cancelled') {
-    return 'Este lobby foi cancelado.';
+    return 'Lobby cancelado.';
   }
   return isOwner
     ? 'Abra a votação para o grupo escolher a categoria da quadra e quem decide.'
-    : 'O dono ainda não abriu a votação da quadra.';
+    : 'O dono ainda não abriu a votação.';
 }
 
 export function courtCandidateCostLabel(candidate: ClosedLobbyCourtCandidate): string {
@@ -272,6 +376,13 @@ export function courtCandidateDistanceLabel(distanceKm: number | null): string |
     return null;
   }
   return `${distanceKm.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} km`;
+}
+
+/** Horário da candidata vindo do servidor (`starts_at`/`ends_at`). */
+export function courtCandidateScheduleLabel(
+  candidate: Pick<ClosedLobbyCourtCandidate, 'starts_at' | 'ends_at'>,
+): string | null {
+  return lobbyCourtTimeRangeLabel(candidate.starts_at, candidate.ends_at);
 }
 
 /** Quadra completa para o `CourtInfoCard`, com fallback para respostas antigas. */
@@ -300,7 +411,16 @@ export function chosenCourtFromLobbyCourt(court: ClosedLobbyCourt | null): Chose
     longitude: null,
     timezone: '',
     price_cents: candidate.price_cents,
-    photos: [],
+    photos: candidate.photo_url
+      ? [
+          {
+            id: `candidate:${candidate.space_id}`,
+            caption: null,
+            content_type: 'image/jpeg',
+            content_url: candidate.photo_url,
+          },
+        ]
+      : [],
   };
 }
 
