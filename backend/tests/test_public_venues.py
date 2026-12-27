@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta, timezone
 from uuid import UUID
 
 from fastapi.testclient import TestClient
@@ -455,18 +455,27 @@ def test_public_venue_hours_prefer_business_hours_and_fallback_to_court_schedule
     assert created.status_code == 201, created.text
     business_hour_id = created.json()["id"]
 
-    # Com expediente, ele tem prioridade na vitrine, no detalhe e nos próximos horários.
+    # Com expediente, ele substitui a agenda na vitrine, no detalhe e nos
+    # próximos horários (mesmo quando a agenda da quadra é mais estreita).
     hours, detail = card_hours()
     assert hours == expected_business
     assert detail["hours"] == expected_business
     slots = detail["spaces"][0]["next_slots"]
     assert slots
+    start_offset = timezone(timedelta(hours=-3))  # START em São Paulo (UTC-3)
     limit = START + timedelta(hours=1)
     for slot in slots:
+        starts_at = datetime.fromisoformat(slot["starts_at"].replace("Z", "+00:00"))
         ends_at = datetime.fromisoformat(slot["ends_at"].replace("Z", "+00:00"))
+        local_start = starts_at.astimezone(start_offset)
+        local_end = ends_at.astimezone(start_offset)
+        assert local_start.time() >= time(10, 0)
+        assert local_end.time() <= time(18, 0)
         assert ends_at <= limit
+        assert slot["price_cents"] == 0
 
-    # Expediente sem interseção com a agenda da quadra não expõe horários livres.
+    # Expediente sem interseção com a agenda da quadra ainda usa o horário do
+    # local para disponibilidade: 09h–12h locais aparecem nos próximos horários.
     patched = api.patch(
         f"/api/v1/admin/venues/{venue['id']}/business-hours/{business_hour_id}",
         headers=headers,
@@ -478,7 +487,13 @@ def test_public_venue_hours_prefer_business_hours_and_fallback_to_court_schedule
         {"weekday": START.isoweekday(), "start_time": "09:00:00", "end_time": "12:00:00"}
     ]
     assert detail["hours"] == hours
-    assert detail["spaces"][0]["next_slots"] == []
+    slots = detail["spaces"][0]["next_slots"]
+    assert slots
+    for slot in slots:
+        sanitized = datetime.fromisoformat(slot["starts_at"].replace("Z", "+00:00"))
+        local_start = sanitized.astimezone(start_offset)
+        assert time(9, 0) <= local_start.time() < time(12, 0)
+        assert slot["price_cents"] == 0
 
     deleted = api.delete(
         f"/api/v1/admin/venues/{venue['id']}/business-hours/{business_hour_id}",

@@ -1,12 +1,13 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Platform } from 'react-native';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import * as Google from 'expo-auth-session/providers/google';
 
 import { api, ApiError } from '../api/client';
 import type { Tokens } from '../api/types';
 import { Btn, Notice } from '../ui/kit';
 import { googleAuthConfig } from './config';
-import { googleIdTokenFromResponse } from './google';
+import { googleIdTokenFromResponse, googleSignInAvailable } from './google';
 
 type GoogleSignInButtonProps = {
   device?: { name: string; platform: 'android' | 'ios' | 'unknown' };
@@ -35,7 +36,12 @@ function googleErrorMessage(error: unknown): string {
 }
 
 export function GoogleSignInButton(props: GoogleSignInButtonProps) {
-  if (Platform.OS !== 'android' || !googleAuthConfig.enabled) {
+  const available = googleSignInAvailable({
+    platform: Platform.OS,
+    enabled: googleAuthConfig.enabled,
+    isExpoGo: Constants.executionEnvironment === ExecutionEnvironment.StoreClient,
+  });
+  if (!available) {
     return null;
   }
   return <GoogleSignInButtonAndroid {...props} />;

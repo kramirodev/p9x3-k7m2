@@ -27,7 +27,10 @@ from app.modules.pricing.service import PricingBandError, tickets_for
 from app.modules.profile.models import Sport, SportFormat, UserRegion
 from app.modules.venue_trust.aggregation import is_discoverable
 from app.modules.venue_trust.service import VenueTrustService
-from app.modules.venues.business_hours import effective_weekly_hours, intersect_day_windows
+from app.modules.venues.business_hours import (
+    effective_weekly_hours,
+    select_availability_price_row,
+)
 from app.modules.venues.models import (
     VenueAvailability,
     VenueBlackout,
@@ -938,47 +941,85 @@ class VenueDiscoveryService:
         )
 
         slots: list[SlotOption] = []
+
+        def append_slot(
+            slot_start_local: datetime,
+            duration_minutes: int,
+            price_row: VenueAvailability | None,
+        ) -> bool:
+            start = slot_start_local.astimezone(UTC)
+            end = start + timedelta(minutes=duration_minutes)
+            if start < earliest or self._overlaps(start, end, blackouts, holds, bookings):
+                return False
+            if price_row is not None:
+                price_cents = price_row.price_cents
+                band = (
+                    self.session.get(PricingBand, price_row.band_id)
+                    if price_row.band_id is not None
+                    else None
+                )
+                band_code = band.code if band is not None else None
+            elif space.price_cents is not None:
+                price_cents = space.price_cents
+                band_code = None
+            else:
+                return False
+            slots.append(
+                SlotOption(
+                    starts_at=start,
+                    ends_at=end,
+                    price_cents=price_cents,
+                    band_code=band_code,
+                )
+            )
+            return len(slots) >= MAX_SLOTS_PER_SPACE
+
         today = now.astimezone(zone).date()
         for offset in range(LOOKAHEAD_DAYS + 1):
             local_day = today + timedelta(days=offset)
             weekday = local_day.isoweekday()
+            if business_hours:
+                # Expediente comercial substitui a agenda da quadra para
+                # disponibilidade; a agenda/preço do espaço ainda define o preço
+                # e a faixa de cada horário quando existir.
+                windows = sorted(
+                    {
+                        (item.opens_at, item.closes_at)
+                        for item in business_hours
+                        if item.weekday == weekday
+                    }
+                )
+                if not windows:
+                    continue
+                day_rows = [row for row in availability if row.weekday == weekday]
+                duration = day_rows[0].slot_minutes if day_rows else availability[0].slot_minutes
+                for start_time, end_time in windows:
+                    cursor = datetime.combine(local_day, start_time, tzinfo=zone)
+                    window_end = datetime.combine(local_day, end_time, tzinfo=zone)
+                    while cursor + timedelta(minutes=duration) <= window_end:
+                        slot_end_local = cursor + timedelta(minutes=duration)
+                        price_row = select_availability_price_row(
+                            availability,
+                            weekday,
+                            cursor.time(),
+                            slot_end_local.time(),
+                            require_time_cover=False,
+                        )
+                        if append_slot(cursor, duration, price_row):
+                            return sorted(slots, key=lambda item: item.starts_at)
+                        cursor = slot_end_local
+                continue
             for row in availability:
                 if row.weekday != weekday:
                     continue
-                for start_time, end_time in intersect_day_windows(
-                    row.start_time,
-                    row.end_time,
-                    weekday,
-                    business_hours,
-                ):
-                    window_start = datetime.combine(local_day, start_time, tzinfo=zone)
-                    window_end = datetime.combine(local_day, end_time, tzinfo=zone)
-                    cursor = window_start
-                    while cursor + timedelta(minutes=row.slot_minutes) <= window_end:
-                        start = cursor.astimezone(UTC)
-                        end = start + timedelta(minutes=row.slot_minutes)
-                        if start < earliest:
-                            cursor += timedelta(minutes=row.slot_minutes)
-                            continue
-                        if self._overlaps(start, end, blackouts, holds, bookings):
-                            cursor += timedelta(minutes=row.slot_minutes)
-                            continue
-                        band = (
-                            self.session.get(PricingBand, row.band_id)
-                            if row.band_id is not None
-                            else None
-                        )
-                        slots.append(
-                            SlotOption(
-                                starts_at=start,
-                                ends_at=end,
-                                price_cents=row.price_cents,
-                                band_code=band.code if band is not None else None,
-                            )
-                        )
-                        if len(slots) >= MAX_SLOTS_PER_SPACE:
-                            return sorted(slots, key=lambda item: item.starts_at)
-                        cursor += timedelta(minutes=row.slot_minutes)
+                window_start = datetime.combine(local_day, row.start_time, tzinfo=zone)
+                window_end = datetime.combine(local_day, row.end_time, tzinfo=zone)
+                cursor = window_start
+                while cursor + timedelta(minutes=row.slot_minutes) <= window_end:
+                    slot_end_local = cursor + timedelta(minutes=row.slot_minutes)
+                    if append_slot(cursor, row.slot_minutes, row):
+                        return sorted(slots, key=lambda item: item.starts_at)
+                    cursor = slot_end_local
         return sorted(slots, key=lambda item: item.starts_at)
 
     @staticmethod
