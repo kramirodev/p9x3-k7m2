@@ -6,7 +6,8 @@ import type { EmailCredential, Tokens } from '../api/types';
 import { authConfig } from '../auth/config';
 import { GoogleSignInButton } from '../auth/GoogleSignInButton';
 import { getInstallationId } from '../installation';
-import { createPasskey, passkeyAvailable } from '../passkey';
+import { passkeyAvailable } from '../passkey';
+import { PasskeyPrompt } from '../ui/PasskeyPrompt';
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
 import {
@@ -771,73 +772,6 @@ function SignupPassword() {
   );
 }
 
-function PasskeyPrompt({
-  accessToken,
-  onDone,
-  nextLabel,
-}: {
-  accessToken: string;
-  onDone: () => void;
-  nextLabel: string;
-}) {
-  const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-
-  const create = async () => {
-    if (busy) {
-      return;
-    }
-    if (!passkeyAvailable()) {
-      onDone();
-      return;
-    }
-    setBusy(true);
-    setFeedback(null);
-    try {
-      const options = await api.auth.passkeyRegistrationOptions(accessToken);
-      const credential = await createPasskey(options.public_key);
-      await api.auth.passkeyRegistrationVerify(
-        accessToken,
-        options.challenge_id,
-        credential,
-        Platform.OS === 'ios' ? 'iPhone' : 'Android',
-      );
-      onDone();
-    } catch {
-      setFeedback('Não foi possível criar a passkey agora. Você pode tentar depois em Segurança.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Page brandHeader title="Entrar sem senha">
-      <StateScreen
-        icon="shield"
-        title="Criar uma passkey?"
-        text="Use a biometria ou o bloqueio do aparelho para entrar mais rápido nas próximas vezes. A senha continua valendo."
-      />
-      {!passkeyAvailable() ? (
-        <Notice tone="orange" icon="info">
-          Este ambiente não suporta passkey. Você pode criar depois em Segurança no development
-          build.
-        </Notice>
-      ) : null}
-      {feedback ? (
-        <Notice tone="orange" icon="alert">
-          {feedback}
-        </Notice>
-      ) : null}
-      <Btn tone="primary" onPress={create} disabled={busy || !passkeyAvailable()}>
-        {busy ? 'Criando…' : 'Criar passkey'}
-      </Btn>
-      <Btn tone="ghost" onPress={onDone} disabled={busy}>
-        {nextLabel}
-      </Btn>
-    </Page>
-  );
-}
-
 function EmailLogin() {
   const nav = useNav();
   const { auth, setAuth, setSession, loadProfile } = useApp();
@@ -957,7 +891,14 @@ function EmailLogin() {
         title="Entrar"
         subtitle="Use o e-mail e a senha da conta. A passkey continua disponível na tela anterior."
       />
-      <GoogleSignInButton device={deviceInfo()} onTokens={finishGoogle} />
+      <GoogleSignInButton
+        device={deviceInfo()}
+        onTokens={finishGoogle}
+        onSignupRequired={() => {
+          setAuth({ purpose: 'registration' });
+          nav.go('signup-google');
+        }}
+      />
       <Field label="E-mail">
         <Input
           value={email}

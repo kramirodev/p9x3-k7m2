@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import * as Location from 'expo-location';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
@@ -16,6 +17,13 @@ import { api, ApiError } from '../api/client';
 import type { Tokens } from '../api/types';
 import { authConfig } from '../auth/config';
 import { GoogleSignInButton } from '../auth/GoogleSignInButton';
+import {
+  googleSignInAvailable,
+  welcomeSignupActions,
+  type GoogleDeviceInfo,
+  type WelcomeSignupAction,
+} from '../auth/google';
+import { useGoogleNativeSignIn } from '../auth/useGoogleNativeSignIn';
 import { PRIVACY_NOTICE_SHORT } from '../legal/documents';
 import {
   LEGAL_CONSENT_COPY,
@@ -186,11 +194,26 @@ function WelcomeScrim({ layout, color }: { layout: WelcomeLayout; color: string 
 
 function Welcome() {
   const nav = useNav();
-  const { setAuth } = useApp();
+  const { setAuth, setSession, loadProfile } = useApp();
   const insets = useSafeAreaInsets();
   const { palette, dark } = useTheme();
   const { width, height } = useWindowDimensions();
-  const secondaryButton = authConfig.emailEnabled && authConfig.phoneEnabled;
+  const googleAvailable = googleSignInAvailable({
+    platform: Platform.OS,
+    enabled: authConfig.googleEnabled,
+    isExpoGo: Constants.executionEnvironment === ExecutionEnvironment.StoreClient,
+  });
+  const device: GoogleDeviceInfo = {
+    name: Platform.OS === 'ios' ? 'iPhone' : Platform.OS === 'android' ? 'Android' : 'JOGA',
+    platform: Platform.OS === 'ios' ? 'ios' : Platform.OS === 'android' ? 'android' : 'unknown',
+  };
+  const actions = welcomeSignupActions({
+    googleAvailable,
+    emailEnabled: authConfig.emailEnabled,
+    phoneEnabled: authConfig.phoneEnabled,
+    signupMethod: authConfig.signupMethod,
+  });
+  const secondaryButton = actions.length > 1;
   // Geometria responsiva isolada para teste em Node. O helper desconta o
   // insets.top uma única vez porque o Shell já aplica paddingTop: statusInset.
   const layout = welcomeLayout({ width, height, insets, secondaryButton });
@@ -201,7 +224,28 @@ function Welcome() {
     setAuth({ purpose: 'registration' });
     nav.go(method);
   };
-  const emailPrimary = authConfig.signupMethod !== 'phone';
+  const google = useGoogleNativeSignIn({
+    device,
+    onTokens: async (tokens) => {
+      await setSession(tokens);
+      setAuth({ purpose: 'login', email: '', challengeId: null, verifiedChallengeId: null });
+      await loadProfile();
+      nav.reset('home');
+    },
+    onSignupRequired: () => {
+      setAuth({ purpose: 'registration' });
+      nav.go('signup-google');
+    },
+  });
+  const runAction = (action: WelcomeSignupAction) => {
+    if (action.id === 'google') {
+      void google.start();
+      return;
+    }
+    startSignup(action.id === 'email' ? 'signup-email' : 'signup-phone');
+  };
+  const primaryActions = actions.slice(0, 2);
+  const extraActions = actions.slice(2);
   return (
     <View style={{ flex: 1, backgroundColor: scrimColor, overflow: 'hidden' }}>
       <Image
@@ -279,58 +323,49 @@ function Welcome() {
           </View>
 
           <View style={{ gap: content.buttonGap }}>
-            <Pressable
-              onPress={() => startSignup(emailPrimary ? 'signup-email' : 'signup-phone')}
-              accessibilityRole="button"
-              style={({ pressed }) => ({
-                minHeight: content.buttons.primaryHeight,
-                borderRadius: 999,
-                backgroundColor: palette.lime,
-                alignItems: 'center',
-                justifyContent: 'center',
-                opacity: pressed ? 0.88 : 1,
-              })}
-            >
-              <Text
-                style={{
-                  fontSize: content.buttons.fontSize,
-                  lineHeight: content.buttons.lineHeight,
-                  fontWeight: '800',
-                  color: palette.brandInk,
-                }}
-              >
-                {emailPrimary ? 'Criar conta com e-mail' : 'Criar conta com telefone'}
-              </Text>
-            </Pressable>
-
-            {secondaryButton ? (
-              <Pressable
-                onPress={() => startSignup(emailPrimary ? 'signup-phone' : 'signup-email')}
-                accessibilityRole="button"
-                style={({ pressed }) => ({
-                  minHeight: content.buttons.secondaryHeight,
-                  borderRadius: 999,
-                  backgroundColor: 'rgba(245,245,247,0.14)',
-                  borderWidth: 1,
-                  borderColor: 'rgba(245,245,247,0.25)',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  opacity: pressed ? 0.82 : 1,
-                })}
-              >
-                <Text
-                  style={{
-                    fontSize: content.buttons.fontSize,
-                    lineHeight: content.buttons.lineHeight,
-                    fontWeight: '700',
-                    color: authPhoto.ink,
-                  }}
+            {primaryActions.map((action) => {
+              const primary = action.primary;
+              const busy = action.id === 'google' && google.busy;
+              return (
+                <Pressable
+                  key={action.id}
+                  onPress={() => runAction(action)}
+                  disabled={busy}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: busy, busy }}
+                  style={({ pressed }) => ({
+                    minHeight: primary
+                      ? content.buttons.primaryHeight
+                      : content.buttons.secondaryHeight,
+                    borderRadius: 999,
+                    backgroundColor: primary ? palette.lime : 'rgba(245,245,247,0.14)',
+                    borderWidth: primary ? 0 : 1,
+                    borderColor: primary ? undefined : 'rgba(245,245,247,0.25)',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    opacity: busy ? 0.7 : pressed ? (primary ? 0.88 : 0.82) : 1,
+                  })}
                 >
-                  {emailPrimary ? 'Criar conta com telefone' : 'Criar conta com e-mail'}
-                </Text>
-              </Pressable>
-            ) : null}
+                  <Text
+                    style={{
+                      fontSize: content.buttons.fontSize,
+                      lineHeight: content.buttons.lineHeight,
+                      fontWeight: primary ? '800' : '700',
+                      color: primary ? palette.brandInk : authPhoto.ink,
+                    }}
+                  >
+                    {busy ? 'Entrando com Google…' : action.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
+
+          {google.error ? (
+            <Notice tone="orange" icon="alert">
+              {google.error}
+            </Notice>
+          ) : null}
 
           <Pressable onPress={() => nav.go('terms')} accessibilityRole="link">
             <Text
@@ -354,6 +389,27 @@ function Welcome() {
           </Pressable>
 
           <View style={{ alignItems: 'center', gap: content.linksGap }}>
+            {extraActions.map((action) => (
+              <Pressable
+                key={action.id}
+                onPress={() => runAction(action)}
+                accessibilityRole="button"
+                style={({ pressed }) => ({
+                  paddingVertical: content.passkeyLink.paddingVertical,
+                  opacity: pressed ? 0.7 : 1,
+                })}
+              >
+                <Text
+                  style={{
+                    fontSize: content.passkeyLink.fontSize,
+                    lineHeight: content.passkeyLink.lineHeight,
+                    color: 'rgba(212,212,216,0.85)',
+                  }}
+                >
+                  {action.label}
+                </Text>
+              </Pressable>
+            ))}
             <Pressable
               onPress={() => {
                 setAuth({ purpose: 'login' });
@@ -1157,6 +1213,10 @@ function Login() {
           platform: Platform.OS === 'ios' ? 'ios' : 'android',
         }}
         onTokens={finishGoogle}
+        onSignupRequired={() => {
+          setAuth({ purpose: 'registration' });
+          nav.go('signup-google');
+        }}
       />
       {authConfig.emailEnabled ? (
         <Btn

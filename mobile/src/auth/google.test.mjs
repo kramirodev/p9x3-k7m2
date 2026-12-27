@@ -5,7 +5,21 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { readGoogleAuthConfig } from './config.ts';
-import { googleIdTokenFromResponse, googleSignInAvailable } from './google.ts';
+import {
+  beginGoogleSignup,
+  clearPendingGoogleSignup,
+  getPendingGoogleSignup,
+  googleApiErrorMessage,
+  googleDisplayNameFromResponse,
+  googleIdTokenFromResponse,
+  googleNativeErrorCode,
+  googleNativeErrorMessage,
+  googleRegisterErrorMessage,
+  googleSignInAvailable,
+  isGoogleCancelCode,
+  isGoogleSignupRequired,
+  welcomeSignupActions,
+} from './google.ts';
 
 test('Google Auth só habilita com flag e client IDs Android/Web públicos', () => {
   assert.deepEqual(readGoogleAuthConfig({}), {
@@ -86,18 +100,144 @@ test('config lê EXPO_PUBLIC_GOOGLE_* estaticamente para o inline do release', (
   });
 });
 
-test('extrai ID token do retorno implícito ou da troca automática do Google', () => {
-  assert.equal(googleIdTokenFromResponse({ params: { id_token: ' id-token-1 ' } }), 'id-token-1');
+test('extrai ID token e nome do retorno nativo do GoogleSignin.signIn()', () => {
   assert.equal(
     googleIdTokenFromResponse({
-      params: {},
-      authentication: { idToken: ' id-token-2 ' },
+      type: 'success',
+      data: { idToken: ' id-token-1 ', user: { name: ' Ana Souza ' } },
     }),
-    'id-token-2',
+    'id-token-1',
   );
-  assert.equal(googleIdTokenFromResponse({ params: { id_token: '   ' } }), null);
-  assert.equal(googleIdTokenFromResponse({ params: {} }), null);
+  assert.equal(
+    googleDisplayNameFromResponse({
+      type: 'success',
+      data: { idToken: ' id-token-1 ', user: { name: ' Ana Souza ' } },
+    }),
+    'Ana Souza',
+  );
+  assert.equal(googleIdTokenFromResponse({ type: 'cancelled', data: null }), null);
+  assert.equal(googleDisplayNameFromResponse({ type: 'cancelled', data: null }), null);
+  assert.equal(googleIdTokenFromResponse({ type: 'success', data: { idToken: '   ' } }), null);
+  assert.equal(
+    googleDisplayNameFromResponse({ type: 'success', data: { user: { name: '   ' } } }),
+    null,
+  );
   assert.equal(googleIdTokenFromResponse(null), null);
+  assert.equal(googleDisplayNameFromResponse(undefined), null);
+});
+
+test('tela inicial coloca Entrar com Google primeiro e Criar conta com e-mail depois', () => {
+  assert.deepEqual(
+    welcomeSignupActions({
+      googleAvailable: true,
+      emailEnabled: true,
+      phoneEnabled: false,
+      signupMethod: 'email',
+    }),
+    [
+      { id: 'google', label: 'Entrar com Google', primary: true },
+      { id: 'email', label: 'Criar conta com e-mail', primary: false },
+    ],
+  );
+  assert.deepEqual(
+    welcomeSignupActions({
+      googleAvailable: true,
+      emailEnabled: true,
+      phoneEnabled: true,
+      signupMethod: 'phone',
+    }).map((action) => action.id),
+    ['google', 'email', 'phone'],
+  );
+  assert.deepEqual(
+    welcomeSignupActions({
+      googleAvailable: true,
+      emailEnabled: false,
+      phoneEnabled: false,
+      signupMethod: 'email',
+    }),
+    [{ id: 'google', label: 'Entrar com Google', primary: true }],
+  );
+  assert.deepEqual(
+    welcomeSignupActions({
+      googleAvailable: false,
+      emailEnabled: true,
+      phoneEnabled: false,
+      signupMethod: 'email',
+    }),
+    [{ id: 'email', label: 'Criar conta com e-mail', primary: true }],
+  );
+  assert.deepEqual(
+    welcomeSignupActions({
+      googleAvailable: false,
+      emailEnabled: true,
+      phoneEnabled: true,
+      signupMethod: 'email',
+    }).map((action) => action.id),
+    ['email', 'phone'],
+  );
+  assert.deepEqual(
+    welcomeSignupActions({
+      googleAvailable: false,
+      emailEnabled: false,
+      phoneEnabled: true,
+      signupMethod: 'phone',
+    }),
+    [{ id: 'phone', label: 'Criar conta com telefone', primary: true }],
+  );
+});
+
+test('409 google_signup_required e erros de API/nativos têm copy amigável', () => {
+  assert.equal(isGoogleSignupRequired({ code: 'google_signup_required', status: 409 }), true);
+  assert.equal(isGoogleSignupRequired({ code: 'signup_closed', status: 403 }), false);
+  assert.equal(isGoogleSignupRequired(null), false);
+  assert.match(
+    googleApiErrorMessage({ code: 'signup_closed', status: 403 }) ?? '',
+    /cadastro está fechado/,
+  );
+  assert.match(
+    googleApiErrorMessage({ code: 'email_registration_disabled', status: 403 }) ?? '',
+    /cadastro está fechado/,
+  );
+  assert.match(
+    googleApiErrorMessage({ code: 'account_restricted', status: 403 }) ?? '',
+    /restrição ativa/,
+  );
+  assert.match(googleApiErrorMessage({ code: 'rate_limited', status: 429 }) ?? '', /Muitas/);
+  assert.match(googleApiErrorMessage({ status: 401 }) ?? '', /confirmar sua conta Google/);
+  assert.equal(googleApiErrorMessage({ code: 'outro', status: 500 }), null);
+  assert.match(googleRegisterErrorMessage({ status: 422 }) ?? '', /nome de exibição/);
+
+  assert.equal(googleNativeErrorCode({ code: 12501 }), '12501');
+  assert.equal(
+    googleNativeErrorCode({ code: 'PLAY_SERVICES_NOT_AVAILABLE' }),
+    'PLAY_SERVICES_NOT_AVAILABLE',
+  );
+  assert.equal(googleNativeErrorCode(new Error('sem código')), null);
+  assert.equal(isGoogleCancelCode('12501'), true);
+  assert.equal(isGoogleCancelCode('SIGN_IN_CANCELLED'), true);
+  assert.equal(isGoogleCancelCode('10'), false);
+  assert.equal(googleNativeErrorMessage('12501'), null);
+  assert.equal(googleNativeErrorMessage(null), null);
+  assert.match(googleNativeErrorMessage('PLAY_SERVICES_NOT_AVAILABLE') ?? '', /Play Services/);
+  assert.match(googleNativeErrorMessage('NULL_PRESENTER') ?? '', /seletor de contas/);
+  assert.match(googleNativeErrorMessage('10') ?? '', /seletor de contas/);
+});
+
+test('token do Google fica só em memória entre o 409 e a criação', () => {
+  clearPendingGoogleSignup();
+  assert.equal(getPendingGoogleSignup(), null);
+  const pending = beginGoogleSignup({ idToken: '  id-token-pendente  ', displayName: '  Ana  ' });
+  assert.deepEqual(pending, { idToken: 'id-token-pendente', displayName: 'Ana' });
+  assert.deepEqual(getPendingGoogleSignup(), pending);
+  // Cópia: alterar o retorno não muda o armazenamento interno.
+  pending.idToken = 'outro';
+  assert.equal(getPendingGoogleSignup()?.idToken, 'id-token-pendente');
+  assert.deepEqual(beginGoogleSignup({ idToken: 'id-2', displayName: '   ' }), {
+    idToken: 'id-2',
+    displayName: null,
+  });
+  clearPendingGoogleSignup();
+  assert.equal(getPendingGoogleSignup(), null);
 });
 
 test('botão nativo só aparece no Android configurado fora do Expo Go', () => {
@@ -114,6 +254,91 @@ test('botão nativo só aparece no Android configurado fora do Expo Go', () => {
     false,
   );
   assert.equal(googleSignInAvailable({ platform: 'ios', enabled: true, isExpoGo: false }), false);
+});
+
+test('fluxo nativo não usa expo-auth-session nem abre navegador/Custom Tab', () => {
+  const source = (relative) => readFileSync(new URL(relative, import.meta.url), 'utf8');
+  const button = source('./GoogleSignInButton.tsx');
+  const hook = source('./useGoogleNativeSignIn.ts');
+  const entrance = source('../screens/entrance.tsx');
+  const signup = source('../screens/google.tsx');
+  for (const [name, text] of [
+    ['GoogleSignInButton', button],
+    ['useGoogleNativeSignIn', hook],
+    ['entrance', entrance],
+    ['google signup', signup],
+  ]) {
+    assert.doesNotMatch(text, /expo-auth-session/, `${name} não deve usar expo-auth-session`);
+    assert.doesNotMatch(text, /AuthSession|useIdTokenAuthRequest|promptAsync/, name);
+  }
+  // Import dinâmico: no Expo Go o módulo nativo ausente não pode quebrar o bundle.
+  assert.match(hook, /import\('@react-native-google-signin\/google-signin'\)/);
+  assert.doesNotMatch(hook, /^import\s+.*@react-native-google-signin/m);
+  assert.match(hook, /GoogleSignin\.hasPlayServices/);
+  assert.match(hook, /GoogleSignin\.signIn\(/);
+  assert.match(hook, /api\.auth\.googleLogin\(/);
+  assert.match(hook, /isGoogleSignupRequired/);
+  assert.match(hook, /beginGoogleSignup\(/);
+  assert.match(button, /useGoogleNativeSignIn/);
+  assert.match(button, /onSignupRequired/);
+  assert.match(signup, /api\.auth\.googleRegister\(/);
+  assert.doesNotMatch(button + hook + signup, /console\.(log|warn|error)/);
+
+  const welcome = entrance.slice(
+    entrance.indexOf('function Welcome()'),
+    entrance.indexOf('function OnboardingOne()'),
+  );
+  assert.match(welcome, /welcomeSignupActions\(/);
+  assert.match(welcome, /useGoogleNativeSignIn\(/);
+  assert.match(welcome, /nav\.go\('signup-google'\)/);
+  assert.match(welcome, /Já tem uma conta\? Entrar aqui/);
+  assert.match(welcome, /Entrar com passkey/);
+  assert.match(welcome, /nav\.reset\('home'\)/);
+});
+
+test('tela signup-google pede nome e 3 checks e segue o pós-cadastro do e-mail', () => {
+  const source = (relative) => readFileSync(new URL(relative, import.meta.url), 'utf8');
+  const signup = source('../screens/google.tsx');
+  assert.match(signup, /id: 'signup-google'/);
+  assert.match(signup, /<ConsentOptions/);
+  assert.match(signup, /label="Nome de exibição"/);
+  assert.match(signup, /const \[acceptedTerms, setAcceptedTerms\] = useState\(false\)/);
+  assert.match(signup, /const \[acknowledgedPrivacy, setAcknowledgedPrivacy\] = useState\(false\)/);
+  assert.match(signup, /const \[adult, setAdult\] = useState\(false\)/);
+  assert.match(signup, /onOpenDocument=\{\(doc\) => nav\.go\('terms', \{ doc \}\)\}/);
+  assert.match(signup, /if \(!name\)/);
+  assert.match(signup, /Criar conta com Google/);
+  assert.match(signup, /api\.auth\.googleRegister\(/);
+  assert.match(signup, /api\.auth\.passkeys\(/);
+  assert.match(signup, /passkeyAvailable\(\)/);
+  assert.match(signup, /nav\.reset\('onboarding-1'\)/);
+  assert.match(signup, /setOnboarding\(\{ displayName: displayName\.trim\(\) \}\)/);
+  assert.match(signup, /clearPendingGoogleSignup\(\)/);
+  assert.match(signup, /nav\.back\(\)/);
+
+  const app = source('../../App.tsx');
+  assert.match(app, /import \{ googleScreens \} from '\.\/src\/screens\/google'/);
+  assert.match(app, /\.\.\.googleScreens/);
+
+  const client = source('../api/client.ts');
+  assert.match(client, /'\/auth\/google\/register'/);
+  assert.match(client, /display_name: displayName\.trim\(\)/);
+  assert.match(client, /id_token: idToken/);
+});
+
+test('dependência nativa fixada e config plugin do Google no app.json', () => {
+  const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+  assert.equal(pkg.dependencies['@react-native-google-signin/google-signin'], '17.0.0');
+  const appJson = JSON.parse(readFileSync(new URL('../../app.json', import.meta.url), 'utf8'));
+  const plugins = appJson.expo.plugins ?? [];
+  assert.ok(
+    plugins.some((plugin) =>
+      Array.isArray(plugin)
+        ? plugin[0] === '@react-native-google-signin/google-signin'
+        : plugin === '@react-native-google-signin/google-signin',
+    ),
+    'config plugin do Google Sign-In precisa estar registrado',
+  );
 });
 
 test('build Android declara o scheme do redirect OAuth e mantém o deep link joga', () => {
