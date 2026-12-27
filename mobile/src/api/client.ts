@@ -79,6 +79,7 @@ import type {
   QueueStateResponse,
   Ranking,
   ReferralOverview,
+  ResultReports,
   ResultView,
   SeasonPassState,
   Sport,
@@ -1586,7 +1587,7 @@ export const api = {
       return call<ResultView>(`/matches/${encodeURIComponent(matchId)}/result`, { token });
     },
     reports(token: string, matchId: string, round?: number) {
-      return call<unknown>(
+      return call<ResultReports>(
         `/matches/${encodeURIComponent(matchId)}/result-reports${qs({ round })}`,
         {
           token,

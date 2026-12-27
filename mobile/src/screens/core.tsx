@@ -44,6 +44,7 @@ import {
 } from '../state/lobbies';
 import { activeLobbyIdForInvite, lobbyInviteErrorCopy } from '../state/lobbyInvites';
 import { matchOriginLabel } from '../state/matchOrigin';
+import { matchStateLabel } from '../state/results';
 import {
   matchConfirmedCountLabel,
   matchCounts,
@@ -1203,9 +1204,9 @@ function LobbyDetail() {
           {start ? `${shortDate(start)} · ${timeOnly(start)}` : 'Horário a confirmar'}
         </Text>
         <Txt variant="tiny" color="softOnInk">
-          {`${formatLabel ? `${formatLabel} · ` : ''}${current?.state ?? 'Partida'}${
-            current?.court ? '' : ' · local definido na reserva'
-          }`}
+          {`${formatLabel ? `${formatLabel} · ` : ''}${
+            current ? matchStateLabel(current.state) : 'Partida'
+          }${current?.court ? '' : ' · local definido na reserva'}`}
         </Txt>
       </Card>
       <CourtInfoCard

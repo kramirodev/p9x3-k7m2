@@ -96,6 +96,10 @@ def test_non_participant_gets_not_found(api: TestClient, db_session: Session) ->
     token = make_token(db_session, outsider)
 
     assert api.get(f"/api/v1/matches/{match.id}/result", headers=bearer(token)).status_code == 404
+    assert (
+        api.get(f"/api/v1/matches/{match.id}/result-reports", headers=bearer(token)).status_code
+        == 404
+    )
     assert post_report(api, token, match.id).status_code == 404
 
 
@@ -138,6 +142,25 @@ def test_participant_submits_and_reads_own_vote(api: TestClient, db_session: Ses
     duplicate = post_report(api, token, match.id, key="key-2")
     assert duplicate.status_code == 409
     assert duplicate.json() == {"detail": {"code": "result_report_already_submitted"}}
+
+
+def test_participant_reads_other_participants_votes(api: TestClient, db_session: Session) -> None:
+    match, users, _, _ = setup_open_round(db_session)
+    first_token = make_token(db_session, users[0])
+    second_token = make_token(db_session, users[1])
+    assert post_report(api, first_token, match.id, outcome="TEAM_1").status_code == 201
+    assert post_report(api, second_token, match.id, outcome="DRAW", key="key-2").status_code == 201
+
+    reports = api.get(f"/api/v1/matches/{match.id}/result-reports", headers=bearer(second_token))
+    assert reports.status_code == 200
+    body = reports.json()
+    assert body["round"] == 1
+    by_user = {item.user_id: item for item in _participants(db_session, match.id)}
+    outcomes = {item["participant_id"]: item["outcome"] for item in body["reports"]}
+    assert outcomes == {
+        str(by_user[users[0]].id): "TEAM_1",
+        str(by_user[users[1]].id): "DRAW",
+    }
 
 
 def test_idempotency_key_is_required(api: TestClient, db_session: Session) -> None:

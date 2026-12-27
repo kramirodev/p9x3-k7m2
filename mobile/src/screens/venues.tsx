@@ -11,6 +11,7 @@ import type {
   Booking,
   BookingPayment as BookingPaymentData,
   MatchSummary,
+  ResultReports,
   ResultView,
   Substitute,
   VenueAvailability,
@@ -26,9 +27,16 @@ import {
   canConfirmCaptainNow,
   canContestResult,
   isResultOutcome,
+  matchStateLabel,
   resultOutcomeAt,
   resultOutcomeIndex,
+  resultOutcomeLabel,
+  resultRoundLabel,
+  resultStateLabel,
+  resultStateTone,
+  resultVoteOptionLabel,
   resultVoteRoute,
+  resultVoteText,
   shouldConfirmCaptain,
 } from '../state/results';
 import { matchOriginDetailLabel, matchOriginLabel } from '../state/matchOrigin';
@@ -2676,57 +2684,64 @@ function ResultSelection({
   second?: boolean;
 }) {
   const { palette, dark } = useTheme();
-  const items = second
-    ? [{ title: 'Time A' }, { title: 'Empate' }, { title: 'Time B' }]
-    : [{ title: 'Time A venceu' }, { title: 'Empate' }, { title: 'Time B venceu' }];
+  const selectedColor = dark ? palette.brand : palette.ink;
   return (
-    <View style={{ gap: 8 }}>
-      {items.map((item, index) => (
-        <Card
-          key={item.title}
-          onPress={() => setSelected(index)}
-          style={{
-            borderColor: selected === index ? palette.ink : palette.line,
-            borderWidth: selected === index ? 2 : 1.5,
-          }}
-        >
-          <Row between>
-            <Txt variant="h3">{item.title}</Txt>
+    <Card padding={0}>
+      {[0, 1, 2].map((index) => {
+        const active = selected === index;
+        return (
+          <Pressable
+            key={index}
+            onPress={() => setSelected(index)}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: active }}
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              minHeight: 54,
+              paddingHorizontal: 16,
+              paddingVertical: 12,
+              borderBottomWidth: index === 2 ? 0 : 1,
+              borderBottomColor: palette.line,
+              opacity: pressed ? 0.7 : 1,
+            })}
+          >
+            <Txt variant={active ? 'h3' : 'sub'}>{resultVoteOptionLabel(index, second)}</Txt>
             <View
               style={{
-                width: 20,
-                height: 20,
-                borderRadius: 10,
+                width: 22,
+                height: 22,
+                borderRadius: 11,
                 borderWidth: 2,
-                borderColor:
-                  selected === index ? (dark ? palette.brand : palette.ink) : palette.lineStrong,
-                backgroundColor:
-                  selected === index ? (dark ? palette.brand : palette.ink) : palette.surface,
+                borderColor: active ? selectedColor : palette.lineStrong,
+                backgroundColor: active ? selectedColor : 'transparent',
                 alignItems: 'center',
                 justifyContent: 'center',
               }}
             >
-              {selected === index ? (
-                <Text
+              {active ? (
+                <View
                   style={{
-                    color: dark ? palette.brandInk : palette.onInk,
-                    fontSize: 12,
-                    fontWeight: '900',
+                    width: 8,
+                    height: 8,
+                    borderRadius: 4,
+                    backgroundColor: dark ? palette.brandInk : palette.onInk,
                   }}
-                >
-                  ✓
-                </Text>
+                />
               ) : null}
             </View>
-          </Row>
-        </Card>
-      ))}
-    </View>
+          </Pressable>
+        );
+      })}
+    </Card>
   );
 }
 
 function ResultVoteScreen({ secondRoundOnly = false }: { secondRoundOnly?: boolean }) {
   const nav = useNav();
+  const { palette } = useTheme();
   const { session, matches, primaryFormatId, loadRating } = useApp();
   const paramMatchId = typeof nav.params.matchId === 'string' ? nav.params.matchId : null;
   const matchId = paramMatchId;
@@ -2776,9 +2791,12 @@ function ResultVoteScreen({ secondRoundOnly = false }: { secondRoundOnly?: boole
     return <MatchNotFound />;
   }
 
+  const secondRound = secondRoundOnly || result?.round === 2;
+  const title = secondRound ? 'Segunda votação' : 'Como foi a partida?';
+
   if (loading) {
     return (
-      <Page brandHeader title={secondRoundOnly ? 'Segunda rodada' : 'Como foi a partida?'}>
+      <Page brandHeader title={title}>
         <SkeletonSwap
           loading
           skeleton={<LoadingState label="Consultando o resultado." variant="cards" />}
@@ -2791,11 +2809,11 @@ function ResultVoteScreen({ secondRoundOnly = false }: { secondRoundOnly?: boole
 
   if (!result) {
     return (
-      <Page brandHeader title={secondRoundOnly ? 'Segunda rodada' : 'Como foi a partida?'}>
+      <Page brandHeader title={title}>
         <StateScreen
           icon="alert"
           title="Resultado indisponível"
-          text="Não foi possível consultar o estado do resultado no servidor."
+          text="Não foi possível consultar o estado do resultado agora."
           actions={
             <Btn tone="primary" onPress={() => nav.replace('matches')}>
               Ver partidas
@@ -2811,10 +2829,10 @@ function ResultVoteScreen({ secondRoundOnly = false }: { secondRoundOnly?: boole
   const roundOpen = result.round_status === 'OPEN';
   if (secondRoundOnly && !isSecondRound) {
     return (
-      <Page brandHeader title="Segunda rodada">
+      <Page brandHeader title="Segunda votação">
         <StateScreen
           icon="clock"
-          title="Segunda rodada não está aberta"
+          title="Segunda votação não está aberta"
           text={
             roundOpen
               ? 'A votação atual é da primeira rodada. Abra o resultado para continuar.'
@@ -2835,7 +2853,7 @@ function ResultVoteScreen({ secondRoundOnly = false }: { secondRoundOnly?: boole
 
   if (!result.can_vote || !roundOpen) {
     return (
-      <Page brandHeader title={isSecondRound ? 'Segunda rodada' : 'Como foi a partida?'}>
+      <Page brandHeader title={title}>
         <StateScreen
           icon="clock"
           title={
@@ -2850,7 +2868,7 @@ function ResultVoteScreen({ secondRoundOnly = false }: { secondRoundOnly?: boole
               ? 'O prazo desta rodada terminou. O resultado consolidado aparece na tela de resultado.'
               : result.my_vote
                 ? 'Você já enviou seu voto desta rodada.'
-                : 'O servidor não liberou a votação para você nesta rodada.'
+                : 'A votação não está liberada para você nesta rodada.'
           }
           actions={
             <Btn
@@ -2900,32 +2918,37 @@ function ResultVoteScreen({ secondRoundOnly = false }: { secondRoundOnly?: boole
     }
   };
 
+  const subtitle = [
+    match ? shortDateTime(match.scheduled_start_at) : null,
+    resultRoundLabel(round),
+    `termina às ${result.deadline ? timeOnly(result.deadline) : '--:--'}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
   return (
-    <Page brandHeader title={isSecondRound ? 'Segunda rodada' : 'Como foi a partida?'}>
-      <Txt variant="lead">
-        {match
-          ? `${shortDateTime(match.scheduled_start_at)} · ${match.state.replaceAll('_', ' ')}`
-          : `Rodada ${round}`}
-      </Txt>
+    <Page brandHeader title={title}>
+      <View style={{ gap: 4 }}>
+        <Text
+          style={{
+            fontFamily: displayFamily,
+            fontSize: 36,
+            lineHeight: 36,
+            letterSpacing: -0.6,
+            color: palette.ink,
+          }}
+        >
+          {title}
+        </Text>
+        <Txt variant="tiny">{subtitle}</Txt>
+      </View>
       {isSecondRound ? (
-        <Card tone="orange">
-          <Txt variant="h3">A primeira votação não fechou um resultado único</Txt>
-          <Txt variant="tiny" style={{ marginTop: 6 }}>
-            O histórico anterior foi preservado. Escolha novamente; você pode confirmar ou corrigir
-            até o prazo.
-          </Txt>
-        </Card>
+        <InlineNotice tone="orange" icon="info">
+          A primeira votação não fechou um resultado único. Escolha novamente.
+        </InlineNotice>
       ) : null}
       <ResultSelection selected={selected} setSelected={setSelected} second={isSecondRound} />
-      <TimerCard
-        label={isSecondRound ? 'Segunda rodada' : 'Prazo de relato'}
-        value={result.deadline ? timeOnly(result.deadline) : '--:--'}
-        note={isSecondRound ? `rodada 2 · sem terceira rodada` : `rodada ${round}`}
-        tone="on"
-      />
-      <Notice tone="blue" icon="info">
-        Votos são visíveis aos participantes.
-      </Notice>
+      <Txt variant="tiny">Votos são visíveis aos participantes.</Txt>
       <Btn tone="primary" onPress={() => void submit()} disabled={busy}>
         {busy ? 'Enviando…' : isSecondRound ? 'Confirmar voto' : 'Enviar voto'}
       </Btn>
@@ -3039,7 +3062,7 @@ function Dispute() {
       }
       setBusy(false);
       setReloadTick((tick) => tick + 1);
-      nav.toast('Não foi possível confirmar a evidência no servidor. Recarregando o estado.');
+      nav.toast('Não foi possível confirmar a evidência agora. Recarregando o estado.');
     } catch (error) {
       if (error instanceof ApiError && error.code === 'evidence_already_submitted') {
         setReloadTick((tick) => tick + 1);
@@ -3077,7 +3100,7 @@ function Dispute() {
         <StateScreen
           icon="alert"
           title="Disputa indisponível"
-          text="Não foi possível consultar o estado do resultado no servidor."
+          text="Não foi possível consultar o estado do resultado agora."
           actions={
             <>
               <Btn
@@ -3138,7 +3161,7 @@ function Dispute() {
           </Txt>
         </Card>
         <Notice tone="blue" icon="shield">
-          Sua evidência é privada e já foi recebida pelo servidor.
+          Sua evidência é privada e foi registrada.
         </Notice>
         <Btn
           tone="primary"
@@ -3168,8 +3191,11 @@ function Dispute() {
         <Txt variant="tiny">1 justificativa por participante</Txt>
         <Txt variant="tiny">{text.length} / 2.000</Txt>
       </Row>
+      <InlineNotice tone="blue" icon="shield">
+        Sua evidência é privada e não aparece para os outros participantes.
+      </InlineNotice>
       <Check checked={understood} onChange={setUnderstood}>
-        Entendo e quero enviar esta justificativa.
+        Entendo e quero enviar.
       </Check>
       <Btn
         tone="primary"
@@ -3184,6 +3210,7 @@ function Dispute() {
 
 function ResultReview() {
   const nav = useNav();
+  const { palette } = useTheme();
   const { session, matches, primaryFormatId, loadRating } = useApp();
   const matchId = typeof nav.params.matchId === 'string' ? nav.params.matchId : null;
   const [result, setResult] = useState<ResultView | null>(null);
@@ -3191,14 +3218,25 @@ function ResultReview() {
   const [notFound, setNotFound] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
   const [confirming, setConfirming] = useState(false);
+  const [reportsState, setReportsState] = useState<{
+    key: string;
+    status: 'ready' | 'failed';
+    data: ResultReports | null;
+  } | null>(null);
+  const reportsKey = session && matchId ? `${matchId}:${reloadTick}` : null;
+  const reportsLoading = !!reportsKey && reportsState?.key !== reportsKey;
+  const reportsFailed = reportsState?.key === reportsKey && reportsState?.status === 'failed';
+  const reports =
+    reportsState?.key === reportsKey && reportsState?.status === 'ready' ? reportsState.data : null;
   const reviewMatch = matchId ? (matches.find((item) => item.id === matchId) ?? null) : null;
   const casualClosedLobby = !!reviewMatch?.closed_lobby_id;
   const ratingRefreshedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (!session || !matchId) {
+    if (!session || !matchId || !reportsKey) {
       return;
     }
     let active = true;
+    const key = reportsKey;
     api.results
       .get(session.accessToken, matchId)
       .then((value) => {
@@ -3220,10 +3258,22 @@ function ResultReview() {
           setLoading(false);
         }
       });
+    api.results
+      .reports(session.accessToken, matchId)
+      .then((value) => {
+        if (active) {
+          setReportsState({ key, status: 'ready', data: value });
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setReportsState({ key, status: 'failed', data: null });
+        }
+      });
     return () => {
       active = false;
     };
-  }, [matchId, reloadTick, session]);
+  }, [matchId, reloadTick, reportsKey, session]);
 
   // Resultado final confirmado: relê o rating do servidor (força rede) para a
   // cerimônia pós-partida comparar com o último valor confirmado. Lobby
@@ -3278,6 +3328,11 @@ function ResultReview() {
   const votes = result.aggregate?.valid_votes ?? result.valid_votes;
   const voteRoute = resultVoteRoute(result);
   const contestOpen = canContestResult(result);
+  const confirmReady = canConfirmCaptainNow(result);
+  const finalOutcome = resultOutcomeLabel(result.final_result);
+  const stateLabel = resultStateLabel(result.state);
+  const stateTone = resultStateTone(result.state);
+  const voteActionLabel = result.round === 2 ? 'Votar na segunda rodada' : 'Relatar resultado';
   const confirmCaptain = async () => {
     if (!session || !matchId || !result || confirming) {
       return;
@@ -3301,81 +3356,123 @@ function ResultReview() {
   };
   return (
     <Page brandHeader title="Resultado">
-      <SkeletonSwap
-        loading={false}
-        skeleton={<LoadingState label="Consultando o resultado." variant="cards" />}
-      >
-        <StateScreen
-          icon={result.final_result ? 'check' : 'clock'}
-          title={result.final_result ? 'Resultado final' : 'Resultado em análise'}
-          text={
-            result.final_result
-              ? `Resultado: ${result.final_result.replaceAll('_', ' ')}.`
-              : 'A partida não altera a divisão até a decisão.'
-          }
-          actions={
-            <View style={{ gap: 8, alignSelf: 'stretch' }}>
-              {voteRoute ? (
-                <Btn
-                  tone="primary"
-                  onPress={() => nav.go(voteRoute, matchId ? { matchId } : undefined)}
-                >
-                  {result.round === 2 ? 'Votar na segunda rodada' : 'Relatar resultado'}
-                </Btn>
-              ) : (
-                <Btn tone="primary" go="matches">
-                  Ver partidas
-                </Btn>
-              )}
-              {contestOpen && matchId ? (
-                <Btn tone="ghost" onPress={() => nav.go('dispute', { matchId })}>
-                  Contestar resultado
-                </Btn>
-              ) : null}
-              {contestOpen ? (
-                <Btn tone="ghost" go="support">
-                  Falar sobre a disputa
-                </Btn>
-              ) : null}
-            </View>
-          }
-        />
-        <Card>
-          <Kv label="Status" value={result.state.replaceAll('_', ' ')} />
-          <Kv label="Rodada" value={result.round != null ? String(result.round) : '—'} />
-          <Kv label="Prazo" value={result.deadline ? shortDateTime(result.deadline) : '—'} />
-          <Kv label="Votos válidos" value={votes != null ? String(votes) : 'não divulgado'} />
-          <Kv
-            label="Seu voto"
-            value={result.my_vote ? result.my_vote.outcome.replaceAll('_', ' ') : 'não registrado'}
-          />
-        </Card>
-        {canConfirmCaptainNow(result) ? (
-          <Card>
-            <Txt variant="h3">Confirmação do capitão</Txt>
-            <Txt variant="tiny" style={{ marginTop: 4 }}>
-              Como capitão, confirme o resultado desta rodada. A confirmação é um registro separado
-              e não conta como voto adicional.
-            </Txt>
-            <Btn tone="primary" onPress={() => void confirmCaptain()} disabled={confirming}>
-              {confirming ? 'Confirmando…' : 'Confirmar resultado como capitão'}
-            </Btn>
-          </Card>
-        ) : result.my_confirmation ? (
-          <Notice tone="blue" icon="check">
-            {`Confirmação do capitão registrada: ${result.my_confirmation.outcome.replaceAll('_', ' ')}.`}
-          </Notice>
+      <View style={{ gap: 4 }}>
+        <Row between gap={10}>
+          <Text
+            style={{
+              fontFamily: displayFamily,
+              fontSize: 40,
+              lineHeight: 38,
+              letterSpacing: -0.8,
+              textTransform: 'uppercase',
+              color: palette.ink,
+            }}
+          >
+            Resultado
+          </Text>
+          <Badge tone={stateTone}>{stateLabel}</Badge>
+        </Row>
+        <Text
+          style={{
+            fontFamily: displayFamily,
+            fontSize: 30,
+            lineHeight: 30,
+            letterSpacing: -0.4,
+            color: finalOutcome ? palette.ink : palette.muted,
+          }}
+        >
+          {finalOutcome ?? 'Resultado em análise'}
+        </Text>
+        {!finalOutcome ? (
+          <Txt variant="tiny">A partida não altera sua divisão até a decisão.</Txt>
         ) : null}
-        {!result.final_result ? (
-          <Notice tone="blue" icon="shield">
-            Evidências e votos de terceiros não são expostos.
-          </Notice>
-        ) : casualClosedLobby ? (
-          <Notice tone="blue" icon="info">
-            {CASUAL_NO_OP_NOTICE}
-          </Notice>
+      </View>
+
+      <View style={{ gap: 8 }}>
+        {confirmReady ? (
+          <Btn tone="primary" onPress={() => void confirmCaptain()} disabled={confirming}>
+            {confirming ? 'Confirmando…' : 'Confirmar resultado como capitão'}
+          </Btn>
+        ) : voteRoute ? (
+          <Btn tone="primary" onPress={() => nav.go(voteRoute, { matchId })}>
+            {voteActionLabel}
+          </Btn>
+        ) : (
+          <Btn tone="primary" go="matches">
+            Ver partidas
+          </Btn>
+        )}
+        {confirmReady && voteRoute ? (
+          <Btn tone="ghost" onPress={() => nav.go(voteRoute, { matchId })}>
+            {voteActionLabel}
+          </Btn>
         ) : null}
-      </SkeletonSwap>
+        {confirmReady ? (
+          <Txt variant="tiny">
+            A confirmação do capitão é um registro separado e não conta como voto adicional.
+          </Txt>
+        ) : null}
+        {contestOpen ? (
+          <Btn tone="ghost" onPress={() => nav.go('dispute', { matchId })}>
+            Contestar resultado
+          </Btn>
+        ) : null}
+        {result.my_confirmation ? (
+          <Txt variant="tiny">
+            {`Confirmado por você como capitão: ${
+              resultOutcomeLabel(result.my_confirmation.outcome) ?? 'voto registrado'
+            }.`}
+          </Txt>
+        ) : null}
+        <TextBtn muted dense go="support">
+          Falar com suporte
+        </TextBtn>
+      </View>
+
+      <Card>
+        <Kv label="Rodada" value={resultRoundLabel(result.round)} />
+        <Kv label="Prazo" value={result.deadline ? shortDateTime(result.deadline) : '—'} />
+        <Kv label="Votos válidos" value={votes != null ? String(votes) : 'Não divulgado'} />
+        <Kv label="Seu voto" value={resultVoteText(result.my_vote?.outcome)} />
+      </Card>
+
+      <View style={{ gap: 6 }}>
+        <Txt variant="label">Votos dos participantes</Txt>
+        {reportsLoading ? (
+          <Txt variant="tiny">Carregando votos…</Txt>
+        ) : reportsFailed ? (
+          <Row between gap={8}>
+            <Txt variant="tiny">Não foi possível carregar os votos agora.</Txt>
+            <TextBtn muted dense onPress={() => setReloadTick((tick) => tick + 1)}>
+              Tentar novamente
+            </TextBtn>
+          </Row>
+        ) : reports && reports.reports.length > 0 ? (
+          <View>
+            {reports.reports.map((report) => {
+              const outcome = resultOutcomeLabel(report.outcome);
+              return (
+                <PlayerRow
+                  key={report.participant_id}
+                  name={report.display_name ?? 'Participante'}
+                  role={`${report.is_captain ? 'Capitão' : 'Participante'} · ${timeOnly(report.submitted_at)}`}
+                  identity={identityFromSeed(report.participant_id)}
+                  avatarUrl={report.avatar_url}
+                  badge={<Badge tone="blue">{outcome ?? 'Voto registrado'}</Badge>}
+                />
+              );
+            })}
+          </View>
+        ) : (
+          <Txt variant="tiny">Nenhum voto registrado nesta rodada.</Txt>
+        )}
+      </View>
+
+      {result.final_result && casualClosedLobby ? (
+        <Notice tone="blue" icon="info">
+          {CASUAL_NO_OP_NOTICE}
+        </Notice>
+      ) : null}
     </Page>
   );
 }
@@ -3506,17 +3603,6 @@ function Matches() {
     return value.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
   };
 
-  const stateLine = (value: string) => {
-    if (value === 'PENDING_CONFIRMATION') return 'Aguardando confirmação';
-    if (value === 'READY') return 'Confirmada';
-    if (value === 'IN_PROGRESS') return 'Em andamento';
-    if (value === 'RESULT_PENDING') return 'Resultado pendente';
-    if (value === 'DISPUTED') return 'Resultado contestado';
-    if (value === 'FINALIZED') return 'Encerrada';
-    if (value === 'CANCELLED') return 'Cancelada';
-    if (value === 'EXPIRED') return 'Expirada';
-    return 'Anulada';
-  };
   const nextId = sorted.find(
     (match) => !['FINALIZED', 'CANCELLED', 'EXPIRED', 'VOIDED'].includes(match.state),
   )?.id;
@@ -3678,7 +3764,7 @@ function Matches() {
                           color: palette.muted,
                         }}
                       >
-                        {`${dayLabel(match.scheduled_start_at)} · ${stateLine(match.state)}`}
+                        {`${dayLabel(match.scheduled_start_at)} · ${matchStateLabel(match.state)}`}
                       </Text>
                     </View>
                     <Text
@@ -3721,7 +3807,7 @@ function Matches() {
                         }`}
                       </Text>
                       <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
-                        {`${dateOnly(match.scheduled_start_at)} · ${stateLine(match.state)}`}
+                        {`${dateOnly(match.scheduled_start_at)} · ${matchStateLabel(match.state)}`}
                       </Text>
                       {match.court ? (
                         <Text

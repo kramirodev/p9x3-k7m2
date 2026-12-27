@@ -1170,9 +1170,33 @@ export type ResultView = {
     divergence_ratio: number | null;
   } | null;
   captain_confirmations_visible: boolean;
+  captain_confirmations?:
+    | {
+        participant_id: string;
+        team: number;
+        outcome: string;
+        submitted_at: string;
+      }[]
+    | null;
   final_result: string | null;
   dispute_id: string | null;
   review: { pending: boolean; reason: string } | null;
+};
+
+/** Voto efetivo por participante na rodada (`GET /matches/{id}/result-reports`). */
+export type ResultReport = {
+  participant_id: string;
+  display_name: string | null;
+  avatar_url: string | null;
+  outcome: string;
+  is_captain: boolean;
+  submitted_at: string;
+};
+
+export type ResultReports = {
+  round: number;
+  status: string;
+  reports: ResultReport[];
 };
 
 export type ChatMessage = {
