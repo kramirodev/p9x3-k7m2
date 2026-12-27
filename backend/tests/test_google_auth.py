@@ -1,4 +1,4 @@
-"""Login com Google: validação de ID token e vínculo por e-mail (Q-170)."""
+"""Login e cadastro com Google: ID token validado e vínculo por e-mail (Q-170/Q-197)."""
 
 from __future__ import annotations
 
@@ -117,9 +117,55 @@ def _google_settings(**overrides: object) -> Settings:
     return email_settings(**values)
 
 
-def _use_verifier(api: TestClient, verifier: GoogleTokenVerifier) -> None:
-    api.app.dependency_overrides[get_settings] = lambda: _google_settings()
+def _use_verifier(
+    api: TestClient,
+    verifier: GoogleTokenVerifier,
+    **settings_overrides: object,
+) -> None:
+    api.app.dependency_overrides[get_settings] = lambda: _google_settings(**settings_overrides)
     api.app.dependency_overrides[get_google_token_verifier] = lambda: verifier
+
+
+def _post_login(
+    api: TestClient,
+    token: str,
+    *,
+    device_name: str | None = "Aparelho",
+    platform: str = "android",
+    headers: dict[str, str] | None = None,
+):
+    body: dict[str, Any] = {"id_token": token, "platform": platform}
+    if device_name is not None:
+        body["device_name"] = device_name
+    return api.post(
+        "/api/v1/auth/google",
+        json=body,
+        headers=headers or {},
+    )
+
+
+def _post_register(
+    api: TestClient,
+    token: str,
+    *,
+    display_name: str | None = "Nome Informado",
+    device_name: str | None = "Aparelho",
+    platform: str = "android",
+    referral_code: str | None = None,
+    headers: dict[str, str] | None = None,
+):
+    body: dict[str, Any] = {"id_token": token, "platform": platform}
+    if display_name is not None:
+        body["display_name"] = display_name
+    if device_name is not None:
+        body["device_name"] = device_name
+    if referral_code is not None:
+        body["referral_code"] = referral_code
+    return api.post(
+        "/api/v1/auth/google/register",
+        json=body,
+        headers=headers or {},
+    )
 
 
 def test_verifier_accepts_valid_rs256_token_and_caches_jwks() -> None:
@@ -203,32 +249,128 @@ def test_verifier_fails_closed_when_jwks_is_unavailable() -> None:
         verifier.verify(_token(_rsa_key()))
 
 
-def test_google_login_creates_verified_account_and_issues_session(
+def test_google_login_new_email_requires_signup_and_does_not_create_account(
     email_api: TestClient,
     db_session: Session,
 ) -> None:
     key = _rsa_key()
     _use_verifier(email_api, _verifier(key))
     token = _token(key)
-    response = email_api.post(
-        "/api/v1/auth/google",
-        json={"id_token": token, "device_name": "Aparelho", "platform": "android"},
+
+    response = _post_login(email_api, token)
+
+    assert response.status_code == 409, response.text
+    detail = response.json()["detail"]
+    assert detail["code"] == "google_signup_required"
+    assert detail["message"]
+    assert token not in response.text
+    assert db_session.scalar(select(func.count()).select_from(User)) == 0
+    assert db_session.scalar(select(func.count()).select_from(UserEmail)) == 0
+    assert db_session.scalar(select(func.count()).select_from(UserProfile)) == 0
+    assert db_session.scalar(select(func.count()).select_from(UserPassword)) == 0
+    events = list(db_session.scalars(select(SecurityEvent)))
+    failed = [event for event in events if event.event_type == "auth.google_login_failed"]
+    assert any(
+        event.details.get("reason") == "signup_required"
+        and event.details.get("surface") == "android"
+        for event in failed
     )
+    for event in events:
+        assert token not in str(event.details)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "code"),
+    [
+        ({"signup_mode": "closed"}, "signup_closed"),
+        ({"allow_email_registration": False}, "email_registration_disabled"),
+    ],
+)
+def test_google_login_new_email_respects_signup_closed_and_disabled(
+    email_api: TestClient,
+    db_session: Session,
+    overrides: dict[str, object],
+    code: str,
+) -> None:
+    key = _rsa_key()
+    _use_verifier(email_api, _verifier(key), **overrides)
+    token = _token(key)
+
+    response = _post_login(email_api, token)
+
+    assert response.status_code == 403, response.text
+    assert response.json() == {"detail": {"code": code}}
+    assert db_session.scalar(select(func.count()).select_from(User)) == 0
+
+
+def test_google_login_existing_account_still_logs_in_when_signup_is_closed(
+    email_api: TestClient,
+    db_session: Session,
+) -> None:
+    user_id, _ = seed_user_with_email(db_session, "fechado@gmail.com")
+    db_session.commit()
+    key = _rsa_key()
+    _use_verifier(email_api, _verifier(key), signup_mode="closed")
+    token = _token(key, claims=_claims(email="fechado@gmail.com"))
+
+    response = _post_login(email_api, token)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["token_type"] == "bearer"
+    assert body["user"]["id"] == str(user_id)
+    assert len(active_sessions(db_session, user_id)) == 1
+
+
+def test_google_login_restricted_account_returns_403(
+    email_api: TestClient,
+    db_session: Session,
+) -> None:
+    user_id, _ = seed_user_with_email(db_session, "suspenso@gmail.com", status="suspended")
+    db_session.commit()
+    key = _rsa_key()
+    _use_verifier(email_api, _verifier(key))
+    token = _token(key, claims=_claims(email="suspenso@gmail.com"))
+
+    response = _post_login(email_api, token)
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": {"code": "account_restricted"}}
+    assert len(active_sessions(db_session, user_id)) == 0
+
+
+def test_google_register_creates_verified_account_with_informed_name(
+    email_api: TestClient,
+    db_session: Session,
+) -> None:
+    key = _rsa_key()
+    _use_verifier(email_api, _verifier(key))
+    token = _token(key, claims=_claims(aud=ANDROID_CLIENT_ID, name="Nome do Google"))
+
+    response = _post_register(
+        email_api,
+        token,
+        display_name="  Nome   Informado ",
+        device_name="Aparelho",
+        platform="android",
+    )
+
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["token_type"] == "bearer"
     assert body["user"]["status"] == "active"
+    assert body["access_token"] and body["refresh_token"]
     assert token not in response.text
 
-    user_id = body["user"]["id"]
-    user = db_session.get(User, uuid.UUID(user_id))
+    user_id = uuid.UUID(body["user"]["id"])
+    user = db_session.get(User, user_id)
     assert user is not None and user.status == "active"
     credential = db_session.scalar(select(UserEmail).where(UserEmail.user_id == user.id))
     assert credential is not None
     assert credential.email_normalized == "jogador.google@example.com"
     assert credential.verified_at is not None
-    assert db_session.get(UserProfile, user.id) is not None
-    assert db_session.get(UserProfile, user.id).display_name == "JOGADOR GOOGLE"
+    profile = db_session.get(UserProfile, user.id)
+    assert profile is not None and profile.display_name == "NOME INFORMADO"
     assert db_session.get(UserPassword, user.id) is None
     assert len(active_sessions(db_session, user.id)) == 1
 
@@ -237,7 +379,274 @@ def test_google_login_creates_verified_account_and_issues_session(
         headers={"Authorization": f"Bearer {body['access_token']}"},
     )
     assert me.status_code == 200
-    assert me.json()["id"] == user_id
+    assert me.json()["id"] == str(user_id)
+
+    events = list(db_session.scalars(select(SecurityEvent)))
+    registered = [e for e in events if e.event_type == "auth.google_registration_completed"]
+    assert registered
+    assert registered[-1].details.get("surface") == "android"
+    for event in events:
+        assert token not in str(event.details)
+        assert "jogador.google@example.com" not in str(event.details)
+
+
+def test_google_register_duplicate_submit_is_idempotent_login(
+    email_api: TestClient,
+    db_session: Session,
+) -> None:
+    key = _rsa_key()
+    _use_verifier(email_api, _verifier(key))
+    token = _token(key)
+
+    first = _post_register(email_api, token, display_name="Nome Informado")
+    assert first.status_code == 200, first.text
+    second = _post_register(email_api, token, display_name="Outro Nome")
+
+    assert second.status_code == 200, second.text
+    assert second.json()["user"]["id"] == first.json()["user"]["id"]
+    assert db_session.scalar(select(func.count()).select_from(User)) == 1
+    assert db_session.scalar(select(func.count()).select_from(UserEmail)) == 1
+    user_id = uuid.UUID(first.json()["user"]["id"])
+    profile = db_session.get(UserProfile, user_id)
+    assert profile is not None and profile.display_name == "NOME INFORMADO"
+    assert len(active_sessions(db_session, user_id)) == 2
+    event_types = list(db_session.scalars(select(SecurityEvent.event_type)))
+    assert event_types.count("auth.google_registration_completed") == 1
+    assert "auth.google_login_completed" in event_types
+
+
+def test_google_register_existing_account_from_email_login_is_idempotent(
+    email_api: TestClient,
+    db_session: Session,
+) -> None:
+    user_id, _ = seed_user_with_email(db_session, "existente@gmail.com")
+    db_session.commit()
+    key = _rsa_key()
+    _use_verifier(email_api, _verifier(key))
+    token = _token(key, claims=_claims(email="Existente@Gmail.com", sub="google-sub-2"))
+
+    response = _post_register(email_api, token, display_name="Nome Novo")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["user"]["id"] == str(user_id)
+    assert db_session.scalar(select(func.count()).select_from(User)) == 1
+    assert db_session.scalar(select(func.count()).select_from(UserEmail)) == 1
+    assert db_session.get(UserPassword, user_id) is not None
+    assert db_session.scalar(select(func.count()).select_from(UserProfile)) == 0
+
+
+@pytest.mark.parametrize(
+    "claims",
+    [
+        {"aud": "cliente-errado.apps.googleusercontent.com"},
+        {"email_verified": False},
+        {"email": ""},
+    ],
+)
+def test_google_register_rejects_invalid_token_claims_without_creating_account(
+    email_api: TestClient,
+    db_session: Session,
+    claims: dict[str, Any],
+) -> None:
+    key = _rsa_key()
+    _use_verifier(email_api, _verifier(key))
+    token = _token(key, claims=_claims(**claims))
+
+    response = _post_register(email_api, token)
+
+    assert response.status_code == 401
+    assert response.json() == {"detail": {"code": "invalid_google_token"}}
+    assert token not in response.text
+    assert db_session.scalar(select(func.count()).select_from(User)) == 0
+    events = list(db_session.scalars(select(SecurityEvent)))
+    assert any(
+        event.event_type == "auth.google_login_failed"
+        and event.details.get("reason") == "invalid_token"
+        for event in events
+    )
+    for event in events:
+        assert token not in str(event.details)
+
+
+def test_google_register_rejects_invalid_signature(
+    email_api: TestClient,
+    db_session: Session,
+) -> None:
+    key = _rsa_key()
+    _use_verifier(email_api, _verifier(key))
+    token = _token(_rsa_key())
+
+    response = _post_register(email_api, token)
+
+    assert response.status_code == 401
+    assert response.json() == {"detail": {"code": "invalid_google_token"}}
+    assert db_session.scalar(select(func.count()).select_from(User)) == 0
+
+
+@pytest.mark.parametrize("display_name", ["", "   ", "Ab", "A" * 61])
+def test_google_register_rejects_empty_or_invalid_display_name(
+    email_api: TestClient,
+    db_session: Session,
+    display_name: str,
+) -> None:
+    key = _rsa_key()
+    _use_verifier(email_api, _verifier(key))
+    token = _token(key)
+
+    response = _post_register(email_api, token, display_name=display_name)
+
+    assert response.status_code == 422, response.text
+    assert db_session.scalar(select(func.count()).select_from(User)) == 0
+
+
+def test_google_register_requires_display_name_field(
+    email_api: TestClient,
+    db_session: Session,
+) -> None:
+    key = _rsa_key()
+    _use_verifier(email_api, _verifier(key))
+    token = _token(key)
+
+    response = _post_register(email_api, token, display_name=None)
+
+    assert response.status_code == 422
+    assert db_session.scalar(select(func.count()).select_from(User)) == 0
+
+
+@pytest.mark.parametrize(
+    ("overrides", "code"),
+    [
+        ({"signup_mode": "closed"}, "signup_closed"),
+        ({"allow_email_registration": False}, "email_registration_disabled"),
+    ],
+)
+def test_google_register_respects_signup_closed_and_disabled(
+    email_api: TestClient,
+    db_session: Session,
+    overrides: dict[str, object],
+    code: str,
+) -> None:
+    key = _rsa_key()
+    _use_verifier(email_api, _verifier(key), **overrides)
+    token = _token(key)
+
+    response = _post_register(email_api, token)
+
+    assert response.status_code == 403, response.text
+    assert response.json() == {"detail": {"code": code}}
+    assert db_session.scalar(select(func.count()).select_from(User)) == 0
+
+
+def test_google_register_success_does_not_reuse_google_name(
+    email_api: TestClient,
+    db_session: Session,
+) -> None:
+    key = _rsa_key()
+    _use_verifier(email_api, _verifier(key))
+    token = _token(key, claims=_claims(name="Nome Que Nao Deve Ser Usado"))
+
+    response = _post_register(email_api, token, display_name="Nome Escolhido")
+
+    assert response.status_code == 200, response.text
+    user_id = uuid.UUID(response.json()["user"]["id"])
+    profile = db_session.get(UserProfile, user_id)
+    assert profile is not None and profile.display_name == "NOME ESCOLHIDO"
+
+
+def test_google_register_restricted_account_returns_403(
+    email_api: TestClient,
+    db_session: Session,
+) -> None:
+    user_id, _ = seed_user_with_email(db_session, "suspenso@gmail.com", status="suspended")
+    db_session.commit()
+    key = _rsa_key()
+    _use_verifier(email_api, _verifier(key))
+    token = _token(key, claims=_claims(email="suspenso@gmail.com"))
+
+    response = _post_register(email_api, token)
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": {"code": "account_restricted"}}
+    assert len(active_sessions(db_session, user_id)) == 0
+    events = list(db_session.scalars(select(SecurityEvent)))
+    assert any(
+        event.event_type == "auth.google_login_failed"
+        and event.details.get("reason") == "account_restricted"
+        for event in events
+    )
+
+
+def test_google_register_rate_limited_by_login_ip_limit(
+    email_api: TestClient,
+    db_session: Session,
+) -> None:
+    key = _rsa_key()
+    _use_verifier(email_api, _verifier(key), google_login_max_per_ip=1)
+    token = _token(key)
+
+    first = _post_register(email_api, token)
+    assert first.status_code == 200, first.text
+
+    second = _post_register(email_api, token)
+    assert second.status_code == 429
+    assert second.json() == {"detail": {"code": "rate_limited"}}
+    assert second.headers.get("Retry-After")
+    assert db_session.scalar(select(func.count()).select_from(User)) == 1
+
+
+def test_google_register_rate_limited_by_signup_ip_limit(
+    email_api: TestClient,
+    db_session: Session,
+) -> None:
+    key = _rsa_key()
+    _use_verifier(email_api, _verifier(key), signup_max_per_ip_per_day=1)
+    token = _token(key)
+
+    first = _post_register(email_api, token)
+    assert first.status_code == 200, first.text
+
+    second = _post_register(email_api, token)
+    assert second.status_code == 429
+    assert second.json() == {"detail": {"code": "rate_limited"}}
+    assert second.headers.get("Retry-After")
+
+
+def test_google_register_accepts_referral_code_and_rejects_invalid_code(
+    email_api: TestClient,
+    db_session: Session,
+) -> None:
+    from app.modules.referrals.models import ReferralInvite
+    from app.modules.referrals.service import ensure_code
+
+    referrer_id, _ = seed_user_with_email(db_session, "indicador@example.com")
+    code, _ = ensure_code(db_session, referrer_id)
+    db_session.commit()
+    key = _rsa_key()
+    _use_verifier(email_api, _verifier(key))
+
+    ok_token = _token(key)
+    response = _post_register(email_api, ok_token, referral_code=code.code)
+    assert response.status_code == 200, response.text
+    invitee_id = uuid.UUID(response.json()["user"]["id"])
+    invite = db_session.scalar(
+        select(ReferralInvite).where(ReferralInvite.invitee_user_id == invitee_id)
+    )
+    assert invite is not None
+    assert invite.referrer_user_id == referrer_id
+    assert invite.status == "PENDING"
+
+    bad_token = _token(key, claims=_claims(email="invalido@gmail.com", sub="google-sub-9"))
+    bad = _post_register(email_api, bad_token, referral_code="AAAAAAA2")
+    assert bad.status_code == 422
+    assert bad.json() == {"detail": {"code": "invalid_referral_code"}}
+    assert (
+        db_session.scalar(
+            select(func.count())
+            .select_from(UserEmail)
+            .where(UserEmail.email_normalized == "invalido@gmail.com")
+        )
+        == 0
+    )
 
 
 def test_google_login_existing_email_links_same_account_and_keeps_password_login(
