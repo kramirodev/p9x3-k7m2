@@ -96,7 +96,7 @@ from app.modules.identity.models import User
 from app.modules.identity.sessions import AuthenticatedSession
 from app.modules.organizations.models import Organization, OrganizationVenue
 from app.modules.profile.models import Sport, SportFormat, UserProfile
-from app.modules.venues.models import VenueSpace
+from app.modules.venues.models import VenuePhoto, VenueSpace
 
 router = APIRouter(prefix="/closed-lobbies", tags=["closed-lobbies"])
 
@@ -279,6 +279,9 @@ class CourtCandidateView(BaseModel):
     price_per_seat_cents: int
     tickets_per_seat: int | None
     distance_km: float | None
+    photo_url: str | None
+    starts_at: datetime
+    ends_at: datetime
 
 
 class CourtListView(BaseModel):
@@ -675,7 +678,31 @@ def _price_per_seat(price_cents: int, seats: int) -> int:
     return (price_cents + seats - 1) // seats
 
 
-def _candidate_view(candidate: CourtCandidate, *, seats: int) -> CourtCandidateView:
+def _approved_photo_url(session: Session, venue_id: UUID) -> str | None:
+    """Primeira foto aprovada da quadra, no mesmo contrato de conteúdo do app."""
+
+    photo = session.scalar(
+        select(VenuePhoto)
+        .where(
+            VenuePhoto.organization_venue_id == venue_id,
+            VenuePhoto.status == "APPROVED",
+        )
+        .order_by(VenuePhoto.created_at, VenuePhoto.id)
+        .limit(1)
+    )
+    if photo is None:
+        return None
+    return f"/api/v1/discovery/bookable-venues/{venue_id}/photos/{photo.id}/content"
+
+
+def _candidate_view(
+    session: Session,
+    candidate: CourtCandidate,
+    *,
+    seats: int,
+    starts_at: datetime,
+    ends_at: datetime,
+) -> CourtCandidateView:
     return CourtCandidateView(
         venue_id=candidate.venue.id,
         venue_name=candidate.venue.name,
@@ -687,6 +714,9 @@ def _candidate_view(candidate: CourtCandidate, *, seats: int) -> CourtCandidateV
         price_per_seat_cents=_price_per_seat(candidate.price_cents, seats),
         tickets_per_seat=candidate.tickets_per_seat,
         distance_km=candidate.distance_km,
+        photo_url=_approved_photo_url(session, candidate.venue.id),
+        starts_at=ensure_utc(starts_at),
+        ends_at=ensure_utc(ends_at),
     )
 
 
@@ -716,6 +746,16 @@ def _court_view(
         tickets_per_seat = booking.tickets_per_seat
         seats = booking.seats
 
+    court_info = build_chosen_court_view(
+        session,
+        venue_id=lobby.venue_id,
+        space_id=lobby.space_id,
+        starts_at=lobby.scheduled_start_at,
+        ends_at=lobby.scheduled_end_at,
+    )
+    if court_info is not None and booking is not None:
+        court_info = court_info.model_copy(update={"price_cents": booking.price_cents})
+
     if lobby.venue_id is not None and lobby.space_id is not None:
         venue = session.get(OrganizationVenue, lobby.venue_id)
         space = session.get(VenueSpace, lobby.space_id)
@@ -725,6 +765,11 @@ def _court_view(
         if venue is not None and space is not None:
             is_public = bool(
                 organization is not None and organization.is_platform and venue.is_public
+            )
+            photo_url = (
+                court_info.photos[0].content_url
+                if court_info is not None and court_info.photos
+                else _approved_photo_url(session, venue.id)
             )
             court = CourtCandidateView(
                 venue_id=venue.id,
@@ -737,6 +782,9 @@ def _court_view(
                 price_per_seat_cents=_price_per_seat(price_cents, seats),
                 tickets_per_seat=tickets_per_seat,
                 distance_km=None,
+                photo_url=photo_url,
+                starts_at=ensure_utc(lobby.scheduled_start_at),
+                ends_at=ensure_utc(lobby.scheduled_end_at),
             )
 
     booking_view: CourtBookingView | None = None
@@ -748,16 +796,6 @@ def _court_view(
             price_cents=price_cents,
             tickets_per_seat=tickets_per_seat,
         )
-
-    court_info = build_chosen_court_view(
-        session,
-        venue_id=lobby.venue_id,
-        space_id=lobby.space_id,
-        starts_at=lobby.scheduled_start_at,
-        ends_at=lobby.scheduled_end_at,
-    )
-    if court_info is not None and booking is not None:
-        court_info = court_info.model_copy(update={"price_cents": booking.price_cents})
 
     return ClosedLobbyCourtView(
         lobby_id=lobby.id,
@@ -1352,7 +1390,16 @@ def list_closed_lobby_courts(
         lobby_id=lobby.id,
         category=poll.winning_category or "",
         chooser=cast(Literal["SYSTEM", "USERS"], poll.winning_who_decides),
-        items=[_candidate_view(candidate, seats=seats) for candidate in candidates],
+        items=[
+            _candidate_view(
+                session,
+                candidate,
+                seats=seats,
+                starts_at=lobby.scheduled_start_at,
+                ends_at=lobby.scheduled_end_at,
+            )
+            for candidate in candidates
+        ],
         total=len(candidates),
     )
 

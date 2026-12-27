@@ -11,9 +11,18 @@ export const BETA_COURT_DETAIL =
 
 export type BetaCourtPreference = 'PUBLIC_ONLY' | 'PRIVATE_ONLY' | 'ANY';
 
+/** Aviso único da votação de quadra do lobby fechado no beta (BL-6). */
+export const BETA_LOBBY_POLL_COURT_NOTICE =
+  'No beta, só quadra pública e gratuita pode ser escolhida. A opção Particular fica indisponível.';
+
 /** Beta: privada e "tanto faz" ficam visíveis, mas não podem ser escolhidas. */
 export function betaCourtBlocked(court: string): boolean {
   return court === 'PRIVATE_ONLY' || court === 'ANY';
+}
+
+/** Beta: categorias particulares da votação do lobby ficam visíveis e desabilitadas. */
+export function betaLobbyPollOptionBlocked(option: { is_public?: boolean }): boolean {
+  return option.is_public !== true;
 }
 
 /** Toda busca da beta sai com quadra pública, mesmo que o perfil diga outra coisa. */
