@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -7,6 +8,7 @@ import {
   SEASON_PASS_OFFER_LABEL,
   SEASON_PASS_ONE_PAYMENT_COPY,
   SEASON_PASS_PENDING_LABEL,
+  SEASON_PASS_SAFETY_COPY,
   SEASON_PASS_UNAVAILABLE_COPY,
   entitlementDetail,
   seasonPassAvailability,
@@ -16,6 +18,7 @@ import {
   seasonPassPurchaseErrorCopy,
   seasonPassSourceLabel,
   seasonPassStatusLabel,
+  visiblePassBenefits,
 } from './seasonPass.ts';
 
 const state = {
@@ -56,9 +59,9 @@ test('sem oferta ou com compra desligada o estado é indisponível agora', () =>
   );
 });
 
-test('origem distingue Passe de Elite de assinatura', () => {
-  assert.equal(seasonPassSourceLabel('season_pass'), 'Passe de Elite');
-  assert.equal(seasonPassSourceLabel('subscription'), 'Assinatura');
+test('origem distingue compra do Passe de Elite de assinatura', () => {
+  assert.equal(seasonPassSourceLabel('season_pass'), 'compra');
+  assert.equal(seasonPassSourceLabel('subscription'), 'assinatura');
   assert.equal(seasonPassSourceLabel(null), '—');
 });
 
@@ -123,6 +126,10 @@ test('copy do passe é pagamento único pela temporada inteira, sem valor fixo',
   assert.equal(SEASON_PASS_ONE_PAYMENT_COPY, 'Pagamento único pela temporada inteira.');
   assert.match(SEASON_PASS_ONE_PAYMENT_COPY, /temporada inteira/);
   assert.doesNotMatch(SEASON_PASS_ONE_PAYMENT_COPY, /R\$|\d+,\d{2}|assinatura|mensal/i);
+  assert.equal(
+    SEASON_PASS_SAFETY_COPY,
+    'Pagamento único pela temporada; processado pelo parceiro.',
+  );
 });
 
 test('cada benefício conhecido abre detalhe com o que libera e atalho válido', () => {
@@ -134,12 +141,12 @@ test('cada benefício conhecido abre detalhe com o que libera e atalho válido',
     'cosmetic',
     'advanced_stats',
     'stats',
+    'network',
+    'profile_card',
     'private_lobby',
     'lobby',
     'cep_search',
     'cep',
-    'tickets',
-    'free_tickets',
   ];
   for (const code of aliases) {
     const detail = entitlementDetail(code);
@@ -147,15 +154,22 @@ test('cada benefício conhecido abre detalhe com o que libera e atalho válido',
     assert.ok(detail.summary.length > 12, code);
     assert.ok(detail.example, code);
     assert.ok(detail.action?.route, code);
-    // Copy nunca inventa preço.
-    assert.doesNotMatch(`${detail.summary} ${detail.example}`, /R\$|\d+,\d{2}/, code);
+    // Copy nunca inventa preço nem promete ingressos.
+    assert.doesNotMatch(`${detail.summary} ${detail.example}`, /R\$|\d+,\d{2}|ingressos?/i, code);
   }
   assert.equal(entitlementDetail('season_track').action?.route, 'season-track');
   assert.equal(entitlementDetail('advanced_stats').action?.route, 'network');
+  assert.equal(entitlementDetail('network').title, 'Rede');
   assert.match(entitlementDetail('advanced_stats').summary, /Rede/);
+  assert.equal(entitlementDetail('profile_card').title, 'Cartão de perfil');
+  assert.equal(entitlementDetail('profile_card').action?.route, 'profile-me');
   assert.equal(entitlementDetail('cep_search').action?.route, 'region-cep');
   assert.equal(entitlementDetail('private_lobby').action?.route, 'lobby-create');
-  assert.equal(entitlementDetail('tickets').action?.route, 'wallet');
+  // Códigos legados de ingressos não aparecem na lista do Passe de Elite.
+  assert.deepEqual(visiblePassBenefits(['season_track', 'tickets', 'free_tickets', 'cep_search']), [
+    'season_track',
+    'cep_search',
+  ]);
 });
 
 test('código novo ganha detalhe mínimo, sem atalho e sem função inventada', () => {
@@ -173,6 +187,27 @@ test('benefício Lobby privado descreve a regra real de chave', () => {
   assert.match(detail.example, /Só convidados/);
   assert.match(detail.example, /grátis/);
   assert.equal(detail.action?.route, 'lobby-create');
+});
+
+test('tela do Passe e recibos não misturam rótulos, ingressos ou assinatura mensal', () => {
+  const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+  const passScreen = read('../screens/seasonPass.tsx');
+  const passUi = read('./seasonPass.ts');
+  const catalog = read('../screens/catalog.tsx');
+  assert.match(passScreen, /Válido até/);
+  assert.match(passScreen, /origem:/);
+  assert.match(passScreen, /Comprar o Passe de Elite/);
+  assert.match(passScreen, /SEASON_PASS_SAFETY_COPY/);
+  assert.doesNotMatch(
+    passScreen,
+    /label="Origem"|Vai até|ingressos inclusos|assinatura mensal|Abrir a trilha/,
+  );
+  assert.doesNotMatch(passUi, /TICKETS_BENEFIT|ingressos de recompensa/i);
+  assert.doesNotMatch(catalog, /Ver comprovante|Ingressos usados|assinatura mensal/);
+  assert.match(catalog, /Recibo interno, sem documento fiscal\./);
+  assert.match(catalog, /Passe de Elite ativo até/);
+  assert.match(catalog, /Ver meu Passe de Elite/);
+  assert.match(catalog, /Já paguei/);
 });
 
 test('Passe de Elite cobre os modos de fila; assinatura não', () => {

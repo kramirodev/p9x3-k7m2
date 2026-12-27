@@ -5,7 +5,7 @@ import { useNav, useTheme } from '../state/context';
 import { BottomSheetFrame, useSheetClose } from './BottomSheetFrame';
 import { Badge, Btn, BtnRow, TextBtn, Txt } from './kit';
 import { Icon } from './icons';
-import { entitlementDetail, type SeasonPassBenefitDetail } from './seasonPass';
+import { entitlementDetail, visiblePassBenefits, type SeasonPassBenefitDetail } from './seasonPass';
 import { Text } from './text';
 
 /** Ícones fixos da lista, sem relação com o código do benefício. */
@@ -76,9 +76,10 @@ function BenefitSheet({ code, onClose }: { code: string | null; onClose: () => v
  * Lista de benefícios do Passe. Cada linha abre o detalhe do que libera e,
  * quando existe, o atalho para a função. O sheet fecha no mesmo ponto da tela.
  */
-export function PassBenefitList({ codes }: { codes: string[] }) {
+export function PassBenefitList({ codes: rawCodes }: { codes: readonly string[] }) {
   const { palette } = useTheme();
   const [selected, setSelected] = useState<string | null>(null);
+  const codes = visiblePassBenefits(rawCodes);
 
   return (
     <>

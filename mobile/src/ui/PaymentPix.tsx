@@ -65,6 +65,7 @@ export function PaymentPix({
   qrImageBase64,
   qrImageUri,
   expiresAt,
+  refreshLabel = 'Atualizar status',
 }: {
   payment: PurchasePayment | BookingPayment | null;
   purchaseStatus?: string | null;
@@ -76,6 +77,8 @@ export function PaymentPix({
   qrImageBase64?: string | null;
   qrImageUri?: string | null;
   expiresAt?: string | null;
+  /** Rótulo do botão de conferir pagamento (ex.: "Já paguei" no Passe). */
+  refreshLabel?: string;
 }) {
   const nav = useNav();
   const { palette } = useTheme();
@@ -191,7 +194,7 @@ export function PaymentPix({
       ) : null}
       <View style={{ width: '100%', marginTop: 10 }}>
         <Btn tone="primary" onPress={onRefresh} disabled={refreshing || state !== 'pending'}>
-          {refreshing ? 'Verificando…' : 'Atualizar status'}
+          {refreshing ? 'Verificando…' : refreshLabel}
         </Btn>
       </View>
     </Card>
