@@ -1,19 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Image, Linking, Pressable, View } from 'react-native';
+import { Image, Linking, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import * as Location from 'expo-location';
 
 import { api, apiAssetUrl, ApiError } from '../api/client';
 import type {
   BookableVenue,
   BookableVenueDetail,
+  BookableVenueFormat,
   BookableVenueSpace,
   Booking,
   BookingPayment as BookingPaymentData,
   MatchSummary,
   ResultView,
   Substitute,
+  VenueAvailability,
+  VenueAvailabilitySlot,
 } from '../api/types';
 import { useApp } from '../state/app';
+import { betaMoneyBlocked } from '../state/betaMoney';
 import { lobbyIdFromQueue } from '../state/queueState';
 import { CASUAL_NO_OP_NOTICE } from '../state/ceremonies';
 import { eloFromProgress } from '../state/elo';
@@ -38,6 +42,7 @@ import { useClosedLobbyName } from '../state/useClosedLobbyName';
 import { useNav, useTheme, type Params } from '../state/context';
 import { useActiveInterval } from '../state/useActiveInterval';
 import { IdentityBadge } from '../ui/IdentityBadge';
+import { Appear } from '../ui/Appear';
 import { SkeletonSwap } from '../ui/SkeletonTransition';
 import { CourtInfoCard } from '../ui/CourtInfoCard';
 import { courtVenueLabel } from '../ui/courtInfo';
@@ -91,18 +96,34 @@ import {
 import { formatFamily, referenceBreakdown, TICKET_REFERENCE_CENTS } from '../ui/tickets';
 import { VenueFilterSheet } from '../ui/VenueFilterSheet';
 import {
+  allVenueWeekDays,
+  groupVenueHours,
   normalizeVenueHours,
   VENUE_HOURS_LABEL,
-  venueHourLabel,
-  venueHoursLabel,
+  venueDayWindows,
+  venueTodayHoursLabel,
+  venueWindowsLabel,
+  weekdayInTimeZone,
 } from '../ui/venueHours';
+import {
+  availabilityDayLabel,
+  availabilityDayWindows,
+  availabilitySlotTimeRange,
+  venueAddressLine,
+  venueCardFormatNames,
+  venueDetailFormatNames,
+  venueIsPublic,
+  venueMapUrl,
+  venueOpenStatus,
+  venuePriceLabel,
+  venueTypeLabel,
+} from '../ui/venueDiscovery';
 import {
   DEFAULT_VENUE_FILTERS,
   filterChips,
   filtersEqual,
   formatOptionLabel,
   isDefaultFilters,
-  searchVenues,
   venueFilterParams,
   type VenueFilters,
 } from '../ui/venueFilters';
@@ -110,7 +131,7 @@ import { HonorScreen } from './honor';
 import { Text } from '../ui/text';
 import { Muted, Kicker, ScreenHero } from '../ui/editorial';
 import { NotificationBell } from '../ui/NotificationBell';
-import { displayFamily } from '../ui/theme';
+import { displayFamily, space } from '../ui/theme';
 import type { ScreenDef } from './types';
 
 type ToastNav = {
@@ -179,8 +200,8 @@ function toastError(nav: ToastNav, error: unknown, shortage?: TicketShortage) {
   }
 }
 
-function venueLocation(venue: BookableVenue): string {
-  return [venue.address_line, venue.city, venue.state].filter(Boolean).join(' · ');
+function VenueTypeBadge({ isPublic }: { isPublic: boolean }) {
+  return <Badge tone={isPublic ? 'blue' : 'default'}>{venueTypeLabel(isPublic)}</Badge>;
 }
 
 function ticketCountLabel(count: number): string {
@@ -191,32 +212,43 @@ function ticketsPerSeatLabel(tickets: number): string {
   return `${ticketCountLabel(tickets)}/vaga`;
 }
 
-function PublicVenueBadge() {
-  return (
-    <View accessible accessibilityLabel="Quadra pública" accessibilityRole="text">
-      <Badge tone="blue">Quadra pública</Badge>
-    </View>
-  );
-}
-
 function humanizeBand(code: string): string {
   return code.replaceAll('_', ' ');
 }
 
-const VENUE_PAGE_SIZE = 20;
-const VENUE_SEARCH_PAGE_SIZE = 50;
-/** Limite do conjunto baixado para a busca textual; não há busca no contrato. */
-const VENUE_SEARCH_CAP = 250;
+function slotBandLabel(space: BookableVenueSpace, code: string | null): string | null {
+  if (!code) {
+    return null;
+  }
+  return (
+    space.availability.find((item) => item.band?.code === code)?.band?.label ?? humanizeBand(code)
+  );
+}
 
-export function Venues() {
+function slotDetailLabel(
+  space: BookableVenueSpace,
+  format: BookableVenueFormat | undefined,
+  slot: VenueAvailabilitySlot,
+): string | null {
+  const band = slotBandLabel(space, slot.band_code);
+  const tickets = slot.band_code && format ? format.tickets_by_band[slot.band_code] : undefined;
+  const parts = [band, tickets != null && tickets > 0 ? ticketsPerSeatLabel(tickets) : null].filter(
+    (part): part is string => Boolean(part),
+  );
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+const VENUE_PAGE_SIZE = 20;
+
+export function Venues({ onOpenNetwork }: { onOpenNetwork?: () => void } = {}) {
   const nav = useNav();
+  const { palette } = useTheme();
   const { session, profile, catalog, loadCatalog } = useApp();
   const [data, setData] = useState<{
     key: string;
     venues: BookableVenue[];
     total: number;
     page: number;
-    capped: boolean;
   } | null>(null);
   const [error, setError] = useState<{ key: string; regionRequired: boolean } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -280,62 +312,25 @@ export function Venues() {
     const params = venueFilterParams(effectiveFilters);
     const run = async () => {
       try {
-        if (appliedQuery) {
-          // Busca textual não tem parâmetro no contrato: baixa o conjunto
-          // completo (até o limite declarado) com os filtros do servidor.
-          const collected: BookableVenue[] = [];
-          let pageNumber = 1;
-          let serverTotal = 0;
-          while (collected.length < VENUE_SEARCH_CAP) {
-            const result = await api.discovery.bookableVenues(token, {
-              page: pageNumber,
-              pageSize: VENUE_SEARCH_PAGE_SIZE,
-              city,
-              ...params,
-            });
-            serverTotal = result.total;
-            collected.push(...result.venues);
-            if (
-              result.venues.length === 0 ||
-              collected.length >= serverTotal ||
-              pageNumber * VENUE_SEARCH_PAGE_SIZE >= VENUE_SEARCH_CAP
-            ) {
-              break;
-            }
-            pageNumber += 1;
-          }
-          if (!active || seq !== requestSeq.current) {
-            return;
-          }
-          const venues = collected.slice(0, VENUE_SEARCH_CAP);
-          setData({
-            key: requestKey,
-            venues,
-            total: serverTotal,
-            page: pageNumber,
-            capped: serverTotal > venues.length,
-          });
-        } else {
-          const result = await api.discovery.bookableVenues(token, {
-            page: 1,
-            pageSize: VENUE_PAGE_SIZE,
-            city,
-            ...params,
-          });
-          if (!active || seq !== requestSeq.current) {
-            return;
-          }
-          setData({
-            key: requestKey,
-            venues: result.venues,
-            total: result.total,
-            page: result.page,
-            capped: false,
-          });
+        // Busca no servidor: `q` entra na consulta antes da paginação; os dados
+        // anteriores ficam visíveis até a resposta para a lista não piscar.
+        const result = await api.discovery.bookableVenues(token, {
+          page: 1,
+          pageSize: VENUE_PAGE_SIZE,
+          city,
+          q: appliedQuery || undefined,
+          ...params,
+        });
+        if (!active || seq !== requestSeq.current) {
+          return;
         }
-        if (active && seq === requestSeq.current) {
-          setError(null);
-        }
+        setData({
+          key: requestKey,
+          venues: result.venues,
+          total: result.total,
+          page: result.page,
+        });
+        setError(null);
       } catch (cause) {
         if (!active || seq !== requestSeq.current) {
           return;
@@ -354,12 +349,11 @@ export function Venues() {
 
   const ready = data?.key === requestKey;
   const failed = error?.key === requestKey;
-  const venues = useMemo(() => (data?.key === requestKey ? data.venues : []), [data, requestKey]);
-  const total = ready ? data.total : 0;
-  const page = ready ? data.page : 1;
-  const capped = ready && data.capped;
-  const loading = !ready && !failed;
-  const visible = useMemo(() => searchVenues(venues, appliedQuery), [venues, appliedQuery]);
+  const loading = data === null && !failed;
+  const pending = data !== null && !ready && !failed;
+  const venues = useMemo(() => data?.venues ?? [], [data]);
+  const total = data?.total ?? 0;
+  const page = data?.page ?? 1;
   const chips = useMemo(
     () =>
       filterChips(effectiveFilters, (formatId) => {
@@ -375,8 +369,7 @@ export function Venues() {
     [effectiveFilters, catalog, venues],
   );
   const hasRecorte = appliedQuery !== '' || !isDefaultFilters(effectiveFilters);
-  const examined = appliedQuery ? venues.length : total;
-  const cappedOrderLabel = regionDefined ? 'mais próximas' : 'primeiras';
+  const activeFilterCount = chips.length;
 
   const retry = () => setRetryTick((current) => current + 1);
 
@@ -402,7 +395,7 @@ export function Venues() {
   };
 
   const loadMore = async () => {
-    if (!session || loadMoreLock.current || appliedQuery || !ready) {
+    if (!session || loadMoreLock.current || !ready || loadingMore) {
       return;
     }
     loadMoreLock.current = true;
@@ -413,6 +406,7 @@ export function Venues() {
         page: page + 1,
         pageSize: VENUE_PAGE_SIZE,
         city,
+        q: appliedQuery || undefined,
         ...venueFilterParams(effectiveFilters),
       });
       if (seq !== requestSeq.current) {
@@ -437,16 +431,21 @@ export function Venues() {
   };
 
   return (
-    <Page brandHeader title="Quadras">
+    <Page brandHeader>
       <Row>
         <Input
           value={query}
           onChangeText={setQuery}
           placeholder="Buscar quadra ou bairro"
-          maxLength={60}
+          maxLength={120}
           style={{ flex: 1 }}
         />
-        <TextBtn onPress={() => setSheetOpen(true)}>Filtrar</TextBtn>
+        <TextBtn
+          onPress={() => setSheetOpen(true)}
+          accessibilityLabel={`Filtrar quadras${activeFilterCount ? `, ${activeFilterCount} filtros ativos` : ''}`}
+        >
+          {activeFilterCount ? `Filtrar (${activeFilterCount})` : 'Filtrar'}
+        </TextBtn>
       </Row>
       {chips.length || hasRecorte ? (
         <ChipRow>
@@ -467,16 +466,10 @@ export function Venues() {
           ) : null}
         </ChipRow>
       ) : null}
-      {hasRecorte && !loading && !failed ? (
+      {hasRecorte && !failed ? (
         <Txt variant="tiny">
-          {visible.length} de {examined} quadras
+          {pending ? 'Buscando quadras…' : `${total} ${total === 1 ? 'quadra' : 'quadras'}`}
         </Txt>
-      ) : null}
-      {capped ? (
-        <Notice tone="blue" icon="info">
-          Mostrando as {venues.length} quadras {cappedOrderLabel}. Refine a busca ou os filtros para
-          ver outras.
-        </Notice>
       ) : null}
       <SkeletonSwap
         loading={loading}
@@ -510,101 +503,101 @@ export function Venues() {
               }
             />
           )
-        ) : visible.length ? (
-          visible.map((venue) => (
-            <Card
-              key={venue.id}
-              padding={0}
-              style={{ overflow: 'hidden' }}
-              onPress={() =>
-                nav.go('venue-detail', {
-                  venueId: venue.id,
-                  venueName: venue.name,
-                  venueCity: venue.city,
-                  covered: venue.covered,
-                })
-              }
-            >
-              {venue.photo_url && session ? (
-                <Image
-                  source={{
-                    uri: apiAssetUrl(venue.photo_url),
-                    headers: { Authorization: `Bearer ${session.accessToken}` },
-                  }}
-                  style={{ width: '100%', height: 146 }}
-                  resizeMode="cover"
-                />
-              ) : (
-                <Photo tone={venue.covered ? 'green' : 'orange'} />
-              )}
-              <View style={{ padding: 14 }}>
-                <Row between>
-                  <View
-                    style={{
-                      flex: 1,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 6,
-                      flexWrap: 'wrap',
+        ) : venues.length ? (
+          venues.map((venue) => {
+            const isPublic = venueIsPublic(venue);
+            const status = venueOpenStatus(venue, venue.timezone);
+            const price = venuePriceLabel(venue);
+            const formats = venueCardFormatNames(venue);
+            const address = venueAddressLine(venue);
+            const todayHours = venue.hours?.length
+              ? venueTodayHoursLabel(venue.hours, venue.timezone)
+              : null;
+            return (
+              <Card
+                key={venue.id}
+                padding={0}
+                style={{ overflow: 'hidden' }}
+                onPress={() =>
+                  nav.go('venue-detail', {
+                    venueId: venue.id,
+                    venueName: venue.name,
+                    venueCity: venue.city ?? '',
+                    covered: venue.covered,
+                  })
+                }
+              >
+                {venue.photo_url && session ? (
+                  <Image
+                    source={{
+                      uri: apiAssetUrl(venue.photo_url),
+                      headers: { Authorization: `Bearer ${session.accessToken}` },
                     }}
-                  >
-                    <Txt variant="h3" numberOfLines={2} style={{ flexShrink: 1 }}>
+                    style={{ width: '100%', height: 146 }}
+                    resizeMode="cover"
+                  />
+                ) : (
+                  <Photo tone={venue.covered ? 'green' : 'orange'} />
+                )}
+                <View style={{ padding: 14 }}>
+                  <Row between style={{ alignItems: 'flex-start' }}>
+                    <Txt variant="h3" numberOfLines={2} style={{ flex: 1, flexShrink: 1 }}>
                       {venue.name}
                     </Txt>
-                    {venue.is_public === true ? <PublicVenueBadge /> : null}
-                  </View>
-                  <Badge tone={venue.covered ? 'green' : 'default'}>
-                    {venue.covered ? 'COBERTA' : 'ABERTA'}
-                  </Badge>
-                </Row>
-                <Txt variant="tiny" numberOfLines={2} style={{ marginTop: 3 }}>
-                  {venueLocation(venue) || venue.city}
-                </Txt>
-                {venue.sports?.length ? (
-                  <Txt variant="tiny" numberOfLines={1} style={{ marginTop: 2 }}>
-                    {Array.from(new Set(venue.sports.map((sport) => sport.name))).join(' · ')}
-                  </Txt>
-                ) : null}
-                {venue.hours?.length ? (
-                  <Txt variant="tiny" numberOfLines={2} style={{ marginTop: 2 }}>
-                    {`${VENUE_HOURS_LABEL}: ${venueHoursLabel(venue.hours)}`}
-                  </Txt>
-                ) : null}
-                <Row between style={{ marginTop: 10 }}>
-                  <Txt variant="tiny">
-                    {venue.spaces_count} {venue.spaces_count === 1 ? 'espaço' : 'espaços'}
-                    {venue.distance_km != null ? ` · ${venue.distance_km.toFixed(1)} km` : ''}
-                  </Txt>
-                  {venue.min_tickets == null ? (
-                    <Txt variant="tiny" align="right" style={{ flexShrink: 1, maxWidth: '48%' }}>
-                      Ingressos não configurados
+                    <VenueTypeBadge isPublic={isPublic} />
+                  </Row>
+                  {status ? (
+                    <Text
+                      style={{
+                        fontSize: 12.5,
+                        lineHeight: 17,
+                        fontWeight: '700',
+                        color: venue.open_now ? palette.success : palette.muted,
+                        marginTop: 4,
+                      }}
+                    >
+                      {status}
+                    </Text>
+                  ) : null}
+                  {address ? (
+                    <Txt variant="tiny" numberOfLines={2} style={{ marginTop: 3 }}>
+                      {address}
                     </Txt>
-                  ) : venue.min_tickets === 0 ? null : (
-                    <View style={{ alignItems: 'flex-end', flexShrink: 1, maxWidth: '48%' }}>
-                      <Txt variant="tiny" align="right">
-                        a partir de
+                  ) : null}
+                  {formats.length ? (
+                    <Txt variant="tiny" numberOfLines={1} style={{ marginTop: 2 }}>
+                      {formats.join(' · ')}
+                    </Txt>
+                  ) : null}
+                  {todayHours ? (
+                    <Txt variant="tiny" numberOfLines={1} style={{ marginTop: 2 }}>
+                      {todayHours}
+                    </Txt>
+                  ) : null}
+                  <Row between style={{ marginTop: 10 }}>
+                    <Txt variant="tiny">
+                      {venue.spaces_count} {venue.spaces_count === 1 ? 'espaço' : 'espaços'}
+                      {venue.distance_km != null ? ` · ${venue.distance_km.toFixed(1)} km` : ''}
+                    </Txt>
+                    {price ? (
+                      <Txt
+                        variant="tiny"
+                        weight="800"
+                        align="right"
+                        style={{ flexShrink: 1, maxWidth: '55%' }}
+                      >
+                        {price}
                       </Txt>
-                      <Txt variant="num" align="right" style={{ fontSize: 18 }}>
-                        {ticketCountLabel(venue.min_tickets)}
-                      </Txt>
-                    </View>
-                  )}
-                </Row>
-              </View>
-            </Card>
-          ))
+                    ) : null}
+                  </Row>
+                </View>
+              </Card>
+            );
+          })
         ) : hasRecorte ? (
           <EmptyState
-            title={
-              capped
-                ? `Nenhuma quadra com esses filtros entre as ${venues.length} ${cappedOrderLabel}`
-                : 'Nenhuma quadra com esses filtros'
-            }
-            text={
-              capped
-                ? 'Refine a busca ou os filtros para ver outras quadras.'
-                : 'Ajuste a busca, o esporte, a cobertura ou a distância para ver mais quadras.'
-            }
+            title="Nenhuma quadra com esses filtros"
+            text="Ajuste a busca, o esporte, a cobertura ou a distância para ver mais quadras."
             actions={
               <Btn tone="primary" onPress={clearAll}>
                 Limpar tudo
@@ -613,26 +606,28 @@ export function Venues() {
           />
         ) : (
           <EmptyState
-            title={profile?.region ? 'Nenhuma quadra encontrada' : 'Defina sua região'}
+            title="Nenhuma quadra encontrada"
             text={
               profile?.region
-                ? 'Ainda não há quadras reserváveis nesta região. Tente outra cidade ou volte mais tarde.'
-                : 'Defina sua região para descobrir quadras reserváveis perto de você.'
+                ? 'Ainda não há quadras cadastradas nesta região. Tente outra cidade ou volte mais tarde.'
+                : 'Defina sua região para descobrir quadras perto de você.'
             }
             actions={
-              <Btn tone="primary" go="region">
-                Definir região
-              </Btn>
+              profile?.region ? undefined : (
+                <Btn tone="primary" go="region">
+                  Definir região
+                </Btn>
+              )
             }
           />
         )}
       </SkeletonSwap>
-      {!appliedQuery && !loading && !failed && venues.length < total ? (
+      {!loading && !failed && ready && venues.length < total ? (
         <Btn tone="ghost" onPress={loadMore} disabled={loadingMore}>
           {loadingMore ? 'Carregando…' : 'Carregar mais'}
         </Btn>
       ) : null}
-      <Btn tone="ghost" icon="globe" go="stats">
+      <Btn tone="ghost" icon="globe" onPress={() => onOpenNetwork?.()}>
         Ver rede de quadras
       </Btn>
       <Notice icon="image">Fotos revisadas, sem pessoas.</Notice>
@@ -656,175 +651,415 @@ export function Venues() {
   );
 }
 
-function SpaceBookingCard({
-  space,
-  venueId,
-  venueName,
-  timezone,
-  isPublic,
+function VenuePhotoCarousel({
+  photos,
+  session,
+  covered,
 }: {
-  space: BookableVenueSpace;
-  venueId: string;
-  venueName: string;
-  timezone: string;
-  isPublic: boolean;
+  photos: BookableVenueDetail['photos'];
+  session: { accessToken: string } | null;
+  covered: boolean;
 }) {
-  const nav = useNav();
-  const gate = useBetaMoneyGate();
+  const { width } = useWindowDimensions();
   const { palette } = useTheme();
-  const formats = space.sports.flatMap((sport) => sport.formats);
-  const [formatId, setFormatId] = useState(formats[0]?.id ?? '');
-  const format = formats.find((item) => item.id === formatId) ?? formats[0];
-  const slots = space.next_slots.slice(0, 5);
-  const bandLabel = (code: string) =>
-    space.availability.find((item) => item.band?.code === code)?.band?.label ?? humanizeBand(code);
-  const ticketBands = format
-    ? Object.entries(format.tickets_by_band).filter(([, tickets]) => tickets > 0)
-    : [];
-  const ticketsForBand = (code: string | null | undefined) => {
-    const tickets = code ? format?.tickets_by_band[code] : undefined;
-    return tickets != null && tickets > 0 ? tickets : null;
-  };
-
+  const [active, setActive] = useState(0);
+  const slideWidth = Math.max(1, width - space.screenX * 2);
+  if (!photos.length || !session) {
+    return <Photo tone={covered ? 'green' : 'orange'} />;
+  }
+  const safeActive = Math.min(active, photos.length - 1);
   return (
-    <Card>
-      <Row between>
-        <View style={{ flex: 1 }}>
-          <Txt variant="h3">{space.name}</Txt>
-          <Txt variant="tiny" style={{ marginTop: 3 }}>
-            {space.is_covered ? 'Coberta' : 'Aberta'} · {formats.length} formato(s)
-          </Txt>
-        </View>
-        <Badge tone={space.is_covered ? 'green' : 'default'}>
-          {space.is_covered ? 'COBERTA' : 'ABERTA'}
-        </Badge>
-      </Row>
-
-      {formats.length ? (
-        <>
-          <Txt variant="label" style={{ marginTop: 14 }}>
-            Formato
-          </Txt>
-          <ChipRow style={{ marginTop: 6 }}>
-            {formats.map((item) => (
-              <Chip key={item.id} on={item.id === format?.id} onPress={() => setFormatId(item.id)}>
-                {item.name}
-              </Chip>
-            ))}
-          </ChipRow>
-        </>
-      ) : (
-        <InlineNotice tone="orange" icon="alert" style={{ marginTop: 10 }}>
-          Esta quadra ainda não cadastrou formatos.
-        </InlineNotice>
-      )}
-
-      {!isPublic && ticketBands.length ? (
-        <View style={{ marginTop: 10, flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-          {ticketBands.map(([code, tickets]) => (
-            <Badge key={code}>
-              {bandLabel(code).toUpperCase()} ·{' '}
-              {tickets === 1 ? '1 INGRESSO' : `${tickets} INGRESSOS`}
-            </Badge>
+    <View style={{ gap: 8 }}>
+      <View style={{ borderRadius: 16, overflow: 'hidden', width: slideWidth, height: 190 }}>
+        <ScrollView
+          horizontal
+          pagingEnabled
+          showsHorizontalScrollIndicator={false}
+          onMomentumScrollEnd={(event) => {
+            const next = Math.round(event.nativeEvent.contentOffset.x / slideWidth);
+            if (next >= 0 && next < photos.length) {
+              setActive(next);
+            }
+          }}
+        >
+          {photos.map((photo, index) => (
+            <Image
+              key={photo.id}
+              source={{
+                uri: apiAssetUrl(photo.content_url),
+                headers: { Authorization: `Bearer ${session.accessToken}` },
+              }}
+              style={{ width: slideWidth, height: 190 }}
+              resizeMode="cover"
+              accessibilityLabel={
+                photo.caption
+                  ? `Foto ${index + 1} de ${photos.length}: ${photo.caption}`
+                  : `Foto ${index + 1} de ${photos.length}`
+              }
+            />
+          ))}
+        </ScrollView>
+      </View>
+      {photos.length > 1 ? (
+        <View
+          style={{
+            flexDirection: 'row',
+            justifyContent: 'center',
+            alignItems: 'center',
+            gap: 6,
+          }}
+        >
+          {photos.map((photo, index) => (
+            <View
+              key={photo.id}
+              style={{
+                width: index === safeActive ? 18 : 6,
+                height: 6,
+                borderRadius: 3,
+                backgroundColor: index === safeActive ? palette.ink : palette.line,
+              }}
+            />
           ))}
         </View>
       ) : null}
+    </View>
+  );
+}
 
-      {!isPublic && format && !ticketBands.length ? (
-        <InlineNotice tone="orange" icon="alert" style={{ marginTop: 8 }}>
-          Ingressos não configurados neste formato.
-        </InlineNotice>
-      ) : null}
+function VenueAvailabilitySection({
+  detail,
+  availability,
+  loading,
+  failed,
+  onRetry,
+  bookingBlocked,
+  onPick,
+}: {
+  detail: BookableVenueDetail;
+  availability: VenueAvailability | null;
+  loading: boolean;
+  failed: boolean;
+  onRetry: () => void;
+  bookingBlocked: boolean;
+  onPick?: (params: Params | null) => void;
+}) {
+  const { palette } = useTheme();
+  const isPublic = venueIsPublic(detail);
+  const [spaceId, setSpaceId] = useState('');
+  const [dayIndex, setDayIndex] = useState(0);
+  const [selectedSlotKey, setSelectedSlotKey] = useState<string | null>(null);
+  const [formatBySpace, setFormatBySpace] = useState<Record<string, string>>({});
+  const spaces = availability?.spaces ?? [];
+  const activeSpace = spaces.find((space) => space.space_id === spaceId) ?? spaces[0] ?? null;
+  const detailSpace = detail.spaces.find((space) => space.id === activeSpace?.space_id) ?? null;
+  const formats = detailSpace ? detailSpace.sports.flatMap((sport) => sport.formats) : [];
+  const activeFormatId = activeSpace
+    ? (formatBySpace[activeSpace.space_id] ?? formats[0]?.id ?? '')
+    : '';
+  const activeFormat = formats.find((format) => format.id === activeFormatId) ?? formats[0];
+  const days = activeSpace?.days ?? [];
+  const safeDayIndex = dayIndex >= 0 && dayIndex < days.length ? dayIndex : 0;
+  const activeDay = days[safeDayIndex] ?? null;
 
-      {isPublic ? null : (
-        <>
-          <Txt variant="label" style={{ marginTop: 14 }}>
-            Próximos horários
-          </Txt>
-          {slots.length ? (
-            <View style={{ marginTop: 6 }}>
-              {slots.map((slot) => {
-                const tickets = ticketsForBand(slot.band_code);
-                return (
-                  <View
-                    key={`${slot.starts_at}-${slot.band_code}`}
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 10,
-                      paddingVertical: 11,
-                      borderBottomWidth: 1,
-                      borderBottomColor: palette.line,
-                    }}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                        {zonedShortDateTime(slot.starts_at, timezone)}
-                      </Text>
-                      <Text style={{ fontSize: 13, color: palette.muted, marginTop: 2 }}>
-                        {`${bandLabel(slot.band_code)} · ${
-                          tickets != null
-                            ? ticketsPerSeatLabel(tickets)
-                            : 'Ingressos não configurados'
-                        }`}
-                      </Text>
-                    </View>
-                    <Btn
-                      small
-                      block={false}
-                      tone="primary"
-                      disabled={!format}
-                      onPress={() => {
-                        if (gate('private-booking')) {
-                          return;
-                        }
-                        nav.go('booking-request', {
-                          venueId,
-                          venueName,
-                          spaceId: space.id,
-                          spaceName: space.name,
-                          formatId: format?.id,
-                          formatName: format?.name,
-                          startsAt: slot.starts_at,
-                          endsAt: slot.ends_at,
-                          priceCents: slot.price_cents,
-                          bandCode: slot.band_code,
-                          bandLabel: bandLabel(slot.band_code),
-                          ticketsPerSeat: tickets,
-                          covered: space.is_covered,
-                          timezone,
-                          privateBooking: true,
-                        });
-                      }}
-                    >
-                      Reservar
-                    </Btn>
-                  </View>
-                );
-              })}
-            </View>
-          ) : (
-            <InlineNotice tone="blue" icon="clock" style={{ marginTop: 6 }}>
-              Sem horários livres nos próximos dias para esta quadra.
-            </InlineNotice>
-          )}
-        </>
+  const clearPick = () => {
+    setSelectedSlotKey(null);
+    onPick?.(null);
+  };
+
+  const selectSlot = (slot: VenueAvailabilitySlot) => {
+    if (isPublic || bookingBlocked || !detailSpace || !activeSpace || !activeFormat) {
+      return;
+    }
+    const key = `${slot.starts_at}|${slot.ends_at}`;
+    if (selectedSlotKey === key) {
+      clearPick();
+      return;
+    }
+    setSelectedSlotKey(key);
+    const tickets =
+      slot.band_code && activeFormat ? activeFormat.tickets_by_band[slot.band_code] : undefined;
+    onPick?.({
+      venueId: detail.id,
+      venueName: detail.name,
+      spaceId: detailSpace.id,
+      spaceName: detailSpace.name,
+      formatId: activeFormat?.id,
+      formatName: activeFormat?.name,
+      startsAt: slot.starts_at,
+      endsAt: slot.ends_at,
+      priceCents: slot.price_cents,
+      bandCode: slot.band_code,
+      bandLabel: slotBandLabel(detailSpace, slot.band_code),
+      ticketsPerSeat: tickets != null && tickets > 0 ? tickets : null,
+      covered: detailSpace.is_covered,
+      timezone: detail.timezone,
+      privateBooking: true,
+    });
+  };
+
+  if (failed) {
+    return (
+      <View style={{ gap: 8 }}>
+        <Notice tone="orange" icon="alert">
+          Não foi possível carregar os horários desta quadra.
+        </Notice>
+        <TextBtn onPress={onRetry}>Tentar novamente</TextBtn>
+      </View>
+    );
+  }
+  if (loading && !availability) {
+    return <Txt variant="tiny">Carregando horários…</Txt>;
+  }
+  if (!availability || !activeSpace) {
+    return (
+      <InlineNotice tone="blue" icon="clock">
+        Sem horários cadastrados para esta quadra.
+      </InlineNotice>
+    );
+  }
+
+  return (
+    <View style={{ gap: 10 }}>
+      <Txt variant="label">Disponibilidade</Txt>
+      {spaces.length > 1 ? (
+        <View style={{ gap: 6 }}>
+          <Txt variant="label">Espaço</Txt>
+          <ChipRow>
+            {spaces.map((space) => (
+              <Chip
+                key={space.space_id}
+                on={space.space_id === activeSpace.space_id}
+                onPress={() => {
+                  setSpaceId(space.space_id);
+                  setDayIndex(0);
+                  clearPick();
+                }}
+              >
+                {space.name}
+              </Chip>
+            ))}
+          </ChipRow>
+        </View>
+      ) : (
+        <Txt variant="label">{activeSpace.name}</Txt>
       )}
-    </Card>
+      {!isPublic && !bookingBlocked && formats.length > 1 ? (
+        <View style={{ gap: 6 }}>
+          <Txt variant="label">Formato</Txt>
+          <ChipRow>
+            {formats.map((format) => (
+              <Chip
+                key={format.id}
+                on={format.id === activeFormat?.id}
+                onPress={() => {
+                  if (!activeSpace) {
+                    return;
+                  }
+                  setFormatBySpace((current) => ({
+                    ...current,
+                    [activeSpace.space_id]: format.id,
+                  }));
+                  clearPick();
+                }}
+              >
+                {format.name}
+              </Chip>
+            ))}
+          </ChipRow>
+        </View>
+      ) : null}
+      {days.length > 0 ? (
+        <ChipRow>
+          {days.map((day, index) => (
+            <Chip
+              key={day.date}
+              on={index === safeDayIndex}
+              onPress={() => {
+                setDayIndex(index);
+                clearPick();
+              }}
+            >
+              {availabilityDayLabel(day.date, index)}
+            </Chip>
+          ))}
+        </ChipRow>
+      ) : null}
+      {activeDay ? (
+        <Appear
+          key={`${activeSpace.space_id}-${activeDay.date}`}
+          trigger={activeDay.date}
+          travel={0}
+          style={{ minHeight: 96 }}
+        >
+          {activeDay.windows.length === 0 && activeDay.slots.length === 0 ? (
+            <InlineNotice tone="blue" icon="clock">
+              Sem horários neste dia
+            </InlineNotice>
+          ) : (
+            <View style={{ gap: 8 }}>
+              {activeDay.windows.length > 0 ? (
+                <Txt variant="tiny">{`Aberto ${availabilityDayWindows(activeDay.windows)}`}</Txt>
+              ) : null}
+              {activeDay.slots.length > 0 ? (
+                isPublic ? (
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                    {activeDay.slots.map((slot) => (
+                      <View
+                        key={`${slot.starts_at}-${slot.ends_at}`}
+                        style={{
+                          paddingVertical: 5,
+                          paddingHorizontal: 8,
+                          borderRadius: 8,
+                          backgroundColor: palette.surface2,
+                          opacity: slot.available ? 1 : 0.55,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 12.5,
+                            fontWeight: '700',
+                            color: palette.ink,
+                          }}
+                        >
+                          {availabilitySlotTimeRange(slot, detail.timezone)}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : (
+                  <View>
+                    {activeDay.slots.map((slot) => {
+                      const key = `${slot.starts_at}|${slot.ends_at}`;
+                      const selected = selectedSlotKey === key;
+                      const secondary =
+                        detailSpace && slot.band_code
+                          ? slotDetailLabel(detailSpace, activeFormat, slot)
+                          : null;
+                      const range = availabilitySlotTimeRange(slot, detail.timezone);
+                      if (bookingBlocked) {
+                        return (
+                          <View
+                            key={key}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 10,
+                              paddingVertical: 10,
+                              borderBottomWidth: 1,
+                              borderBottomColor: palette.line,
+                              opacity: slot.available ? 1 : 0.55,
+                            }}
+                          >
+                            <View style={{ flex: 1, minWidth: 0 }}>
+                              <Text
+                                style={{
+                                  fontSize: 14,
+                                  fontWeight: '800',
+                                  color: palette.ink,
+                                }}
+                              >
+                                {range}
+                              </Text>
+                              {secondary ? (
+                                <Text
+                                  style={{
+                                    fontSize: 12.5,
+                                    color: palette.muted,
+                                    marginTop: 2,
+                                  }}
+                                >
+                                  {secondary}
+                                </Text>
+                              ) : null}
+                            </View>
+                            {!slot.available ? <Txt variant="tiny">Ocupado</Txt> : null}
+                          </View>
+                        );
+                      }
+                      return (
+                        <Pressable
+                          key={key}
+                          disabled={!slot.available}
+                          onPress={() => selectSlot(slot)}
+                          accessibilityRole="button"
+                          accessibilityState={{ disabled: !slot.available, selected }}
+                          style={({ pressed }) => ({
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 10,
+                            paddingVertical: 10,
+                            paddingHorizontal: selected ? 10 : 0,
+                            borderRadius: 12,
+                            borderBottomWidth: 1,
+                            borderBottomColor: palette.line,
+                            backgroundColor: selected ? palette.limeSoft : 'transparent',
+                            opacity: !slot.available ? 0.5 : pressed ? 0.7 : 1,
+                          })}
+                        >
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <Text
+                              style={{
+                                fontSize: 14,
+                                fontWeight: '800',
+                                color: palette.ink,
+                              }}
+                            >
+                              {range}
+                            </Text>
+                            {secondary ? (
+                              <Text
+                                style={{
+                                  fontSize: 12.5,
+                                  color: palette.muted,
+                                  marginTop: 2,
+                                }}
+                              >
+                                {secondary}
+                              </Text>
+                            ) : null}
+                          </View>
+                          {selected ? (
+                            <Badge tone="lime">Selecionado</Badge>
+                          ) : !slot.available ? (
+                            <Txt variant="tiny">Ocupado</Txt>
+                          ) : null}
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                )
+              ) : null}
+            </View>
+          )}
+        </Appear>
+      ) : (
+        <InlineNotice tone="blue" icon="clock">
+          Sem horários neste dia
+        </InlineNotice>
+      )}
+    </View>
   );
 }
 
 function VenueDetail() {
   const nav = useNav();
+  const { palette } = useTheme();
   const { session } = useApp();
+  const gate = useBetaMoneyGate();
   const venueId = typeof nav.params.venueId === 'string' ? nav.params.venueId : null;
-  const venueName =
-    typeof nav.params.venueName === 'string' ? nav.params.venueName : 'Quadra reservável';
-  const venueCity = typeof nav.params.venueCity === 'string' ? nav.params.venueCity : '';
-  const covered = nav.params.covered === true;
+  const venueName = typeof nav.params.venueName === 'string' ? nav.params.venueName : 'Quadra';
+  const coveredFallback = nav.params.covered === true;
   const [detail, setDetail] = useState<BookableVenueDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [availabilityResult, setAvailabilityResult] = useState<{
+    key: string;
+    data: VenueAvailability | null;
+    failed: boolean;
+  } | null>(null);
+  const [availabilityTick, setAvailabilityTick] = useState(0);
+  const [showAllDays, setShowAllDays] = useState(false);
+  const [bookingPick, setBookingPick] = useState<Params | null>(null);
 
   useEffect(() => {
     if (!venueId || !session) {
@@ -853,6 +1088,29 @@ function VenueDetail() {
     };
   }, [venueId, session]);
 
+  useEffect(() => {
+    if (!venueId || !session) {
+      return;
+    }
+    let active = true;
+    const key = `${venueId}|${availabilityTick}`;
+    api.discovery
+      .bookableVenueAvailability(session.accessToken, venueId)
+      .then((result) => {
+        if (active) {
+          setAvailabilityResult({ key, data: result, failed: false });
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setAvailabilityResult({ key, data: null, failed: true });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [venueId, session, availabilityTick]);
+
   const retry = () => {
     if (!venueId || !session) {
       return;
@@ -864,6 +1122,7 @@ function VenueDetail() {
       .then(setDetail)
       .catch(() => setFailed(true))
       .finally(() => setLoading(false));
+    setAvailabilityTick((current) => current + 1);
   };
 
   if (!venueId || !session) {
@@ -872,7 +1131,7 @@ function VenueDetail() {
         <StateScreen
           icon="pin"
           title="Quadra não informada"
-          text="Abra a quadra pela vitrine de quadras reserváveis para ver espaços, horários e preços."
+          text="Abra a quadra pela vitrine de quadras para ver horários e valores."
           actions={
             <Btn tone="primary" go="venues">
               Ver quadras
@@ -913,93 +1172,164 @@ function VenueDetail() {
     );
   }
 
-  const photo = detail.photos[0]?.content_url;
+  const isPublic = venueIsPublic(detail);
+  const bookingBlocked = betaMoneyBlocked('private-booking');
+  const bookingAvailable = !isPublic && !bookingBlocked;
+  const availabilityKey = `${venueId}|${availabilityTick}`;
+  const availabilityReady = availabilityResult?.key === availabilityKey;
+  const availability = availabilityReady ? (availabilityResult?.data ?? null) : null;
+  const availabilityLoading = !availabilityReady;
+  const availabilityFailed = availabilityReady && availabilityResult?.failed === true;
   const hours = normalizeVenueHours(detail.hours);
+  const hoursGroups = groupVenueHours(hours);
+  const allDays = allVenueWeekDays(hours);
+  const todayWindows =
+    venueWindowsLabel(venueDayWindows(hours, weekdayInTimeZone(detail.timezone))) || 'Fechado';
+  const formats = venueDetailFormatNames(detail);
+  const address = venueAddressLine(detail);
+  const status = venueOpenStatus(detail, detail.timezone);
+  const mapUrl = venueMapUrl(detail);
+  const footer = bookingAvailable ? (
+    <Btn
+      tone="primary"
+      disabled={!bookingPick}
+      onPress={() => {
+        if (!bookingPick) {
+          return;
+        }
+        if (gate('private-booking')) {
+          return;
+        }
+        nav.go('booking-request', bookingPick);
+      }}
+    >
+      Continuar
+    </Btn>
+  ) : undefined;
+
   return (
-    <Page brandHeader title={venueName}>
+    <Page brandHeader footer={footer}>
       <SkeletonSwap
         loading={false}
         skeleton={<LoadingState label="Buscando horários da quadra." variant="season" />}
       >
-        {photo && session ? (
-          <Image
-            source={{
-              uri: apiAssetUrl(photo),
-              headers: { Authorization: `Bearer ${session.accessToken}` },
-            }}
-            style={{ width: '100%', height: 170, borderRadius: 16 }}
-            resizeMode="cover"
-          />
-        ) : (
-          <Photo tone={covered ? 'green' : 'orange'} />
-        )}
-        <Row between>
-          <View style={{ flex: 1 }}>
-            <Txt variant="h2">{venueName}</Txt>
-            <Txt variant="tiny" style={{ marginTop: 4 }}>
-              {[venueCity, detail.timezone].filter(Boolean).join(' · ')}
+        <VenuePhotoCarousel photos={detail.photos} session={session} covered={coveredFallback} />
+        <View style={{ gap: 4 }}>
+          <Row between style={{ alignItems: 'flex-start' }}>
+            <Txt variant="h2" style={{ flex: 1, flexShrink: 1 }}>
+              {detail.name}
             </Txt>
-          </View>
-          <Badge tone={covered ? 'green' : 'default'}>{covered ? 'COBERTA' : 'ABERTA'}</Badge>
-        </Row>
-        {detail.is_public === true ? <PublicVenueBadge /> : null}
-        <Card tone="flat">
-          <Row between>
-            <Txt variant="tiny">
-              {detail.is_public === true ? 'Espaços' : 'Espaços reserváveis'}
-            </Txt>
-            <Txt variant="h3">{detail.spaces.length}</Txt>
+            <VenueTypeBadge isPublic={isPublic} />
           </Row>
-          {detail.is_public === true ? null : (
-            <Row between style={{ marginTop: 8 }}>
-              <Txt variant="tiny">Confirmação</Txt>
-              <Txt variant="tiny">confirmada na reserva</Txt>
-            </Row>
-          )}
-        </Card>
+          {status ? (
+            <Text
+              style={{
+                fontSize: 13,
+                lineHeight: 18,
+                fontWeight: '700',
+                color: detail.open_now ? palette.success : palette.muted,
+              }}
+            >
+              {status}
+            </Text>
+          ) : null}
+          {address ? (
+            <Txt variant="tiny" style={{ marginTop: 4 }}>
+              {address}
+            </Txt>
+          ) : null}
+          {mapUrl ? (
+            <View style={{ alignItems: 'flex-start' }}>
+              <TextBtn
+                dense
+                onPress={() =>
+                  void Linking.openURL(mapUrl).catch(() =>
+                    nav.toast('Não foi possível abrir o mapa.'),
+                  )
+                }
+              >
+                Abrir no mapa
+              </TextBtn>
+            </View>
+          ) : null}
+        </View>
+        {formats.length ? (
+          <View style={{ gap: 4 }}>
+            <Txt variant="label">Formatos</Txt>
+            <Txt variant="tiny">{formats.join(' · ')}</Txt>
+          </View>
+        ) : null}
         <View style={{ gap: 6 }}>
           <Txt variant="label">{VENUE_HOURS_LABEL}</Txt>
           {hours.length ? (
-            <View style={{ gap: 6 }}>
-              {hours.map((item) => (
-                <Txt key={`${item.weekday}-${item.start_time}-${item.end_time}`} variant="tiny">
-                  {venueHourLabel(item)}
+            <>
+              <Row between>
+                <Txt variant="tiny" weight="800">
+                  Hoje
                 </Txt>
+                <Txt variant="tiny">{todayWindows}</Txt>
+              </Row>
+              {hoursGroups.map((group) => (
+                <Row key={group.days.join('-')} between>
+                  <Txt variant="tiny">{group.label}</Txt>
+                  <Txt variant="tiny">{group.windows}</Txt>
+                </Row>
               ))}
-            </View>
+              <View style={{ alignItems: 'flex-start' }}>
+                <TextBtn dense onPress={() => setShowAllDays((current) => !current)}>
+                  {showAllDays ? 'Ver menos' : 'Ver todos os dias'}
+                </TextBtn>
+              </View>
+              {showAllDays ? (
+                <Appear trigger={showAllDays ? 'open' : null} travel={4}>
+                  <View style={{ gap: 4 }}>
+                    {allDays.map((day) => (
+                      <Row key={day.weekday} between>
+                        <Txt variant="tiny">{day.label}</Txt>
+                        <Txt variant="tiny">{day.windows}</Txt>
+                      </Row>
+                    ))}
+                  </View>
+                </Appear>
+              ) : null}
+            </>
           ) : (
             <InlineNotice tone="blue" icon="clock">
               {`${VENUE_HOURS_LABEL} ainda não cadastrado.`}
             </InlineNotice>
           )}
         </View>
-        {detail.spaces.length ? (
-          detail.spaces.map((space) => (
-            <SpaceBookingCard
-              key={space.id}
-              space={space}
-              venueId={detail.id}
-              venueName={venueName}
-              timezone={detail.timezone}
-              isPublic={detail.is_public === true}
-            />
-          ))
-        ) : (
-          <EmptyState
-            title="Sem espaços cadastrados"
-            text={
-              detail.is_public === true
-                ? 'A quadra ainda não publicou horários de funcionamento.'
-                : 'A quadra ainda não publicou espaços ou horários para reserva.'
-            }
-          />
-        )}
-        {detail.is_public === true ? null : (
+        {isPublic ? (
+          <View
+            accessible
+            accessibilityLabel="Pública - Grátis - uso livre no horário de funcionamento"
+            accessibilityRole="text"
+            style={{
+              padding: 12,
+              borderRadius: 14,
+              backgroundColor: palette.surface2,
+            }}
+          >
+            <Row style={{ alignItems: 'center', gap: 8 }}>
+              <Txt variant="tiny" weight="800" style={{ flex: 1 }}>
+                Grátis · uso livre no horário de funcionamento
+              </Txt>
+            </Row>
+          </View>
+        ) : !bookingBlocked ? null : (
           <Notice tone="blue" icon="info">
-            Horários são referência. A reserva é confirmada após agenda, pagamento e aceite da
-            quadra.
+            Reserva particular ainda não está disponível. Veja horários e valores.
           </Notice>
         )}
+        <VenueAvailabilitySection
+          detail={detail}
+          availability={availability}
+          loading={availabilityLoading}
+          failed={availabilityFailed}
+          onRetry={() => setAvailabilityTick((current) => current + 1)}
+          bookingBlocked={bookingBlocked}
+          onPick={bookingAvailable ? setBookingPick : undefined}
+        />
       </SkeletonSwap>
     </Page>
   );
