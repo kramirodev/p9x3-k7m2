@@ -523,6 +523,51 @@ export function rememberedLobbiesForUser(userId: string): string[] {
   return [...(rememberedByUser.get(userId) ?? [])];
 }
 
+/**
+ * Lobby encerrado para ações: cancelado ou já passou do horário final.
+ * Mesma janela usada pelo servidor para considerar o dono ainda com lobby
+ * ativo (`status != CANCELLED` e `scheduled_end_at > agora`).
+ */
+export function lobbyEnded(
+  lobby: { status: string; scheduled_end_at?: string | null },
+  nowMs: number = Date.now(),
+): boolean {
+  if (lobby.status === 'CANCELLED') {
+    return true;
+  }
+  if (!lobby.scheduled_end_at) {
+    return false;
+  }
+  const end = new Date(lobby.scheduled_end_at).getTime();
+  return Number.isFinite(end) && end <= nowMs;
+}
+
+/**
+ * Id do lobby que ainda bloqueia o dono de criar outro, lido do detalhe
+ * canônico do servidor; `null` quando o lobby é de outra pessoa, foi cancelado
+ * ou já terminou. Nunca infere a partir de estado local.
+ */
+export function activeOwnedLobbyId(
+  lobby: {
+    id: string;
+    status: string;
+    scheduled_end_at?: string | null;
+    owner: { user_id: string };
+  },
+  userId: string,
+  nowMs: number = Date.now(),
+): string | null {
+  if (lobby.owner.user_id !== userId || lobbyEnded(lobby, nowMs)) {
+    return null;
+  }
+  return lobby.id;
+}
+
+/** Convites e ações de entrada só fazem sentido enquanto o lobby aceita gente. */
+export function lobbyAcceptsInvites(status: string): boolean {
+  return status === 'OPEN' || status === 'FULL';
+}
+
 /** Só estes lobbies podem ser descobertos e entrar pela fila casual. */
 export function discoverableLobby(lobby: ClosedLobbySummary): boolean {
   return (

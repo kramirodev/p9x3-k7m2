@@ -68,6 +68,11 @@ export function layerRole(
   if (motion === 'tab') {
     return isTop ? 'fade' : 'static';
   }
+  if (motion === 'pop' && phase === 'enter') {
+    // Volta para uma rota que já estava na pilha (`popTo`): a tela de destino
+    // é revelada vindo da esquerda, sem camada de saída por cima.
+    return isTop ? 'revealed' : 'static';
+  }
   if (phase === 'exit') {
     if (isTop) {
       return 'outgoing';
@@ -113,6 +118,25 @@ const LAYER_MOTIONS: Record<LayerRole, LayerMotion> = {
 
 export function layerMotion(role: LayerRole): LayerMotion {
   return LAYER_MOTIONS[role];
+}
+
+/**
+ * Faixas sempre definidas para o `Animated.View` de cada camada (Q-194).
+ *
+ * Camadas estáticas usam translateX 0 e opacidade 1 explícitos em vez de
+ * remover as props animadas: no driver nativo, trocar de papel
+ * (`covered`/`revealed` → `static`) precisa escrever o valor neutro de volta,
+ * senão o transform/opacity antigo pode ficar preso na view nativa.
+ */
+export function layerRanges(role: LayerRole): {
+  translateX: readonly [number, number];
+  opacity: readonly [number, number];
+} {
+  const spec = LAYER_MOTIONS[role];
+  return {
+    translateX: spec.translateX ?? [0, 0],
+    opacity: spec.opacity ?? [1, 1],
+  };
 }
 
 /**

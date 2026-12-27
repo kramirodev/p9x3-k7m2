@@ -42,6 +42,7 @@ import { RankingPositionScene } from './src/ui/RankingPositionScene';
 import {
   createStackEntry,
   parentChain,
+  popToEntry,
   resetTabStack,
   sameParams,
   shouldPush,
@@ -59,7 +60,7 @@ import {
   type TabKey,
 } from './src/state/context';
 import {
-  layerMotion,
+  layerRanges,
   layerRole,
   transitionPlan,
   type ScreenMotion,
@@ -1277,6 +1278,34 @@ function Shell() {
     userId,
   ]);
 
+  /**
+   * Volta para uma entrada que já está na pilha atual da aba ativa (Q-194).
+   *
+   * A pilha é cortada na hora e a tela de destino é revelada com uma transição
+   * própria (`enter`/`pop`): a camada que estava `covered` por baixo de telas
+   * intermediárias precisa terminar em translateX 0/opacidade 1, nunca ficar
+   * presa no transform antigo quando as camadas de cima somem.
+   */
+  const popToExisting = useCallback(
+    (id: string, params?: Params): boolean => {
+      const activeTab = tab;
+      const next = popToEntry(stack, id, params);
+      if (!next) {
+        return false;
+      }
+      if (next.length === stack.length) {
+        return true;
+      }
+      setTabStacks((previous) => {
+        const sliced = popToEntry(previous[activeTab], id, params);
+        return sliced ? { ...previous, [activeTab]: sliced } : previous;
+      });
+      beginTransition('enter', 'pop');
+      return true;
+    },
+    [beginTransition, stack, tab],
+  );
+
   const nav = useMemo<NavValue>(
     () => ({
       id: current.id,
@@ -1303,22 +1332,7 @@ function Shell() {
           ? stack.findIndex((entry) => entry.id === id && sameParams(entry.params, nextParams))
           : -1;
         if (existingIndex >= 0) {
-          const activeTab = tab;
-          beginTransition('exit', 'pop', () => {
-            if (tabRef.current !== activeTab) {
-              return;
-            }
-            setTabStacks((previous) => {
-              const active = previous[activeTab];
-              const index = active.findIndex(
-                (entry) => entry.id === id && sameParams(entry.params, nextParams),
-              );
-              if (index < 0) {
-                return previous;
-              }
-              return { ...previous, [activeTab]: active.slice(0, index + 1) };
-            });
-          });
+          popToExisting(id, nextParams);
           return;
         }
         setTabStacks((previous) => ({
@@ -1344,22 +1358,7 @@ function Shell() {
           ? stack.findIndex((entry) => entry.id === id && sameParams(entry.params, nextParams))
           : -1;
         if (existingIndex >= 0) {
-          const activeTab = tab;
-          beginTransition('exit', 'pop', () => {
-            if (tabRef.current !== activeTab) {
-              return;
-            }
-            setTabStacks((previous) => {
-              const active = previous[activeTab];
-              const index = active.findIndex(
-                (entry) => entry.id === id && sameParams(entry.params, nextParams),
-              );
-              if (index < 0) {
-                return previous;
-              }
-              return { ...previous, [activeTab]: active.slice(0, index + 1) };
-            });
-          });
+          popToExisting(id, nextParams);
           return;
         }
         setTabStacks((previous) => ({
@@ -1383,6 +1382,7 @@ function Shell() {
         }));
         beginTransition('enter', 'tab');
       },
+      popTo: (id, params) => popToExisting(id, params),
       back: () => {
         if (stack.length <= 1) {
           return;
@@ -1421,7 +1421,17 @@ function Shell() {
       },
       startTutorial,
     }),
-    [current, tab, canGoBack, screen.tab, stack, beginTransition, showToast, startTutorial],
+    [
+      current,
+      tab,
+      canGoBack,
+      screen.tab,
+      stack,
+      beginTransition,
+      popToExisting,
+      showToast,
+      startTutorial,
+    ],
   );
 
   // Voltar enfileirado: a transição terminou, então o toque perdido acontece.
@@ -1749,31 +1759,27 @@ function Shell() {
                 stack.map((entry, index) => {
                   const isTop = index === stack.length - 1;
                   const role = layerRole(index, stack.length, phase, motion, reducedMotion);
-                  const spec = layerMotion(role);
-                  const layerStyle =
-                    !spec.opacity && !spec.translateX
-                      ? null
-                      : {
-                          opacity: spec.opacity
-                            ? anim.interpolate({
-                                inputRange: [0, 1],
-                                outputRange: [spec.opacity[0], spec.opacity[1]],
-                              })
-                            : undefined,
-                          transform: spec.translateX
-                            ? [
-                                {
-                                  translateX: anim.interpolate({
-                                    inputRange: [0, 1],
-                                    outputRange: [
-                                      spec.translateX[0] * screenWidth,
-                                      spec.translateX[1] * screenWidth,
-                                    ],
-                                  }),
-                                },
-                              ]
-                            : undefined,
-                        };
+                  // Sempre as mesmas props animadas (Q-194): camada estática
+                  // recebe translateX 0/opacidade 1 explícitos no driver nativo,
+                  // para não herdar transform/opacity presos de um papel anterior.
+                  const ranges = layerRanges(role);
+                  const layerStyle = {
+                    opacity: anim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [ranges.opacity[0], ranges.opacity[1]],
+                    }),
+                    transform: [
+                      {
+                        translateX: anim.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [
+                            ranges.translateX[0] * screenWidth,
+                            ranges.translateX[1] * screenWidth,
+                          ],
+                        }),
+                      },
+                    ],
+                  };
                   return (
                     <Animated.View
                       key={entry.uid}

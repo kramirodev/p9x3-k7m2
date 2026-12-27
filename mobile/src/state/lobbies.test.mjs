@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { readFileSync } from 'node:fs';
 import {
   DEFAULT_LOBBY_FILTERS,
+  activeOwnedLobbyId,
   discoverableLobby,
   forgetLobbyForUser,
+  lobbyAcceptsInvites,
   lobbyActiveFilterCount,
+  lobbyEnded,
   lobbyCourtLabel,
   lobbyCreateFailure,
   lobbyErrorCopy,
@@ -71,6 +75,47 @@ function lobby(overrides = {}) {
     ...overrides,
   };
 }
+
+test('lobby cancelado/encerrado não conta como ativo para o dono (Q-194)', () => {
+  const now = new Date('2026-12-08T12:00:00.000Z').getTime();
+  const base = {
+    id: 'lobby-1',
+    status: 'OPEN',
+    scheduled_end_at: '2026-12-08T19:00:00.000Z',
+    owner: { user_id: 'owner-1' },
+  };
+  assert.equal(activeOwnedLobbyId(base, 'owner-1', now), 'lobby-1');
+  // Cancelado no servidor: some o bloqueio e o "Ver lobby ativo".
+  assert.equal(activeOwnedLobbyId({ ...base, status: 'CANCELLED' }, 'owner-1', now), null);
+  // Já terminou: mesma regra do servidor.
+  assert.equal(
+    activeOwnedLobbyId({ ...base, scheduled_end_at: '2026-12-08T11:59:00.000Z' }, 'owner-1', now),
+    null,
+  );
+  // Lobby de outra pessoa nunca bloqueia a criação.
+  assert.equal(activeOwnedLobbyId(base, 'outro', now), null);
+  assert.equal(lobbyEnded({ status: 'CANCELLED' }, now), true);
+  assert.equal(
+    lobbyEnded({ status: 'OPEN', scheduled_end_at: '2026-12-08T19:00:00.000Z' }, now),
+    false,
+  );
+
+  assert.equal(lobbyAcceptsInvites('OPEN'), true);
+  assert.equal(lobbyAcceptsInvites('FULL'), true);
+  assert.equal(lobbyAcceptsInvites('CANCELLED'), false);
+  assert.equal(lobbyAcceptsInvites('CONFIRMED'), false);
+
+  // Regressão: "Criar lobby" relê o detalhe canônico ao voltar ao foco; a tela
+  // do lobby encerrado esconde convites/ações de lobby aberto.
+  const core = readFileSync(new URL('../screens/core.tsx', import.meta.url), 'utf8');
+  assert.match(core, /useScreenFocus\('lobby-create', \(\) => \{/);
+  assert.match(core, /activeOwnedLobbyId\(detail, session\.userId, Date\.now\(\)\)/);
+  assert.match(core, /api\.closedLobbies\.get\(session\.accessToken, activeLobbyId\)/);
+  const lobbies = readFileSync(new URL('../screens/lobbies.tsx', import.meta.url), 'utf8');
+  assert.match(lobbies, /const lobbyAccepts = lobbyAcceptsInvites\(detail\.status\)/);
+  assert.match(lobbies, /lobbyAccepts &&\s*\(isOwner \|\| isMember\)/);
+  assert.match(lobbies, /!lobbyEnded\(lobby\)/);
+});
 
 test('filtros usam só parâmetros que o servidor aceita', () => {
   assert.deepEqual(lobbyFilterParams(DEFAULT_LOBBY_FILTERS, NOW), {});

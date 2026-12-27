@@ -232,7 +232,11 @@ export function RegionCep() {
       const label = cityStateLabel(result.city, result.state);
       announce(`Região atualizada para ${label}. Abrindo a fila.`);
       nav.toast(`Região atualizada para ${label}.`);
-      nav.go('queue', { mode: 'casual' });
+      // Volta para o passo 4 da fila que abriu a região (mesma entrada e
+      // rascunho), sem empilhar outra `queue`; sem fila na pilha, abre casual.
+      if (!nav.popTo('queue')) {
+        nav.go('queue', { mode: 'casual' });
+      }
     } catch (error) {
       const copy = cepApplyError(failureInput(error));
       if (copy.kind === 'locked') {
