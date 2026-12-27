@@ -39,6 +39,7 @@ import { consumePendingQueueIntent } from '../state/queueIntent';
 import { friendErrorCopy } from '../state/socialState';
 import {
   lobbyCreateFailure,
+  activeOwnedLobbyId,
   rememberLobbyForUser,
   type LobbyCreateFailure,
 } from '../state/lobbies';
@@ -2022,6 +2023,7 @@ function LobbyCreate() {
   const [activeLobbyId, setActiveLobbyId] = useState<string | null>(null);
   /** Chaves/catálogo são carregados uma vez por conta, nunca a cada toque. */
   const keysLoadedFor = useRef<string | null>(null);
+  const activeLobbySeq = useRef(0);
   const sports = useMemo(() => catalog.filter((sport) => sport.formats.length > 0), [catalog]);
   const activeSportId = sportId || sports[0]?.id || '';
   const activeSport = sports.find((sport) => sport.id === activeSportId) ?? sports[0];
@@ -2061,6 +2063,44 @@ function LobbyCreate() {
       active = false;
     };
   }, [applyConfirmedLobbyKeys, session]);
+
+  // Ao voltar para "Criar lobby" (ex.: depois de cancelar o lobby na tela do
+  // lobby), relê o detalhe canônico do servidor: se foi cancelado/encerrado,
+  // limpa o aviso e o "Ver lobby ativo" sem esperar um novo 409 do POST.
+  const refreshActiveLobby = useCallback(async () => {
+    if (!session || !activeLobbyId) {
+      return;
+    }
+    const seq = ++activeLobbySeq.current;
+    try {
+      const detail = await api.closedLobbies.get(session.accessToken, activeLobbyId);
+      if (seq !== activeLobbySeq.current) {
+        return;
+      }
+      const stillActive = activeOwnedLobbyId(detail, session.userId, Date.now());
+      setActiveLobbyId(stillActive);
+      if (!stillActive) {
+        setFailure((current) => (current?.code === 'active_lobby_exists' ? null : current));
+      }
+    } catch (error) {
+      if (seq !== activeLobbySeq.current) {
+        return;
+      }
+      // Lobby inexistente/removido: não há mais lobby ativo. Falha de rede
+      // mantém o estado anterior; o servidor decide no próximo POST.
+      if (
+        error instanceof ApiError &&
+        (error.status === 404 || error.code === 'closed_lobby_not_found')
+      ) {
+        setActiveLobbyId(null);
+        setFailure((current) => (current?.code === 'active_lobby_exists' ? null : current));
+      }
+    }
+  }, [activeLobbyId, session]);
+
+  useScreenFocus('lobby-create', () => {
+    void refreshActiveLobby();
+  });
 
   const hasActiveLobby = !!activeLobbyId;
   const keyBalanceKnown = lobbyKeysBalance !== null;

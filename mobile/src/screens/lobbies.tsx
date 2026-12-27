@@ -19,8 +19,10 @@ import {
   LOBBY_PROFILE_HORIZON_DAYS,
   LOBBY_TIME_FILTERS,
   LOBBY_TIME_ZONE,
+  lobbyAcceptsInvites,
   lobbyActiveFilterCount,
   lobbyCourtLabel,
+  lobbyEnded,
   lobbyErrorCopy,
   lobbyFilterParams,
   forgetLobbyForUser,
@@ -1242,7 +1244,7 @@ export function LobbyViewScreen() {
         if (seq !== sequence.current) {
           return;
         }
-        if (lobby.viewer.is_owner || lobby.viewer.is_member) {
+        if ((lobby.viewer.is_owner || lobby.viewer.is_member) && !lobbyEnded(lobby)) {
           rememberLobbyForUser(session.userId, lobby.id);
         } else {
           forgetLobbyForUser(session.userId, lobby.id);
@@ -1340,9 +1342,13 @@ export function LobbyViewScreen() {
   );
   const lobbyInvites = invitesForLobby(invites, detail.id);
   const pendingLobbyInvites = pendingInvitesForLobby(invites, detail.id);
-  const canInviteFriends = (isOwner || isMember) && detail.queue_join_mode === 'CLOSED';
+  const lobbyAccepts = lobbyAcceptsInvites(detail.status);
+  const canInviteFriends =
+    lobbyAccepts && (isOwner || isMember) && detail.queue_join_mode === 'CLOSED';
   const showInviteSection =
-    detail.queue_join_mode === 'CLOSED' && (canInviteFriends || lobbyInvites.length > 0);
+    lobbyAccepts &&
+    detail.queue_join_mode === 'CLOSED' &&
+    (canInviteFriends || lobbyInvites.length > 0);
   const canJoin = !isMember && detail.status === 'OPEN' && detail.spots_left > 0;
   const showCourtSection = isOwner || isMember;
 

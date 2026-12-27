@@ -10,8 +10,11 @@ import {
   verifyEmailChallenge,
   webEmailLogin,
   webEmailRegistration,
+  webGoogleConfig,
+  webGoogleLogin,
 } from "../lib/api";
 import { AuthContext } from "../lib/auth-context";
+import { readGoogleCallback, startGoogleRedirect } from "../lib/googleAuth";
 import type { WebSessionPayload } from "../types";
 import { LoginPage } from "./LoginPage";
 
@@ -23,9 +26,19 @@ vi.mock("../lib/api", async (importOriginal) => {
     verifyEmailChallenge: vi.fn(),
     webEmailLogin: vi.fn(),
     webEmailRegistration: vi.fn(),
+    webGoogleConfig: vi.fn(),
+    webGoogleLogin: vi.fn(),
     resetEmailPassword: vi.fn(),
   };
 });
+
+vi.mock("../lib/googleAuth", () => ({
+  readGoogleCallback: vi.fn(),
+  startGoogleRedirect: vi.fn(),
+}));
+
+vi.mocked(webGoogleConfig).mockResolvedValue({ enabled: false, client_id: null });
+vi.mocked(readGoogleCallback).mockReturnValue(null);
 
 const session: WebSessionPayload = {
   access_token: "access-1",
@@ -35,10 +48,10 @@ const session: WebSessionPayload = {
   capabilities: [],
 };
 
-function renderLogin(state?: { from?: unknown; expired?: unknown }) {
+function renderLogin(state?: { from?: unknown; expired?: unknown }, hash = "") {
   const signIn = vi.fn();
   render(
-    <MemoryRouter initialEntries={[{ pathname: "/login", state }]}>
+    <MemoryRouter initialEntries={[{ pathname: "/login", state, hash }]}>
       <AuthContext.Provider
         value={{
           user: null,
@@ -144,6 +157,12 @@ describe("LoginPage", () => {
     vi.mocked(webEmailLogin).mockReset();
     vi.mocked(webEmailRegistration).mockReset();
     vi.mocked(resetEmailPassword).mockReset();
+    vi.mocked(webGoogleConfig).mockReset();
+    vi.mocked(webGoogleConfig).mockResolvedValue({ enabled: false, client_id: null });
+    vi.mocked(webGoogleLogin).mockReset();
+    vi.mocked(startGoogleRedirect).mockReset();
+    vi.mocked(readGoogleCallback).mockReset();
+    vi.mocked(readGoogleCallback).mockReturnValue(null);
   });
 
   it("faz login direto com e-mail e senha, sem etapa de código", async () => {
@@ -395,5 +414,125 @@ describe("LoginPage", () => {
     await login(user);
 
     expect(await screen.findByText("Destino preservado")).toBeInTheDocument();
+  });
+});
+
+describe("LoginPage — Google", () => {
+  beforeEach(() => {
+    vi.mocked(webGoogleConfig).mockReset();
+    vi.mocked(webGoogleConfig).mockResolvedValue({
+      enabled: true,
+      client_id: "web-client.apps.googleusercontent.com",
+    });
+    vi.mocked(webGoogleLogin).mockReset();
+    vi.mocked(startGoogleRedirect).mockReset();
+    vi.mocked(readGoogleCallback).mockReset();
+    vi.mocked(readGoogleCallback).mockReturnValue(null);
+  });
+
+  it("esconde o botão quando o servidor não configurou o Google", async () => {
+    vi.mocked(webGoogleConfig).mockResolvedValue({ enabled: false, client_id: null });
+    renderLogin();
+
+    await waitFor(() => expect(webGoogleConfig).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: /Google/ })).not.toBeInTheDocument();
+  });
+
+  it("mostra Entrar/Criar conta com Google e inicia o redirecionamento OAuth", async () => {
+    vi.mocked(startGoogleRedirect).mockReturnValue("https://accounts.google.com/o/oauth2/v2/auth");
+    const user = userEvent.setup();
+    renderLogin({ from: "/organizations/org-1" });
+
+    const enter = await screen.findByRole("button", { name: "Entrar com Google" });
+    expect(screen.getByText("ou use e-mail")).toBeInTheDocument();
+    await user.click(enter);
+    expect(startGoogleRedirect).toHaveBeenCalledWith({
+      clientId: "web-client.apps.googleusercontent.com",
+      returnTo: "/organizations/org-1",
+    });
+
+    await user.click(screen.getByRole("tab", { name: "Criar conta" }));
+    const register = await screen.findByRole("button", { name: "Criar conta com Google" });
+    await user.click(register);
+    expect(startGoogleRedirect).toHaveBeenLastCalledWith({
+      clientId: "web-client.apps.googleusercontent.com",
+      returnTo: "/organizations/org-1",
+    });
+  });
+
+  it("mostra erro e mantém o formulário quando o redirecionamento não inicia", async () => {
+    vi.mocked(startGoogleRedirect).mockImplementation(() => {
+      throw new Error("sem storage");
+    });
+    const user = userEvent.setup();
+    renderLogin();
+
+    await user.click(await screen.findByRole("button", { name: "Entrar com Google" }));
+
+    expect(
+      await screen.findByText("Não foi possível iniciar a entrada com Google. Tente novamente."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Entrar" })).toBeInTheDocument();
+  });
+
+  it("troca o ID token do retorno pelo sessão do painel e navega ao destino", async () => {
+    vi.mocked(readGoogleCallback).mockReturnValue({
+      kind: "id_token",
+      idToken: "id-token-1",
+      nonce: "nonce-1",
+      returnTo: "/organizations/org-1?tab=bookings",
+    });
+    vi.mocked(webGoogleLogin).mockResolvedValue(session);
+    const { signIn } = renderLogin(undefined, "#id_token=id-token-1&state=state-1");
+
+    await waitFor(() => expect(webGoogleLogin).toHaveBeenCalledWith("id-token-1", "nonce-1"));
+    expect(readGoogleCallback).toHaveBeenCalledWith("#id_token=id-token-1&state=state-1");
+    expect(signIn).toHaveBeenCalledWith(session);
+    expect(await screen.findByText("Destino preservado")).toBeInTheDocument();
+  });
+
+  it("explica erro de conta restrita no retorno do Google sem entrar", async () => {
+    vi.mocked(readGoogleCallback).mockReturnValue({
+      kind: "id_token",
+      idToken: "id-token-2",
+      nonce: "nonce-2",
+      returnTo: "/",
+    });
+    vi.mocked(webGoogleLogin).mockRejectedValue(new ApiError(403, "account_restricted"));
+    const { signIn } = renderLogin(undefined, "#id_token=id-token-2&state=state-2");
+
+    expect(
+      await screen.findByText("Sua conta tem uma restrição ativa. Fale com o suporte."),
+    ).toBeInTheDocument();
+    expect(signIn).not.toHaveBeenCalled();
+    expect(await screen.findByRole("button", { name: "Entrar" })).toBeInTheDocument();
+  });
+
+  it("mostra erro de token inválido e permite tentar novamente", async () => {
+    vi.mocked(readGoogleCallback).mockReturnValue({
+      kind: "id_token",
+      idToken: "id-token-3",
+      nonce: "nonce-3",
+      returnTo: "/",
+    });
+    vi.mocked(webGoogleLogin).mockRejectedValue(new ApiError(401, "invalid_google_token"));
+    renderLogin(undefined, "#id_token=id-token-3&state=state-3");
+
+    expect(
+      await screen.findByText("Não foi possível confirmar sua conta Google. Tente novamente."),
+    ).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Entrar com Google" })).toBeInTheDocument();
+  });
+
+  it("explica o cancelamento do Google sem chamar o backend", async () => {
+    vi.mocked(readGoogleCallback).mockReturnValue({
+      kind: "error",
+      message: "Entrada com Google cancelada.",
+    });
+    renderLogin(undefined, "#error=access_denied");
+
+    expect(await screen.findByText("Entrada com Google cancelada.")).toBeInTheDocument();
+    expect(webGoogleLogin).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Entrar" })).toBeInTheDocument();
   });
 });

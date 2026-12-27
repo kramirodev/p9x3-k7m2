@@ -155,6 +155,20 @@ def test_verifier_rejects_invalid_claims(overrides: dict[str, Any]) -> None:
         verifier.verify(token)
 
 
+def test_verifier_enforces_expected_nonce_when_requested() -> None:
+    key = _rsa_key()
+    verifier = _verifier(key)
+    token_with_nonce = _token(key, claims=_claims(nonce="nonce-esperado-123"))
+    assert verifier.verify(token_with_nonce, expected_nonce="nonce-esperado-123").nonce == (
+        "nonce-esperado-123"
+    )
+    with pytest.raises(GoogleTokenError):
+        verifier.verify(token_with_nonce, expected_nonce="outro-nonce-123")
+    token_without_nonce = _token(key, claims=_claims())
+    with pytest.raises(GoogleTokenError):
+        verifier.verify(token_without_nonce, expected_nonce="nonce-esperado-123")
+
+
 def test_verifier_rejects_tampered_signature_alg_none_and_unknown_key() -> None:
     key = _rsa_key()
     verifier = _verifier(key)

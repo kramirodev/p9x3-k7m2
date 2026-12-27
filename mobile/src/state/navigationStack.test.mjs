@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   createStackEntry,
   parentChain,
+  popToEntry,
   resetTabStack,
   sameParams,
   shouldPush,
@@ -82,6 +83,29 @@ test('selecionar a aba atual também reseta a pilha para a raiz', () => {
   );
   assert.deepEqual(next.jogar[0].params, {});
   assert.equal(next.perfil, stacks.perfil);
+});
+
+test('popToEntry volta para a fila que abriu região/CEP e corta as telas do meio', () => {
+  const stack = [
+    createStackEntry('home'),
+    createStackEntry('queue', { mode: 'casual' }),
+    createStackEntry('region'),
+    createStackEntry('region-cep'),
+  ];
+  const back = popToEntry(stack, 'queue');
+  assert.deepEqual(
+    back?.map((entry) => entry.id),
+    ['home', 'queue'],
+  );
+  // A entrada original (uid/params) é preservada para manter o rascunho do passo 4.
+  assert.equal(back?.[1].uid, stack[1].uid);
+  assert.deepEqual(back?.[1].params, { mode: 'casual' });
+
+  assert.equal(popToEntry(stack, 'queue', { mode: 'casual' })?.length, 2);
+  assert.equal(popToEntry(stack, 'queue', { mode: 'ranked' }), null);
+  assert.equal(popToEntry(stack, 'lobby-view'), null);
+  // Já no topo: devolve a mesma pilha, sem duplicar.
+  assert.deepEqual(popToEntry(stack, 'region-cep'), stack);
 });
 
 test('cadeia de parent ignora ciclo e pai fora do registro', () => {

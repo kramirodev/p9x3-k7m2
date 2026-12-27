@@ -8,7 +8,6 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from pydantic import BaseModel, Field
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.v1.auth import (
@@ -27,7 +26,7 @@ from app.api.v1.email_auth import (
 from app.core.config import Settings, get_settings
 from app.core.text import OptionalFreeText
 from app.infrastructure.database.dependency import get_session
-from app.modules.email.addresses import InvalidEmail, normalize_email
+from app.modules.email.addresses import InvalidEmail
 from app.modules.email.alerts import queue_security_alert
 from app.modules.email.deliveries import EmailBudgetExhausted, EmailDeliveryService
 from app.modules.identity.devices import DeviceService
@@ -42,6 +41,7 @@ from app.modules.identity.events import (
     GOOGLE_REGISTRATION_COMPLETED,
     record_security_event,
 )
+from app.modules.identity.google_accounts import resolve_google_account
 from app.modules.identity.google_tokens import (
     GoogleKeysUnavailable,
     GoogleTokenError,
@@ -133,39 +133,10 @@ def _request_ip_hash(request: Request, settings: Settings) -> str | None:
     return hash_ip(ip, settings.phone_hash_secret.get_secret_value()) if ip else None
 
 
-def _registration_denied_code(settings: Settings) -> str:
+def registration_denied_code(settings: Settings) -> str:
     if settings.signup_mode == "closed":
         return "signup_closed"
     return "email_registration_disabled"
-
-
-def _login_or_register(
-    session: Session,
-    accounts: EmailAccountService,
-    *,
-    email: str,
-    display_name: str | None,
-    installation_hash: str | None,
-    allow_registration: bool,
-) -> tuple[UserSummary, bool]:
-    try:
-        account, created = accounts.login_or_register_verified_email(
-            email,
-            display_name=display_name,
-            installation_hash=installation_hash,
-            allow_registration=allow_registration,
-        )
-    except IntegrityError:
-        # Corrida entre duas primeiras entradas do mesmo e-mail: a outra
-        # transação venceu; relê a credencial já existente sem recriar conta.
-        session.rollback()
-        account, created = accounts.login_or_register_verified_email(
-            email,
-            display_name=display_name,
-            installation_hash=installation_hash,
-            allow_registration=False,
-        )
-    return UserSummary(id=account.id, status=account.status), created
 
 
 @router.post(
@@ -246,7 +217,7 @@ def login_with_google(
     )
     allow_registration = settings.signup_mode == "open" and settings.allow_email_registration
     try:
-        user, created = _login_or_register(
+        link = resolve_google_account(
             session,
             accounts,
             email=identity.email,
@@ -258,7 +229,7 @@ def login_with_google(
         session.rollback()
         raise _error(
             status.HTTP_403_FORBIDDEN,
-            _registration_denied_code(settings),
+            registration_denied_code(settings),
         ) from None
     except AccountRestricted:
         record_security_event(
@@ -288,12 +259,7 @@ def login_with_google(
         session.commit()
         raise _error(status.HTTP_401_UNAUTHORIZED, "invalid_google_token") from None
 
-    try:
-        normalized_email = normalize_email(identity.email)
-    except InvalidEmail:  # pragma: no cover - já normalizado no serviço
-        session.rollback()
-        raise _error(status.HTTP_401_UNAUTHORIZED, "invalid_google_token") from None
-
+    user = UserSummary(id=link.user_id, status=link.status)
     new_device = bool(payload.device_name) and not devices.has_named_device(
         user.id, payload.device_name or ""
     )
@@ -312,11 +278,11 @@ def login_with_google(
             reference=f"google-login:{uuid.uuid4()}",
             device_label=payload.device_name,
         )
-    if created:
+    if link.created:
         try:
             deliveries.enqueue(
                 "welcome",
-                to=normalized_email,
+                to=link.normalized_email,
                 user_id=user.id,
                 reference=str(user.id),
                 context={"display_name": identity.name},
@@ -334,6 +300,7 @@ __all__ = [
     "GoogleLoginRequest",
     "get_google_token_verifier",
     "login_with_google",
+    "registration_denied_code",
     "require_google_auth_enabled",
     "reset_google_token_verifier_cache",
     "router",

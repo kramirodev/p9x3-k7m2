@@ -522,6 +522,13 @@ export function formatError(error: unknown): string {
       return "O cadastro por e-mail está indisponível no momento.";
     case "email_auth_disabled":
       return "O acesso por e-mail está indisponível no momento. Tente novamente mais tarde.";
+    case "google_auth_disabled":
+    case "google_auth_unavailable":
+      return "O acesso com Google está indisponível no momento. Use e-mail e senha.";
+    case "invalid_google_token":
+      return "Não foi possível confirmar sua conta Google. Tente novamente.";
+    case "account_restricted":
+      return "Sua conta tem uma restrição ativa. Fale com o suporte.";
     case "phone_auth_disabled":
       return "O acesso por telefone está indisponível. Use o acesso por e-mail.";
     case "rate_limited": {
