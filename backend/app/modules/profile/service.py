@@ -534,6 +534,17 @@ class ProfileService:
         self._session.flush()
         return self.get_profile(user_id)
 
+    def update_region_radius(self, user_id: uuid.UUID, radius_km: int) -> ProfileSnapshot:
+        """Ajusta o raio mantendo o centro e a origem da região atuais."""
+        radius = self._validate_radius(radius_km)
+        region = self._session.get(UserRegion, user_id)
+        if region is None:
+            raise RegionRequired("defina uma região antes de ajustar o raio")
+        region.radius_km = radius
+        region.updated_at = utcnow()
+        self._session.flush()
+        return self.get_profile(user_id)
+
     def discover_venues(
         self,
         user_id: uuid.UUID,

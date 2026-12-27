@@ -709,6 +709,26 @@ export function buildSelectionPayload(
   };
 }
 
+/**
+ * Payload do `PUT` com as entradas restantes (ex.: cancelar uma busca
+ * específica): preserva formato, modo, nível casual e quadra de cada uma.
+ */
+export function payloadFromEntries(entries: readonly QueueEntry[]): QueueSelectionPayload {
+  return {
+    selections: entries.map((entry) => {
+      const mode = entryMode(entry);
+      return {
+        format_id: entry.format_id,
+        mode,
+        ...(mode === 'casual' && isQueueLevel(entry.level) ? { level: entry.level } : {}),
+        ...(isCourtPreference(entry.court_preference)
+          ? { court_preference: entry.court_preference }
+          : {}),
+      };
+    }),
+  };
+}
+
 export function itemsToPairs(items: readonly QueueSelectionItem[]): QueuePair[] {
   return items.map((item) => ({ formatId: item.format_id, mode: item.mode }));
 }

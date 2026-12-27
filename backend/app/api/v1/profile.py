@@ -170,6 +170,12 @@ class LocationRegionRequest(BaseModel):
     radius_km: int | None = Field(default=None, ge=1, le=200)
 
 
+class RadiusRegionRequest(BaseModel):
+    """Ajuste do raio de busca mantendo o centro/região atual."""
+
+    radius_km: int = Field(ge=1, le=200)
+
+
 class VenueResponse(BaseModel):
     id: UUID
     name: str
@@ -573,6 +579,24 @@ def set_my_region_by_location(
             payload.lng,
             payload.radius_km,
         )
+    except InvalidProfile:
+        raise _error(status.HTTP_400_BAD_REQUEST, "invalid_region") from None
+    session.commit()
+    return profile_response(session, snapshot)
+
+
+@router.patch("/me/region/radius", response_model=ProfileResponse)
+def update_my_region_radius(
+    payload: RadiusRegionRequest,
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+    service: Annotated[ProfileService, Depends(get_profile_service)],
+) -> ProfileResponse:
+    """Ajusta só o raio da região existente, sem pedir CEP/localização de novo."""
+    try:
+        snapshot = service.update_region_radius(current.user_id, payload.radius_km)
+    except RegionRequired:
+        raise _error(status.HTTP_409_CONFLICT, "region_required") from None
     except InvalidProfile:
         raise _error(status.HTTP_400_BAD_REQUEST, "invalid_region") from None
     session.commit()
