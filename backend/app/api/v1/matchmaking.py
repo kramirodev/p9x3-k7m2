@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, time
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -37,6 +37,7 @@ from app.modules.matchmaking.service import (
     RankedRestricted,
     RegionRequired,
 )
+from app.modules.profile.models import Availability
 from app.modules.venue_trust.scoring import BASE_SCORE
 from app.modules.venue_trust.service import VenueTrustService
 
@@ -120,6 +121,15 @@ class ClosedLobbyQueueSummary(BaseModel):
     duration_minutes: int
 
 
+class AvailabilityWindowResponse(BaseModel):
+    """Janela semanal recorrente usada como disponibilidade efetiva da entrada."""
+
+    weekday: int
+    start_time: time
+    end_time: time
+    timezone: str
+
+
 class QueueEntryResponse(BaseModel):
     id: UUID
     format_id: UUID
@@ -132,6 +142,9 @@ class QueueEntryResponse(BaseModel):
     expires_at: datetime
     lobby: LobbySummary | None
     closed_lobby: ClosedLobbyQueueSummary | None = None
+    # Disponibilidade semanal vigente do jogador, lida pelo matchmaking no
+    # momento da busca. Não há data específica: a regra continua recorrente.
+    availability: list[AvailabilityWindowResponse] = Field(default_factory=list)
 
 
 class LobbySuggestionView(ClosedLobbySummaryView):
@@ -181,7 +194,29 @@ def _error(status_code: int, code: str) -> HTTPException:
     return HTTPException(status_code=status_code, detail={"code": code})
 
 
-def _entry_response(session: Session, entry: QueueEntry) -> QueueEntryResponse:
+def _availability_windows(session: Session, user_id: UUID) -> list[AvailabilityWindowResponse]:
+    """Disponibilidade semanal efetiva usada pelo matchmaking para o jogador."""
+    rows = session.scalars(
+        select(Availability)
+        .where(Availability.user_id == user_id)
+        .order_by(Availability.weekday, Availability.start_time, Availability.end_time)
+    )
+    return [
+        AvailabilityWindowResponse(
+            weekday=row.weekday,
+            start_time=row.start_time,
+            end_time=row.end_time,
+            timezone=row.timezone,
+        )
+        for row in rows
+    ]
+
+
+def _entry_response(
+    session: Session,
+    entry: QueueEntry,
+    availability: list[AvailabilityWindowResponse] | None = None,
+) -> QueueEntryResponse:
     lobby = session.get(Lobby, entry.lobby_id) if entry.lobby_id else None
     lobby_court = (
         build_chosen_court_view(
@@ -235,6 +270,11 @@ def _entry_response(session: Session, entry: QueueEntry) -> QueueEntryResponse:
             )
             if closed_lobby is not None
             else None
+        ),
+        availability=(
+            availability
+            if availability is not None
+            else _availability_windows(session, entry.user_id)
         ),
     )
 
@@ -396,7 +436,7 @@ def enqueue(
         session.rollback()
         raise _error(status.HTTP_409_CONFLICT, "already_queued") from None
     session.refresh(entry)
-    return _entry_response(session, entry)
+    return _entry_response(session, entry, _availability_windows(session, current.user_id))
 
 
 def queue_state_view(
@@ -407,10 +447,11 @@ def queue_state_view(
     entries = service.waiting_entries(user_id)
     latest = service.latest_entry(user_id)
     matched = service.matched_entries(user_id)
+    availability = _availability_windows(session, user_id)
     return QueueStateResponse(
-        entry=_entry_response(session, latest) if latest else None,
-        entries=[_entry_response(session, entry) for entry in entries],
-        matched=[_entry_response(session, entry) for entry in matched],
+        entry=_entry_response(session, latest, availability) if latest else None,
+        entries=[_entry_response(session, entry, availability) for entry in entries],
+        matched=[_entry_response(session, entry, availability) for entry in matched],
     )
 
 

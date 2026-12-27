@@ -13,12 +13,7 @@ import type {
 } from '../api/types';
 import { useEntryPerf } from '../perf/useEntryPerf';
 import { useApp } from '../state/app';
-import {
-  BETA_COURT_MODAL_ID,
-  BETA_COURT_NOTICE,
-  betaCourtBlocked,
-  betaCourtForSearch,
-} from '../state/betaCourt';
+import { BETA_COURT_NOTICE, betaCourtBlocked, betaCourtForSearch } from '../state/betaCourt';
 import { eloFromProgress } from '../state/elo';
 import { useNav, useTheme } from '../state/context';
 import {
@@ -27,7 +22,6 @@ import {
   QUEUE_MODES,
   buildSelection,
   buildSelectionPayload,
-  divergentCourtFormats,
   draftMatchesIntent,
   emptySelection,
   entryMode,
@@ -37,6 +31,7 @@ import {
   levelLabel,
   modeLabel,
   oldestCreatedAt,
+  payloadFromEntries,
   pruneSelectionToFormats,
   queueContinuity,
   queueFailureMessage,
@@ -66,7 +61,13 @@ import {
   type QueueWizardStep,
 } from '../state/queueWizard';
 import { useActiveInterval } from '../state/useActiveInterval';
-import { courtLabel, elapsed, timeOnly, WEEKDAY_NAMES } from '../ui/datetime';
+import { courtLabel, elapsed, timeOnly } from '../ui/datetime';
+import { AvailabilityEditor } from '../ui/AvailabilityEditor';
+import {
+  AVAILABILITY_COPY,
+  formatAvailabilitySummary,
+  type AvailabilityWindow,
+} from '../ui/availability';
 import { Appear } from '../ui/Appear';
 import {
   Badge,
@@ -99,7 +100,10 @@ type QueueDraft = {
   selection: QueueSelection;
   step?: QueueWizardStep;
   casualLevel?: QueueLevel;
+  windows?: AvailabilityWindow[];
 };
+
+const RADIUS_OPTIONS = [5, 10, 25, 30] as const;
 
 /**
  * Rascunho da seleção ainda não confirmada. Vive só em memória: sair da tela
@@ -167,7 +171,6 @@ function SportConfigCard({
   modes,
   court,
   courtDisabled,
-  divergentCourt,
   rating,
   kept,
   removed,
@@ -179,7 +182,6 @@ function SportConfigCard({
   modes: readonly QueueMode[];
   court: QueueCourtPreference | undefined;
   courtDisabled: boolean;
-  divergentCourt: boolean;
   rating: MyRating | undefined;
   kept: QueueEntry[];
   removed: QueueEntry[];
@@ -231,17 +233,13 @@ function SportConfigCard({
                 accessibilityLabel={`Quadra de ${name}: ${courtLabel(option)}${
                   blocked ? '. Indisponível nesta versão' : ''
                 }`}
-                onPress={() => onCourtChange(option)}
+                onPress={blocked ? undefined : () => onCourtChange(option)}
               >
                 {courtLabel(option)}
               </Chip>
             );
           })}
         </ChipRow>
-        {divergentCourt ? (
-          <Txt variant="tiny">Ao confirmar, as buscas deste esporte usam a mesma quadra.</Txt>
-        ) : null}
-        <Txt variant="tiny">{BETA_COURT_NOTICE}</Txt>
       </View>
       <View style={{ marginTop: 12, gap: 8 }}>
         {kept.map((entry) => (
@@ -320,13 +318,75 @@ function QueuePrerequisiteList({
   );
 }
 
+/** Linha única de uma busca ativa: formato, modo, nível, horário e tempo. */
+function ActiveEntryRow({
+  entry,
+  catalog,
+  now,
+  profileAvailability,
+  onCancel,
+  cancelDisabled = false,
+}: {
+  entry: QueueEntry;
+  catalog: readonly Sport[];
+  now: Date;
+  profileAvailability: readonly AvailabilityWindow[];
+  onCancel?: () => void;
+  cancelDisabled?: boolean;
+}) {
+  const { palette } = useTheme();
+  const windows = entry.availability?.length ? entry.availability : profileAvailability;
+  const schedule =
+    windows.length > 0 ? formatAvailabilitySummary([...windows]) : AVAILABILITY_COPY.entryFallback;
+  const name = formatName(catalog, entry.format_id);
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text
+          numberOfLines={2}
+          style={{ fontSize: 14, lineHeight: 19, fontWeight: '800', color: palette.ink }}
+        >
+          {name} · {modeLabel(entryMode(entry))}
+          {entryLevelDetail(entry)}
+        </Text>
+        <Text
+          numberOfLines={2}
+          style={{ fontSize: 12, lineHeight: 17, color: palette.muted, marginTop: 2 }}
+        >
+          {schedule}
+        </Text>
+        {onCancel ? (
+          <TextBtn
+            dense
+            muted
+            disabled={cancelDisabled}
+            onPress={onCancel}
+            accessibilityLabel={`Cancelar busca de ${name} ${modeLabel(entryMode(entry))}`}
+          >
+            Cancelar busca
+          </TextBtn>
+        ) : null}
+      </View>
+      <Text
+        style={{
+          fontSize: 15,
+          fontWeight: '800',
+          color: palette.ink,
+          fontVariant: ['tabular-nums'],
+        }}
+      >
+        {elapsed(entry.created_at, now)}
+      </Text>
+    </View>
+  );
+}
+
 export function QueueScreen() {
   const nav = useNav();
   const { palette } = useTheme();
   const {
     catalog,
     profile,
-    wallet,
     ratings,
     primaryFormatId,
     loadRating,
@@ -404,6 +464,16 @@ export function QueueScreen() {
   const [now, setNow] = useState(() => new Date());
   const touched = useRef(!!mountDraft);
   const synced = useRef(false);
+  const [localWindows, setLocalWindows] = useState<AvailabilityWindow[]>(
+    () => mountDraft?.windows ?? profile?.availability ?? [],
+  );
+  const windowsTouched = useRef(Boolean(mountDraft?.windows));
+  const [availabilityDirty, setAvailabilityDirty] = useState(Boolean(mountDraft?.windows));
+  const [availabilityFailed, setAvailabilityFailed] = useState(false);
+  const [availabilitySaving, setAvailabilitySaving] = useState(false);
+  const availabilityRequest = useRef(0);
+  const [radiusBusy, setRadiusBusy] = useState(false);
+  const [radiusFailed, setRadiusFailed] = useState<number | null>(null);
 
   const formats = useMemo(() => catalog.flatMap((sport) => sport.formats), [catalog]);
   const optionById = useMemo(
@@ -577,7 +647,6 @@ export function QueueScreen() {
       })),
     [courtFor, defaultLevelFor, ratings, selection],
   );
-  const divergentCourts = useMemo(() => new Set(divergentCourtFormats(queue)), [queue]);
   // Checklist explícito: o CTA só libera com todos os pré-requisitos locais.
   // A fila vence o perfil: esporte/nível/quadra escolhidos aqui bastam.
   const prerequisites = useMemo(
@@ -587,28 +656,27 @@ export function QueueScreen() {
         levelFor: defaultLevelFor,
         courtFor,
         regionRadiusKm: profile?.region?.radius_km ?? null,
-        availabilityCount: profile?.availability.length ?? 0,
+        availabilityCount: localWindows.length,
       }),
-    [courtFor, defaultLevelFor, profile, selection],
+    [courtFor, defaultLevelFor, localWindows.length, profile, selection],
   );
   const prerequisitesReady = prerequisites.length === 0;
-  // Custo por seleção (Prompt 8 A16–A19 superado): privado mantém o card,
-  // público vira "Grátis" sem número, mistura/ANY não mostra número.
-  const allPrivate =
-    selection.formats.length > 0 &&
-    selection.formats.every((formatId) => courtFor(formatId) === 'PRIVATE_ONLY');
-  const allPublic =
-    selection.formats.length > 0 &&
-    selection.formats.every((formatId) => courtFor(formatId) === 'PUBLIC_ONLY');
 
   // Mantém o rascunho enquanto o formulário está visível. O servidor só é
-  // alterado no `PUT` de confirmação.
+  // alterado no `PUT` de confirmação (ou no editor de horários do Passo 3).
   useEffect(() => {
     if (showOverview || syncing) {
       return;
     }
-    queueDraft = { selection, step: wizardStep, casualLevel };
-  }, [casualLevel, selection, showOverview, syncing, wizardStep]);
+    queueDraft = {
+      selection,
+      step: wizardStep,
+      casualLevel,
+      // Agenda vazia ainda não sincronizada com o perfil não vira rascunho:
+      // ao voltar, o perfil carregado preenche o editor normalmente.
+      ...(windowsTouched.current || localWindows.length > 0 ? { windows: localWindows } : {}),
+    };
+  }, [casualLevel, localWindows, selection, showOverview, syncing, wizardStep]);
 
   const ratingsRef = useRef(ratings);
   const requestedRatings = useRef(new Set<string>());
@@ -630,20 +698,88 @@ export function QueueScreen() {
     }
   }, [loadRating, rankedFormatIds]);
 
-  const windows = useMemo(() => profile?.availability ?? [], [profile?.availability]);
-  const firstWindow = windows[0];
-  const availabilityTitle = firstWindow
-    ? `${WEEKDAY_NAMES[firstWindow.weekday - 1]} · ${firstWindow.start_time.slice(0, 5)}–${firstWindow.end_time.slice(0, 5)}`
-    : 'Nenhum horário cadastrado';
-  const availabilitySub =
-    windows.length > 0
-      ? `${windows.length} ${windows.length === 1 ? 'janela' : 'janelas'} na semana`
-      : 'Adicione quando você costuma jogar';
+  // A agenda local só adota o perfil enquanto o usuário não editou no wizard.
+  useEffect(() => {
+    if (windowsTouched.current) {
+      return;
+    }
+    setLocalWindows(profile?.availability ?? []);
+  }, [profile?.availability]);
 
   const markTouched = useCallback(() => {
     touched.current = true;
     setFailure(null);
   }, []);
+
+  // Persiste a agenda local a cada edição. Falha mantém as janelas na tela e
+  // acende um único aviso com "Tentar novamente"; a última edição vence.
+  const persistWindows = useCallback(
+    async (next: AvailabilityWindow[]): Promise<boolean> => {
+      if (!session) {
+        return false;
+      }
+      const request = availabilityRequest.current + 1;
+      availabilityRequest.current = request;
+      setAvailabilitySaving(true);
+      setAvailabilityFailed(false);
+      try {
+        const updated = await api.profile.replaceAvailability(session.accessToken, next);
+        if (request !== availabilityRequest.current) {
+          return false;
+        }
+        applyProfile(updated);
+        setAvailabilityDirty(false);
+        return true;
+      } catch (cause) {
+        if (request === availabilityRequest.current) {
+          setAvailabilityFailed(true);
+          setAvailabilityDirty(true);
+          if (__DEV__) {
+            console.warn('PUT /me/availability falhou', describeApiError(cause));
+          }
+        }
+        return false;
+      } finally {
+        if (request === availabilityRequest.current) {
+          setAvailabilitySaving(false);
+        }
+      }
+    },
+    [applyProfile, session],
+  );
+
+  const changeWindows = useCallback(
+    (next: AvailabilityWindow[]) => {
+      windowsTouched.current = true;
+      setAvailabilityDirty(true);
+      setFailure(null);
+      setLocalWindows(next);
+      void persistWindows(next);
+    },
+    [persistWindows],
+  );
+
+  const changeRadius = useCallback(
+    async (radiusKm: number) => {
+      if (!session || radiusBusy) {
+        return;
+      }
+      setRadiusBusy(true);
+      setRadiusFailed(null);
+      try {
+        const updated = await api.profile.setRegionRadius(session.accessToken, radiusKm);
+        applyProfile(updated);
+      } catch (cause) {
+        setRadiusFailed(radiusKm);
+        if (__DEV__) {
+          console.warn('PATCH /me/region/radius falhou', describeApiError(cause));
+        }
+      } finally {
+        setRadiusBusy(false);
+      }
+    },
+    [applyProfile, radiusBusy, session],
+  );
 
   const toggleFormat = useCallback(
     (formatId: string) => {
@@ -677,13 +813,12 @@ export function QueueScreen() {
   const chooseCourt = useCallback(
     (formatId: string, value: QueueCourtPreference) => {
       if (betaCourtBlocked(value)) {
-        nav.openModal(BETA_COURT_MODAL_ID);
         return;
       }
       markTouched();
       setSelection((current) => withCourt(current, formatId, value));
     },
-    [markTouched, nav],
+    [markTouched],
   );
 
   const startEdit = useCallback(() => {
@@ -764,6 +899,20 @@ export function QueueScreen() {
     setFailure(null);
     clearQueueNotice();
     try {
+      // Se o editor do Passo 3 tem alteração ainda não confirmada no servidor,
+      // ela precisa ir antes do PUT da fila para o matchmaking usar o horário
+      // mostrado na tela.
+      if (availabilityDirty) {
+        const saved = await persistWindows(localWindows);
+        if (!saved) {
+          setFailure({
+            code: 'availability_save_failed',
+            message:
+              'Não foi possível salvar seus horários. Suas janelas continuam aqui; tente novamente.',
+          });
+          return;
+        }
+      }
       // O nível da fila vem do perfil de cada formato (o servidor não aceita
       // override). Grava o nível casual único e a quadra pública nos formatos
       // selecionados antes do PUT da fila, senão o formato sem perfil é
@@ -840,6 +989,9 @@ export function QueueScreen() {
     defaultLevelFor,
     hasConfirmed,
     loadCatalog,
+    localWindows,
+    availabilityDirty,
+    persistWindows,
     nav,
     prerequisites,
     profile,
@@ -933,7 +1085,7 @@ export function QueueScreen() {
 
   if (showOverview) {
     return (
-      <Page title="Buscar partida" sub="Suas buscas ativas" onBack={leaveQueue}>
+      <Page brandHeader title="Buscas ativas" onBack={leaveQueue}>
         {syncError ? (
           <View style={{ gap: 8 }}>
             <Notice tone="orange" icon="alert">
@@ -945,39 +1097,52 @@ export function QueueScreen() {
         <Animated.View style={{ opacity: listOpacity }}>
           <TutorialAnchor id="queue-overview">
             <Card tone="blue">
-              <CardHeader
-                variant="label"
-                icon={<PulseDot color={palette.limeDeep} size={7} active={queue.length > 0} />}
-                title="Buscas ativas"
-                badge={<Badge>{queue.length}</Badge>}
-              />
-              <Txt variant="h2" style={{ marginTop: 4 }}>
-                {queue.length} {queue.length === 1 ? 'busca ativa' : 'buscas ativas'}
-              </Txt>
               {queue.length > 0 ? (
-                <View style={{ marginTop: 8, gap: 4 }}>
+                <CardHeader
+                  variant="label"
+                  icon={<PulseDot color={palette.limeDeep} size={7} active />}
+                  title="Aguardando partida"
+                  badge={<Badge>{queue.length}</Badge>}
+                />
+              ) : null}
+              {queue.length > 0 ? (
+                <View style={{ marginTop: 10, gap: 12 }}>
                   {queue.map((entry) => (
-                    <Txt key={entry.id} variant="tiny">
-                      {formatName(catalog, entry.format_id)} · {modeLabel(entryMode(entry))}
-                      {entryLevelDetail(entry)}
-                    </Txt>
+                    <ActiveEntryRow
+                      key={entry.id}
+                      entry={entry}
+                      catalog={catalog}
+                      now={now}
+                      profileAvailability={profile?.availability ?? []}
+                    />
                   ))}
                 </View>
               ) : null}
-              {oldestQueue ? (
-                <Txt variant="tiny" style={{ marginTop: 4, fontVariant: ['tabular-nums'] }}>
-                  Mais antiga: {elapsed(oldestQueue, now)}
-                </Txt>
-              ) : null}
               {matchedEntry ? (
-                <View style={{ marginTop: 10 }}>
+                <View style={{ marginTop: queue.length > 0 ? 12 : 0, gap: 4 }}>
                   <Txt variant="label">Partida encontrada</Txt>
                   <Txt variant="lead" weight="800">
                     {formatName(catalog, matchedEntry.format_id)} ·{' '}
                     {modeLabel(entryMode(matchedEntry))}
                     {entryLevelDetail(matchedEntry)}
                   </Txt>
-                  <Txt variant="tiny">As outras buscas continuam aguardando.</Txt>
+                  {matchedEntry.lobby ? (
+                    <View style={{ marginTop: 6 }}>
+                      <Btn
+                        tone="primary"
+                        onPress={() =>
+                          nav.replace('lobby-found', {
+                            lobbyId: matchedEntry.lobby!.id,
+                            mode: matchedEntry.mode,
+                          })
+                        }
+                      >
+                        Ver partida
+                      </Btn>
+                    </View>
+                  ) : (
+                    <Txt variant="tiny">Preparando o lobby da partida…</Txt>
+                  )}
                 </View>
               ) : null}
             </Card>
@@ -1003,7 +1168,6 @@ export function QueueScreen() {
     );
   }
 
-  const keptSince = oldestCreatedAt(continuity.kept);
   const casualSelected = selection.formats.some((formatId) =>
     modesFor(formatId).includes('casual'),
   );
@@ -1124,6 +1288,13 @@ export function QueueScreen() {
 
           {wizardStep === 2 ? (
             <>
+              <Notice tone="orange" icon="alert">
+                {BETA_COURT_NOTICE}
+              </Notice>
+              <Txt variant="tiny">
+                Pública só forma partida com quem também aceita pública ou tanto faz.
+              </Txt>
+
               {casualSelected ? (
                 <Card>
                   <CardHeader title="Nível no casual" badge={<Badge>para todos</Badge>} />
@@ -1159,7 +1330,6 @@ export function QueueScreen() {
                   modes={modesFor(formatId)}
                   court={courtFor(formatId)}
                   courtDisabled={false}
-                  divergentCourt={divergentCourts.has(formatId)}
                   rating={ratings[formatId]}
                   kept={continuity.kept.filter((entry) => entry.format_id === formatId)}
                   removed={continuity.removed.filter((entry) => entry.format_id === formatId)}
@@ -1172,17 +1342,29 @@ export function QueueScreen() {
 
           {wizardStep === 3 ? (
             <Card>
-              <CardHeader title="Horário de disponibilidade" badge={<Badge>para todos</Badge>} />
+              <CardHeader title="Quando você quer jogar" badge={<Badge>para todos</Badge>} />
               <Txt variant="tiny" style={{ marginTop: 6 }}>
                 O mesmo horário vale para todas as buscas.
               </Txt>
-              <Txt variant="lead" weight="800" style={{ marginTop: 8 }}>
-                {availabilityTitle}
-              </Txt>
-              <Txt variant="tiny">{availabilitySub}</Txt>
-              <TextBtn onPress={() => nav.go('availability')}>
-                {windows.length > 0 ? 'Editar horários' : 'Adicionar horários'}
-              </TextBtn>
+              <View style={{ marginTop: 12 }}>
+                <AvailabilityEditor windows={localWindows} onChange={changeWindows} />
+              </View>
+              {availabilityFailed ? (
+                <View style={{ gap: 8, marginTop: 12 }}>
+                  <Notice tone="orange" icon="alert">
+                    Não foi possível salvar seus horários. Eles continuam aqui; tente novamente.
+                  </Notice>
+                  <TextBtn
+                    onPress={() => {
+                      setAvailabilityDirty(true);
+                      void persistWindows(localWindows);
+                    }}
+                    disabled={availabilitySaving}
+                  >
+                    Tentar novamente
+                  </TextBtn>
+                </View>
+              ) : null}
             </Card>
           ) : null}
 
@@ -1195,61 +1377,54 @@ export function QueueScreen() {
                     <Badge>{profile?.region ? `${profile.region.radius_km} km` : 'definir'}</Badge>
                   }
                 />
-                <Txt variant="lead" weight="800" style={{ marginTop: 8 }}>
-                  {profile?.region?.city ?? 'Sem região definida'}
-                </Txt>
-                <Txt variant="tiny">
-                  {profile?.region
-                    ? 'A busca usa sua região e o raio definido.'
-                    : 'Defina sua região para buscar partida.'}
-                </Txt>
+                {profile?.region ? (
+                  <>
+                    <Txt variant="lead" weight="800" style={{ marginTop: 8 }}>
+                      {profile.region.city ?? 'Localização aproximada'}
+                    </Txt>
+                    <Txt variant="label" style={{ marginTop: 10 }}>
+                      Raio de busca
+                    </Txt>
+                    <ChipRow style={{ marginTop: 8 }}>
+                      {RADIUS_OPTIONS.map((km) => (
+                        <Chip
+                          key={km}
+                          on={profile.region?.radius_km === km}
+                          disabled={radiusBusy}
+                          accessibilityLabel={`Raio de ${km} km`}
+                          onPress={() => void changeRadius(km)}
+                        >
+                          {km} km
+                        </Chip>
+                      ))}
+                    </ChipRow>
+                    {radiusFailed !== null ? (
+                      <View style={{ gap: 8, marginTop: 10 }}>
+                        <Notice tone="orange" icon="alert">
+                          Não foi possível alterar o raio. O raio atual foi mantido.
+                        </Notice>
+                        <TextBtn
+                          onPress={() => void changeRadius(radiusFailed)}
+                          disabled={radiusBusy}
+                        >
+                          Tentar novamente
+                        </TextBtn>
+                      </View>
+                    ) : null}
+                  </>
+                ) : (
+                  <Txt variant="tiny" style={{ marginTop: 6 }}>
+                    Defina sua região para buscar partida.
+                  </Txt>
+                )}
                 <TextBtn onPress={() => nav.go('region')}>
                   {profile?.region ? 'Trocar região' : 'Definir região'}
                 </TextBtn>
               </Card>
 
-              {allPrivate ? (
-                <Card tone="flat">
-                  <Row between>
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Txt variant="label">Custo estimado</Txt>
-                      <Txt variant="num" style={{ marginTop: 4 }}>
-                        7 ingressos
-                      </Txt>
-                    </View>
-                    <Badge tone="lime">
-                      {wallet ? `saldo ${wallet.balance}` : 'saldo indisponível'}
-                    </Badge>
-                  </Row>
-                  <Txt variant="tiny">O valor final aparece na confirmação da vaga.</Txt>
-                </Card>
-              ) : allPublic ? (
-                <Card tone="flat">
-                  <CardHeader
-                    variant="label"
-                    title="Quadra"
-                    badge={<Badge tone="green">Grátis</Badge>}
-                  />
-                  <Txt variant="tiny" style={{ marginTop: 4 }}>
-                    Quadra pública não consome ingressos.
-                  </Txt>
-                </Card>
-              ) : (
-                <Card tone="flat">
-                  <Txt variant="label">Custo</Txt>
-                  <Txt variant="tiny" style={{ marginTop: 4 }}>
-                    Pode ser grátis em quadra pública. O custo só aparece se a partida for em quadra
-                    particular.
-                  </Txt>
-                </Card>
-              )}
-
               <Animated.View style={{ opacity: listOpacity }}>
                 <Card tone="flat">
                   <CardHeader variant="label" title="Revisão" badge={<Badge>{count}</Badge>} />
-                  <Txt variant="h2" style={{ marginTop: 4 }}>
-                    {count} {count === 1 ? 'busca' : 'buscas'}
-                  </Txt>
                   {reviewRows.length === 0 ? (
                     <Txt variant="tiny" style={{ marginTop: 6 }}>
                       Escolha pelo menos um esporte e um modo para continuar.
@@ -1273,19 +1448,16 @@ export function QueueScreen() {
                       ))}
                     </View>
                   )}
+                  <Txt variant="tiny" style={{ marginTop: 8 }}>
+                    Quadra pública: grátis
+                  </Txt>
                   {continuity.kept.length > 0 ? (
-                    <Txt variant="tiny" style={{ marginTop: 10 }}>
+                    <Txt variant="tiny" style={{ marginTop: 8 }}>
                       {continuity.kept.length}{' '}
                       {continuity.kept.length === 1
                         ? 'busca já ativa continua'
                         : 'buscas já ativas continuam'}{' '}
                       com o mesmo tempo de espera.
-                      {keptSince ? ` Desde ${timeOnly(keptSince)}.` : ''}
-                    </Txt>
-                  ) : null}
-                  {keptSince ? (
-                    <Txt variant="tiny" style={{ marginTop: 4, fontVariant: ['tabular-nums'] }}>
-                      Mais antiga: {elapsed(keptSince, now)}
                     </Txt>
                   ) : null}
                   {continuity.removed.length > 0 ? (
@@ -1310,8 +1482,16 @@ export function QueueScreen() {
                   ) : failure.code === 'sport_profile_required' ||
                     failure.code === 'profile_sport_required' ? (
                     <TextBtn onPress={() => nav.go('sports')}>Completar modalidades</TextBtn>
-                  ) : failure.code === 'availability_required' ? (
-                    <TextBtn onPress={() => nav.go('availability')}>Editar disponibilidade</TextBtn>
+                  ) : failure.code === 'availability_required' ||
+                    failure.code === 'availability_save_failed' ? (
+                    <TextBtn
+                      onPress={() => {
+                        setWizardStep(3);
+                        announceStep(3);
+                      }}
+                    >
+                      Editar horários
+                    </TextBtn>
                   ) : failure.code === 'ranked_restricted' ||
                     failure.code === 'trust_required' ||
                     failure.code === 'ranked_not_eligible' ? (
@@ -1330,7 +1510,17 @@ export function QueueScreen() {
                 </View>
               ) : null}
 
-              <QueuePrerequisiteList items={prerequisites} onAction={(action) => nav.go(action)} />
+              <QueuePrerequisiteList
+                items={prerequisites}
+                onAction={(action) => {
+                  if (action === 'availability') {
+                    setWizardStep(3);
+                    announceStep(3);
+                    return;
+                  }
+                  nav.go(action);
+                }}
+              />
             </>
           ) : null}
         </Appear>
@@ -1346,6 +1536,7 @@ export function QueueSearch() {
     queue,
     matchedEntry,
     loadQueue,
+    replaceQueue,
     cancelQueue,
     session,
     profile,
@@ -1360,7 +1551,7 @@ export function QueueSearch() {
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(() => queue.length === 0 && !matchedEntry);
-  const routed = useRef<string | null>(null);
+  const announcedMatch = useRef<string | null>(null);
   useEntryPerf('queue', !syncing);
 
   const oldest = oldestCreatedAt(queue);
@@ -1403,20 +1594,23 @@ export function QueueSearch() {
     };
   }, [session, loadQueue]);
 
-  // A navegação para a partida é consequência do estado do servidor; nunca
-  // escolhemos vencedor de empate.
+  // "Partida encontrada" é um estado único com ação explícita "Ver partida";
+  // não teleporta o jogador para a partida sem o toque dele.
   useEffect(() => {
-    if (nav.id !== 'queue-search') {
+    const id = matchedEntry?.id ?? null;
+    if (!id || announcedMatch.current === id) {
       return;
     }
-    const lobby = matchedEntry?.lobby;
-    if (!lobby || routed.current === lobby.id) {
-      return;
-    }
-    routed.current = lobby.id;
+    announcedMatch.current = id;
     AccessibilityInfo.announceForAccessibility('Partida encontrada.');
-    nav.replace('lobby-found', { lobbyId: lobby.id, mode: matchedEntry.mode });
-  }, [matchedEntry, nav]);
+  }, [matchedEntry?.id]);
+
+  useEffect(() => {
+    if (queue.length === 0) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setConfirming(false);
+    }
+  }, [queue.length]);
 
   const cancel = async () => {
     if (busy) {
@@ -1434,6 +1628,45 @@ export function QueueSearch() {
     }
     if (__DEV__) {
       console.warn('DELETE /matchmaking/queue falhou', result.code);
+    }
+    setError(queueFailureMessage(result.code));
+    setBusy(false);
+  };
+
+  const cancelEntry = async (entry: QueueEntry) => {
+    if (busy) {
+      return;
+    }
+    const remaining = queue.filter((item) => item.id !== entry.id);
+    setBusy(true);
+    setError(null);
+    if (remaining.length === 0) {
+      const result = await cancelQueue();
+      if (result.ok) {
+        setBusy(false);
+        AccessibilityInfo.announceForAccessibility('Busca cancelada.');
+        nav.toast('Busca cancelada.');
+        return;
+      }
+      if (__DEV__) {
+        console.warn('DELETE /matchmaking/queue falhou', result.code);
+      }
+      setError(queueFailureMessage(result.code));
+      setBusy(false);
+      return;
+    }
+    // PUT com as restantes: o servidor cancela só a entrada removida e
+    // preserva id/created_at das que continuam, sem reiniciar a espera.
+    const payload = payloadFromEntries(remaining);
+    const result = await replaceQueue(payload);
+    if (result.ok) {
+      setBusy(false);
+      AccessibilityInfo.announceForAccessibility('Busca cancelada.');
+      nav.toast('Busca cancelada.');
+      return;
+    }
+    if (__DEV__) {
+      console.warn('PUT /matchmaking/queue (cancelar busca) falhou', result.code);
     }
     setError(queueFailureMessage(result.code));
     setBusy(false);
@@ -1459,41 +1692,7 @@ export function QueueSearch() {
     nav.reset('home');
   };
 
-  const grouped = useMemo(() => {
-    const casual = queue.filter((entry) => entryMode(entry) === 'casual');
-    const ranked = queue.filter((entry) => entryMode(entry) === 'ranked');
-    const groups: { mode: QueueMode; entries: typeof queue }[] = [];
-    if (casual.length > 0) {
-      groups.push({ mode: 'casual', entries: casual });
-    }
-    if (ranked.length > 0) {
-      groups.push({ mode: 'ranked', entries: ranked });
-    }
-    return groups;
-  }, [queue]);
-
-  const renderEntry = (entry: (typeof queue)[number]) => (
-    <Row key={entry.id} between>
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text numberOfLines={2} style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-          {formatName(catalog, entry.format_id)}
-        </Text>
-        <Text style={{ fontSize: 12, color: palette.muted }}>
-          {entry.radius_km} km · desde {timeOnly(entry.created_at)}
-        </Text>
-      </View>
-      <Text
-        style={{
-          fontSize: 15,
-          fontWeight: '800',
-          color: palette.ink,
-          fontVariant: ['tabular-nums'],
-        }}
-      >
-        {elapsed(entry.created_at, now)}
-      </Text>
-    </Row>
-  );
+  const profileAvailability = profile?.availability ?? [];
 
   if (queue.length === 0 && !matchedEntry) {
     if (syncing) {
@@ -1511,18 +1710,14 @@ export function QueueSearch() {
     }
     return (
       <Page brandHeader onBack={leaveSearch}>
-        <AuthHead
-          step="Fila de jogo"
-          title="Buscas ativas"
-          subtitle="Nenhuma busca aguardando. Monte uma nova seleção para procurar partida."
-        />
+        <AuthHead step="Fila de jogo" title="Buscas ativas" />
         <SkeletonSwap
           loading={false}
           skeleton={<LoadingState label="Sincronizando suas buscas…" variant="list" />}
         >
           <EmptyState
             title="Nenhuma busca ativa"
-            text="Nenhuma busca aguardando. Monte uma nova seleção para procurar partida."
+            text="Monte uma nova seleção para procurar partida."
             actions={
               <Btn tone="primary" onPress={() => nav.go('queue', { from: 'queue-search' })}>
                 Buscar partida
@@ -1530,35 +1725,31 @@ export function QueueSearch() {
             }
           />
           {error ? (
-            <>
+            <View style={{ gap: 8 }}>
               <Notice tone="orange" icon="alert">
                 {error}
               </Notice>
-              <Btn tone="ghost" onPress={reload}>
-                Reler fila
-              </Btn>
-            </>
+              <TextBtn onPress={() => void reload()}>Reler fila</TextBtn>
+            </View>
           ) : null}
           {queueNotice ? (
-            <Notice tone="orange" icon="alert">
-              {queueNotice}
-            </Notice>
+            <View style={{ gap: 8 }}>
+              <Notice tone="orange" icon="alert">
+                {queueNotice}
+              </Notice>
+              <TextBtn muted onPress={clearQueueNotice}>
+                Dispensar aviso
+              </TextBtn>
+            </View>
           ) : null}
         </SkeletonSwap>
       </Page>
     );
   }
 
-  const modeCount = grouped.length;
-  const cancelTarget = queue.length;
-
   return (
     <Page brandHeader onBack={leaveSearch}>
-      <AuthHead
-        step={`${queue.length} ${queue.length === 1 ? 'busca ativa' : 'buscas ativas'} · fila de jogo`}
-        title="Buscas ativas"
-        subtitle="Os tempos são reais. Você pode fechar o app ou voltar sem perder a fila."
-      />
+      <AuthHead step="Fila de jogo" title="Buscas ativas" />
       <SkeletonSwap
         loading={false}
         skeleton={<LoadingState label="Sincronizando suas buscas…" variant="list" />}
@@ -1566,78 +1757,95 @@ export function QueueSearch() {
         {matchedEntry ? (
           <Appear>
             <Card tone="blue">
-              <CardHeader
-                variant="label"
-                title="Partida encontrada"
-                badge={<Badge>encontrada</Badge>}
-              />
+              <CardHeader variant="label" title="Partida encontrada" />
               <Text
                 numberOfLines={2}
                 style={{ fontSize: 20, lineHeight: 24, fontWeight: '900', color: palette.ink }}
               >
                 {formatName(catalog, matchedEntry.format_id)} · {modeLabel(entryMode(matchedEntry))}
+                {entryLevelDetail(matchedEntry)}
               </Text>
-              <Txt variant="tiny" style={{ marginTop: 6 }}>
-                As outras buscas continuam aguardando.
-              </Txt>
               {matchedEntry.lobby ? (
-                <Btn
-                  tone="primary"
-                  onPress={() =>
-                    matchedEntry.lobby &&
-                    nav.replace('lobby-found', {
-                      lobbyId: matchedEntry.lobby.id,
-                      mode: matchedEntry.mode,
-                    })
-                  }
-                >
-                  Ver partida
-                </Btn>
+                <View style={{ marginTop: 10 }}>
+                  <Btn
+                    tone="primary"
+                    onPress={() =>
+                      matchedEntry.lobby &&
+                      nav.replace('lobby-found', {
+                        lobbyId: matchedEntry.lobby.id,
+                        mode: matchedEntry.mode,
+                      })
+                    }
+                  >
+                    Ver partida
+                  </Btn>
+                </View>
               ) : (
-                <Txt variant="tiny">Preparando o lobby da partida…</Txt>
+                <Txt variant="tiny" style={{ marginTop: 6 }}>
+                  Preparando o lobby da partida…
+                </Txt>
               )}
             </Card>
           </Appear>
         ) : null}
-        <Appear>
-          <Card>
-            <CardHeader
-              icon={<PulseDot color={palette.limeDeep} size={7} active={queue.length > 0} />}
-              title={`${queue.length} ${queue.length === 1 ? 'busca ativa' : 'buscas ativas'}`}
-              badge={queueReconnecting ? <Badge>reconectando</Badge> : <Badge>atualizado</Badge>}
-            />
-            {queue.length === 0 ? (
-              <Txt variant="tiny" style={{ marginTop: 8 }}>
-                A partida encontrada é a única pendência.
-              </Txt>
-            ) : (
-              <View style={{ marginTop: 10, gap: 12 }}>
-                {grouped.map((group) => (
-                  <View key={group.mode} style={{ gap: 8 }}>
-                    {modeCount > 1 ? <Txt variant="label">{modeLabel(group.mode)}</Txt> : null}
-                    {group.entries.map(renderEntry)}
-                  </View>
+        {queue.length > 0 ? (
+          <Appear>
+            <Card>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <PulseDot color={palette.limeDeep} size={7} active />
+                  <Txt variant="label">Aguardando partida</Txt>
+                </View>
+                {queueReconnecting ? <Badge>reconectando</Badge> : <Badge>atualizado</Badge>}
+              </View>
+              <View style={{ marginTop: 10, gap: 14 }}>
+                {queue.map((entry) => (
+                  <ActiveEntryRow
+                    key={entry.id}
+                    entry={entry}
+                    catalog={catalog}
+                    now={now}
+                    profileAvailability={profileAvailability}
+                    onCancel={() => void cancelEntry(entry)}
+                    cancelDisabled={busy}
+                  />
                 ))}
               </View>
-            )}
-            <Txt variant="tiny" style={{ marginTop: 10, fontVariant: ['tabular-nums'] }}>
-              {oldest ? `Mais antiga: ${elapsed(oldest, now)}` : 'Sem entradas aguardando.'}
-              {profile?.region?.city ? ` · ${profile.region.city}` : ''}
-            </Txt>
-          </Card>
-        </Appear>
+              {profile?.region?.city ? (
+                <Txt variant="tiny" style={{ marginTop: 10 }}>
+                  {profile.region.city}
+                </Txt>
+              ) : null}
+            </Card>
+          </Appear>
+        ) : null}
         <Notice icon="clock">
           Não prometemos um tempo de espera — pode fechar o aplicativo ou voltar.
         </Notice>
         {queueNotice ? (
-          <Notice tone="orange" icon="alert">
-            {queueNotice}
-          </Notice>
+          <View style={{ gap: 8 }}>
+            <Notice tone="orange" icon="alert">
+              {queueNotice}
+            </Notice>
+            <TextBtn muted onPress={clearQueueNotice}>
+              Dispensar aviso
+            </TextBtn>
+          </View>
         ) : null}
         {error ? (
-          <Notice tone="orange" icon="alert">
-            {error}
-          </Notice>
+          <View style={{ gap: 8 }}>
+            <Notice tone="orange" icon="alert">
+              {error}
+            </Notice>
+            <TextBtn onPress={() => void reload()}>Reler fila</TextBtn>
+          </View>
         ) : null}
         {cacheFailed.queue ? (
           <Notice tone="orange" icon="wifi-off">
@@ -1648,11 +1856,11 @@ export function QueueSearch() {
           Alterar busca
         </Btn>
         {confirming ? (
-          <Card tone="flat">
+          <View style={{ gap: 8 }}>
             <Txt variant="h3">
-              Cancelar as {cancelTarget} {cancelTarget === 1 ? 'busca' : 'buscas'}?
+              Cancelar as {queue.length} {queue.length === 1 ? 'busca' : 'buscas'}?
             </Txt>
-            <Txt variant="tiny" style={{ marginTop: 6 }}>
+            <Txt variant="tiny">
               As buscas ainda aguardando serão canceladas. A partida encontrada não é cancelada
               aqui.
             </Txt>
@@ -1661,27 +1869,14 @@ export function QueueSearch() {
                 Manter
               </Btn>
               <Btn tone="danger" onPress={cancel} disabled={busy}>
-                {busy ? 'Cancelando…' : 'Cancelar tudo'}
+                {busy ? 'Cancelando…' : 'Cancelar todas'}
               </Btn>
             </BtnRow>
-          </Card>
-        ) : (
-          <Btn
-            tone="ghost"
-            onPress={() => setConfirming(true)}
-            disabled={busy || queue.length === 0}
-          >
+          </View>
+        ) : queue.length > 0 ? (
+          <TextBtn muted onPress={() => setConfirming(true)} disabled={busy}>
             Cancelar todas as buscas
-          </Btn>
-        )}
-        {queueNotice || error || cacheFailed.queue ? (
-          <Btn
-            small
-            tone="ghost"
-            onPress={() => (queueNotice ? clearQueueNotice() : void reload())}
-          >
-            {queueNotice ? 'Dispensar aviso' : 'Reler fila'}
-          </Btn>
+          </TextBtn>
         ) : null}
       </SkeletonSwap>
     </Page>

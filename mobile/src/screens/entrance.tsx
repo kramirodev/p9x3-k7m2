@@ -592,7 +592,7 @@ function OnboardingTwo() {
         <Card tone="flat">
           <Row between>
             <Txt variant="h3">Fuso</Txt>
-            <Pill icon="globe">America/Sao_Paulo</Pill>
+            <Pill icon="globe">Horário de Brasília</Pill>
           </Row>
         </Card>
       </Page>
@@ -602,7 +602,7 @@ function OnboardingTwo() {
         initialWeekday={editorDay ?? 1}
         existing={onboarding.windows}
         onClose={() => setEditorDay(null)}
-        onAdd={(added) => setOnboarding({ windows: [...onboarding.windows, ...added] })}
+        onAdd={(next) => setOnboarding({ windows: next })}
       />
     </>
   );
