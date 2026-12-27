@@ -52,7 +52,7 @@ Presença é única por localização (Q-163/#378, código mergeado; validação
 
 O PostgreSQL é a base de estado persistente; PostGIS atende consultas geográficas. O código de configuração aponta para PostgreSQL. Redis não consta nas dependências travadas do backend; se for desejado descrever Redis como serviço ativo, isso exige confirmação separada.
 
-Lobby fechado: abrir à fila casual (`AUTO`/`APPROVAL`) reserva e consome uma Chave de Lobby; cancelar antes do consumo devolve a chave. Com o Passe de Elite ativo, o benefício `private_lobby` (Q-161/#376, código mergeado; validação Expo Go pendente) dispensa a chave nesses modos; “Só convidados” é grátis para todos.
+Lobby fechado: abrir à fila casual (`AUTO`/`APPROVAL`) reserva e consome uma Chave de Lobby; cancelar antes do consumo devolve a chave. Com o Passe de Elite ativo, o benefício `private_lobby` (Q-161/#376, código mergeado; validação Expo Go pendente) dispensa a chave nesses modos; “Só convidados” é grátis para todos. A tela “Criar lobby” (Q-184/#419, código nesta branch; validação Expo Go pendente) usa 3 blocos (O jogo, Quem pode entrar, Resumo), mostra o saldo de chaves uma vez e só cita “usar 1 chave” no CTA quando o modo escolhido realmente consome a chave; após criar, abre o lobby criado.
 
 ## Serviços externos
 

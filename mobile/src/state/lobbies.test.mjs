@@ -309,7 +309,8 @@ test('criar lobby distingue indisponível, rede, validação e conflito', () => 
   const validation = lobbyCreateFailure('invalid_start_time', 400);
   assert.equal(validation.kind, 'validation');
   assert.equal(validation.retry, true);
-  assert.match(validation.message, /30 min/);
+  assert.match(validation.message, /horário futuro/);
+  assert.doesNotMatch(validation.message, /slot|30 min/);
 
   const key = lobbyCreateFailure('lobby_key_required', 409);
   assert.equal(key.kind, 'conflict');

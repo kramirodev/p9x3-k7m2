@@ -7,6 +7,7 @@ import {
   Pressable,
   ScrollView,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import * as Location from 'expo-location';
@@ -56,7 +57,22 @@ import {
   seasonSnapshot,
   trailSummary,
 } from '../state/trailSummary';
-import { BETA_COURT_MODAL_ID } from '../state/betaCourt';
+import {
+  LOBBY_DURATION_CHIPS,
+  LOBBY_ENTRY_OPTIONS,
+  LOBBY_NARROW_WIDTH_DP,
+  LOBBY_TIME_ROUND_MINUTES,
+  lobbyCreateCtaLabel,
+  lobbyCreateSummary,
+  lobbyEffectiveDurationMinutes,
+  lobbyEntryCostLabel,
+  lobbyEntryLocked,
+  lobbyFormatSummary,
+  lobbyProfileLevelLabel,
+  lobbyScheduleLabel,
+  type LobbyEntryMode,
+  type LobbyLevelChoice,
+} from '../state/lobbyCreate';
 import { useActiveInterval } from '../state/useActiveInterval';
 import { useClosedLobbyName } from '../state/useClosedLobbyName';
 import { useScreenFocus } from '../state/useScreenFocus';
@@ -1966,6 +1982,7 @@ function nextLobbySlot(): { date: string; time: string } {
 function LobbyCreate() {
   const nav = useNav();
   const { palette } = useTheme();
+  const { width: screenWidth } = useWindowDimensions();
   const {
     session,
     profile,
@@ -1980,14 +1997,12 @@ function LobbyCreate() {
   const [formatId, setFormatId] = useState('');
   const [date, setDate] = useState(initialSlot.date);
   const [time, setTime] = useState(initialSlot.time);
-  const [duration, setDuration] = useState('');
-  const [level, setLevel] = useState<'' | 'beginner' | 'intermediate' | 'advanced'>('');
-  const [entry, setEntry] = useState<'invited' | 'direct' | 'approval'>('invited');
+  const [durationChoice, setDurationChoice] = useState<number | 'custom' | null>(null);
+  const [customDuration, setCustomDuration] = useState('');
+  const [level, setLevel] = useState<LobbyLevelChoice>('');
+  const [entry, setEntry] = useState<LobbyEntryMode>('invited');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<LobbyCreateFailure | null>(null);
-  const [createdId, setCreatedId] = useState<string | null>(null);
-  /** Saldo confirmado unificado no app (`lobbyKeysBalance`); `null` = desconhecido. */
-  const keyBalance = lobbyKeysBalance;
   const [activeLobbyId, setActiveLobbyId] = useState<string | null>(null);
   /** Chaves/catálogo são carregados uma vez por conta, nunca a cada toque. */
   const keysLoadedFor = useRef<string | null>(null);
@@ -1997,6 +2012,9 @@ function LobbyCreate() {
   const formats = activeSport?.formats ?? [];
   const activeFormat = formats.find((format) => format.id === formatId) ?? formats[0];
   const activeFormatId = activeFormat?.id ?? '';
+  const profileLevel =
+    profile?.sports.find((sport) => sport.format_id === activeFormatId)?.level ?? null;
+  const stackDateTime = screenWidth < LOBBY_NARROW_WIDTH_DP;
 
   useEffect(() => {
     if (!session || keysLoadedFor.current === session.userId) {
@@ -2029,46 +2047,33 @@ function LobbyCreate() {
   }, [applyConfirmedLobbyKeys, session]);
 
   const hasActiveLobby = !!activeLobbyId;
-  const keyBalanceKnown = keyBalance !== null;
-  const hasKeys = (keyBalance ?? 0) > 0;
+  const keyBalanceKnown = lobbyKeysBalance !== null;
+  const hasKeys = (lobbyKeysBalance ?? 0) > 0;
   const passCoversLobby = seasonPassCoversQueueLobby(seasonPass);
   const requiresKey = entry !== 'invited' && !passCoversLobby;
   // Só bloqueia quando o saldo é conhecido e é zero. Saldo desconhecido não
   // vira "sem chaves": o servidor responde com lobby_key_required se precisar.
   // Com o Passe de Elite ativo, os modos de fila não consomem chave.
   const keyLocked = keyBalanceKnown && !hasKeys && !passCoversLobby;
-  const entryCards: {
-    id: 'invited' | 'direct' | 'approval';
-    title: string;
-    description: string;
-    key: boolean;
-  }[] = [
-    {
-      id: 'invited',
-      title: 'Só convidados',
-      description: 'Time fechado, só quem você convidar. Não aparece na fila.',
-      key: false,
-    },
-    {
-      id: 'direct',
-      title: 'Entrar direto',
-      description: 'Jogadores da fila casual ocupam vaga na hora.',
-      key: true,
-    },
-    {
-      id: 'approval',
-      title: 'Aprovar pedidos',
-      description: 'Você recebe pedidos de entrada e decide.',
-      key: true,
-    },
-  ];
-  const timeSlot = roundUpTimeSlot(time);
+  const durationMinutes = lobbyEffectiveDurationMinutes({
+    choice: durationChoice,
+    customMinutes: customDuration,
+    formatDefaultMinutes: activeFormat?.duration_minutes,
+  });
+  const scheduleLabel = lobbyScheduleLabel(time, durationMinutes);
+  const summary = lobbyCreateSummary({
+    sportName: activeSport?.name,
+    formatName: activeFormat?.name,
+    dateKey: date,
+    time,
+    durationMinutes,
+    entry,
+  });
 
   const submit = async () => {
-    if (busy) {
+    if (busy || hasActiveLobby) {
       return;
     }
-    setCreatedId(null);
     if (!session) {
       setFailure({
         code: 'unauthorized',
@@ -2076,10 +2081,6 @@ function LobbyCreate() {
         message: 'Sua sessão expirou. Entre de novo para criar o lobby.',
         retry: false,
       });
-      return;
-    }
-    if (hasActiveLobby) {
-      setFailure(lobbyCreateFailure('active_lobby_exists'));
       return;
     }
     if (!activeFormat) {
@@ -2095,13 +2096,13 @@ function LobbyCreate() {
       setFailure(lobbyCreateFailure('lobby_key_required'));
       return;
     }
-    // O horário enviado é sempre o slot de 30 min arredondado para cima.
-    const normalizedTime = roundUpTimeSlot(time);
+    // O horário enviado é sempre o próximo múltiplo de 30 min.
+    const normalizedTime = roundUpTimeSlot(time, LOBBY_TIME_ROUND_MINUTES);
     if (!normalizedTime) {
       setFailure({
         code: 'invalid_start_time',
         kind: 'validation',
-        message: 'Escolha um horário entre 00:00 e 23:30.',
+        message: 'Escolha um horário válido.',
         retry: true,
       });
       return;
@@ -2133,12 +2134,10 @@ function LobbyCreate() {
       });
       return;
     }
-    const minutes = Number(duration || activeFormat.duration_minutes);
-    if (!Number.isFinite(minutes) || minutes <= 0 || minutes > 240) {
+    if (durationMinutes === null) {
       setFailure(lobbyCreateFailure('invalid_duration'));
       return;
     }
-    const profileLevel = profile?.sports.find((sport) => sport.format_id === activeFormatId)?.level;
     const chosenLevel =
       level ||
       (profileLevel === 'beginner' || profileLevel === 'intermediate' || profileLevel === 'advanced'
@@ -2153,11 +2152,11 @@ function LobbyCreate() {
         court_type: 'PUBLIC',
         ...(chosenLevel ? { level: chosenLevel } : {}),
         scheduled_start_at: startsAt.toISOString(),
-        duration_minutes: minutes,
+        duration_minutes: durationMinutes,
         queue_join_mode: entry === 'direct' ? 'AUTO' : entry === 'approval' ? 'APPROVAL' : 'CLOSED',
       });
-      setCreatedId(created.id);
       rememberLobbyForUser(session.userId, created.id);
+      setActiveLobbyId(created.id);
       nav.toast('Lobby criado.');
       if (requiresKey) {
         // Servidor confirmou o lobby: relê as chaves e compara o saldo
@@ -2165,6 +2164,7 @@ function LobbyCreate() {
         // ("1 chave em uso"). Erro na releitura não anima.
         void refreshLobbyKeys({ heldIfUnchanged: true });
       }
+      nav.go('lobby-view', { lobbyId: created.id });
     } catch (error) {
       const code = error instanceof ApiError ? error.code : '';
       const status = error instanceof ApiError ? error.status : 0;
@@ -2174,213 +2174,207 @@ function LobbyCreate() {
     }
   };
 
+  const activeLobbyNotice = hasActiveLobby ? lobbyCreateFailure('active_lobby_exists') : null;
+  const notice = failure ?? activeLobbyNotice;
+  const showKeysHelp = keyLocked || failure?.cta === 'keys';
+
   return (
-    <Page brandHeader title="Criar lobby">
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 8,
-        }}
-      >
-        <KeyBalance balance={lobbyKeysBalance} variant="chip" />
-        <TextBtn onPress={() => nav.go('lobby-keys')}>Como ganhar chaves</TextBtn>
-      </View>
-
-      {createdId ? (
-        <Card tone="blue" padding={14}>
-          <Txt variant="label">Lobby criado</Txt>
-          <Txt variant="tiny" style={{ marginTop: 3 }}>
-            Ele já está na sua conta com o modo escolhido.
-          </Txt>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
-            <Btn
-              small
-              block={false}
-              tone="primary"
-              onPress={() => nav.go('lobby-view', { lobbyId: createdId })}
-            >
-              Abrir lobby
-            </Btn>
-            <Btn small block={false} tone="ghost" onPress={() => nav.go('lobbies')}>
-              Ver lobbies
-            </Btn>
-          </View>
-        </Card>
-      ) : null}
-      {failure ? (
-        <Notice tone="orange" icon={failure.kind === 'network' ? 'wifi-off' : 'alert'}>
-          {failure.message}
-        </Notice>
-      ) : null}
-      {failure?.cta === 'lobbies' ? (
-        <TextBtn onPress={() => nav.go('lobbies')}>Ver meus lobbies</TextBtn>
-      ) : null}
-      {failure?.cta === 'keys' ? (
-        <TextBtn onPress={() => nav.go('lobby-keys')}>Como ganhar chaves</TextBtn>
-      ) : null}
-      {failure?.retry ? (
-        <Btn tone="ghost" onPress={() => void submit()} disabled={busy}>
-          Tentar de novo
-        </Btn>
-      ) : null}
-      {hasActiveLobby ? (
-        <Notice tone="orange" icon="lock">
-          Você já tem um lobby ativo. Cancele o atual para criar outro.
-        </Notice>
-      ) : null}
-
-      <Field label="Esporte">
-        <ChipRow>
-          {sports.map((sport) => (
-            <Chip
-              key={sport.id}
-              on={activeSportId === sport.id}
-              onPress={() => {
-                setSportId(sport.id);
-                setFormatId('');
-              }}
-            >
-              {sport.name}
-            </Chip>
-          ))}
-        </ChipRow>
-      </Field>
-      <Field label="Formato">
-        <ChipRow>
-          {formats.map((format) => (
-            <Chip
-              key={format.id}
-              on={activeFormatId === format.id}
-              onPress={() => {
-                setFormatId(format.id);
-                setDuration('');
-              }}
-            >
-              {format.name}
-            </Chip>
-          ))}
-        </ChipRow>
-      </Field>
-      {activeFormat ? (
-        <Txt variant="tiny">
-          {`Mínimo 2 jogadores · máximo ${activeFormat.total_participants} · times de ${activeFormat.team_size}. O formato define o teto.`}
-        </Txt>
-      ) : null}
-      <View style={{ flexDirection: 'row', gap: 10 }}>
-        <View style={{ flex: 1 }}>
-          <DateField value={date} onChange={setDate} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <TimeField
-            label="Horário"
-            value={time}
-            onChange={setTime}
-            roundToMinutes={30}
-            accessibilityLabel="Horário do lobby"
-          />
-        </View>
-      </View>
-      <Txt variant="tiny">
-        {timeSlot
-          ? `Slot de 30 min · começa às ${timeSlot}`
-          : 'Use HH:MM; o horário arredonda para o próximo slot de 30 min.'}
-      </Txt>
-      <Field label="Duração (min)">
-        <Input
-          value={duration}
-          onChangeText={(value) => setDuration(value.replace(/\D/g, '').slice(0, 3))}
-          keyboardType="number-pad"
-          inputMode="numeric"
-          maxLength={3}
-          placeholder={String(activeFormat?.duration_minutes ?? 60)}
-        />
-      </Field>
-      <Field label="Quadra">
-        <ChipRow>
-          <Chip on accessibilityLabel="Quadra do lobby: pública">
-            Pública
-          </Chip>
-          <Chip
-            blocked
-            accessibilityLabel="Quadra do lobby: privada. Indisponível nesta versão"
-            onPress={() => nav.openModal(BETA_COURT_MODAL_ID)}
+    <Page
+      brandHeader
+      title="Criar lobby"
+      footer={
+        <View style={{ gap: 8 }}>
+          {notice ? (
+            <Notice tone="orange" icon={notice.kind === 'network' ? 'wifi-off' : 'alert'}>
+              {notice.message}
+            </Notice>
+          ) : null}
+          <Btn
+            tone="primary"
+            busy={busy}
+            disabled={hasActiveLobby || busy}
+            onPress={() => void submit()}
           >
-            Privada
-          </Chip>
-        </ChipRow>
-      </Field>
-      <Field label="Nível">
-        <ChipRow>
-          {[
-            { id: '' as const, label: 'Do perfil' },
-            { id: 'beginner' as const, label: 'Iniciante' },
-            { id: 'intermediate' as const, label: 'Intermediário' },
-            { id: 'advanced' as const, label: 'Avançado' },
-          ].map((option) => (
-            <Chip key={option.label} on={level === option.id} onPress={() => setLevel(option.id)}>
-              {option.label}
+            {busy ? 'Criando…' : lobbyCreateCtaLabel(entry, passCoversLobby)}
+          </Btn>
+          {activeLobbyId ? (
+            <TextBtn onPress={() => nav.go('lobby-view', { lobbyId: activeLobbyId })}>
+              Ver lobby ativo
+            </TextBtn>
+          ) : null}
+        </View>
+      }
+    >
+      <Card tone="surface" padding={16} style={{ gap: 14 }}>
+        <SectionTitle>O jogo</SectionTitle>
+        <Field label="Esporte">
+          <ChipRow>
+            {sports.map((sport) => (
+              <Chip
+                key={sport.id}
+                on={activeSportId === sport.id}
+                onPress={() => {
+                  setSportId(sport.id);
+                  setFormatId('');
+                }}
+              >
+                {sport.name}
+              </Chip>
+            ))}
+          </ChipRow>
+        </Field>
+        <Field label="Formato">
+          <ChipRow>
+            {formats.map((format) => (
+              <Chip
+                key={format.id}
+                on={activeFormatId === format.id}
+                onPress={() => {
+                  setFormatId(format.id);
+                  setDurationChoice(null);
+                  setCustomDuration('');
+                }}
+              >
+                {format.name}
+              </Chip>
+            ))}
+          </ChipRow>
+          {activeFormat ? <Txt variant="tiny">{lobbyFormatSummary(activeFormat)}</Txt> : null}
+        </Field>
+        <View style={{ flexDirection: stackDateTime ? 'column' : 'row', gap: 10 }}>
+          <View style={stackDateTime ? { width: '100%' } : { flex: 1, minWidth: 0 }}>
+            <DateField value={date} onChange={setDate} />
+          </View>
+          <View style={stackDateTime ? { width: '100%' } : { flex: 1, minWidth: 0 }}>
+            <TimeField
+              label="Horário"
+              value={time}
+              onChange={setTime}
+              roundToMinutes={LOBBY_TIME_ROUND_MINUTES}
+              accessibilityLabel="Horário do lobby"
+            />
+          </View>
+        </View>
+        <Txt variant="tiny">{scheduleLabel ?? 'Informe um horário válido.'}</Txt>
+        <Field label="Duração">
+          <ChipRow>
+            {LOBBY_DURATION_CHIPS.map((minutes) => (
+              <Chip
+                key={minutes}
+                on={durationChoice !== 'custom' && durationMinutes === minutes}
+                onPress={() => {
+                  setDurationChoice(minutes);
+                  setCustomDuration('');
+                }}
+              >
+                {`${minutes} min`}
+              </Chip>
+            ))}
+            <Chip
+              on={durationChoice === 'custom'}
+              onPress={() => {
+                setDurationChoice('custom');
+                setCustomDuration(
+                  (current) => current || (durationMinutes !== null ? String(durationMinutes) : ''),
+                );
+              }}
+            >
+              Outro
             </Chip>
-          ))}
-        </ChipRow>
-      </Field>
+          </ChipRow>
+          {durationChoice === 'custom' ? (
+            <Input
+              value={customDuration}
+              onChangeText={(value) => setCustomDuration(value.replace(/\D/g, '').slice(0, 3))}
+              keyboardType="number-pad"
+              inputMode="numeric"
+              maxLength={3}
+              placeholder="Minutos (ex.: 75)"
+              accessibilityLabel="Outra duração em minutos"
+              style={{ marginTop: 10 }}
+            />
+          ) : null}
+        </Field>
+        <Field label="Nível">
+          <ChipRow>
+            {(
+              [
+                { id: '' as const, label: lobbyProfileLevelLabel(profileLevel) },
+                { id: 'beginner' as const, label: 'Iniciante' },
+                { id: 'intermediate' as const, label: 'Intermediário' },
+                { id: 'advanced' as const, label: 'Avançado' },
+              ] as { id: LobbyLevelChoice; label: string }[]
+            ).map((option) => (
+              <Chip
+                key={option.id || 'profile'}
+                on={level === option.id}
+                onPress={() => setLevel(option.id)}
+              >
+                {option.label}
+              </Chip>
+            ))}
+          </ChipRow>
+        </Field>
+        <Txt variant="tiny">Quadra: pública - grátis</Txt>
+      </Card>
 
-      <View style={{ gap: 10 }}>
-        <SectionTitle right={<TextBtn onPress={() => nav.go('lobby-keys')}>Como ganhar</TextBtn>}>
-          Quem pode entrar?
-        </SectionTitle>
-        <View style={{ gap: 10 }}>
-          {entryCards.map((card) => {
-            const selected = entry === card.id;
-            const locked = card.key && keyLocked;
+      <Card tone="surface" padding={16} style={{ gap: 12 }}>
+        <SectionTitle>Quem pode entrar</SectionTitle>
+        <View>
+          {LOBBY_ENTRY_OPTIONS.map((option, index) => {
+            const selected = entry === option.id;
+            const locked = lobbyEntryLocked(option, keyLocked);
+            const disabled = locked || hasActiveLobby;
+            const cost = lobbyEntryCostLabel(option, passCoversLobby);
             return (
               <Pressable
-                key={card.id}
-                onPress={() => {
-                  if (locked) {
-                    nav.toast('Você não tem chaves. Use só convidados (grátis).');
-                    return;
-                  }
-                  setEntry(card.id);
-                }}
-                disabled={hasActiveLobby}
+                key={option.id}
+                disabled={disabled}
+                onPress={() => setEntry(option.id)}
                 accessibilityRole="radio"
-                accessibilityState={{ selected, disabled: locked || hasActiveLobby }}
+                accessibilityLabel={`${option.title} - ${cost}`}
+                accessibilityState={{ selected, disabled }}
                 style={({ pressed }) => ({
-                  borderRadius: 18,
-                  borderWidth: selected ? 2 : 1,
-                  borderColor: selected ? palette.ink : palette.line,
-                  backgroundColor: palette.surface2,
-                  padding: 14,
-                  gap: 7,
-                  opacity: hasActiveLobby ? 0.5 : locked ? 0.55 : pressed ? 0.9 : 1,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 12,
+                  paddingVertical: 12,
+                  borderBottomWidth: index === LOBBY_ENTRY_OPTIONS.length - 1 ? 0 : 1,
+                  borderBottomColor: palette.line,
+                  opacity: disabled ? 0.55 : pressed ? 0.85 : 1,
                 })}
               >
-                <Row between gap={8}>
-                  <Row gap={8}>
+                <View
+                  style={{
+                    width: 20,
+                    height: 20,
+                    borderRadius: 10,
+                    borderWidth: 2,
+                    borderColor: selected ? palette.ink : palette.lineStrong,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  {selected ? (
                     <View
                       style={{
-                        width: 18,
-                        height: 18,
-                        borderRadius: 9,
-                        borderWidth: 2,
-                        borderColor: selected ? palette.ink : palette.lineStrong,
-                        alignItems: 'center',
-                        justifyContent: 'center',
+                        width: 9,
+                        height: 9,
+                        borderRadius: 5,
+                        backgroundColor: palette.ink,
                       }}
-                    >
-                      {selected ? (
-                        <View
-                          style={{
-                            width: 8,
-                            height: 8,
-                            borderRadius: 4,
-                            backgroundColor: palette.ink,
-                          }}
-                        />
-                      ) : null}
-                    </View>
+                    />
+                  ) : null}
+                </View>
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: 8,
+                    }}
+                  >
                     <Text
                       style={{
                         fontSize: 14,
@@ -2389,89 +2383,53 @@ function LobbyCreate() {
                         color: palette.ink,
                       }}
                     >
-                      {card.title}
+                      {option.title}
                     </Text>
-                  </Row>
-                  {card.key ? (
-                    <Badge tone="lime">{passCoversLobby ? 'SEM CHAVE' : '1 CHAVE'}</Badge>
-                  ) : (
-                    <Badge>GRÁTIS</Badge>
-                  )}
-                </Row>
-                <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
-                  {card.description}
-                </Text>
-                {locked ? (
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      lineHeight: 16,
-                      fontWeight: '800',
-                      color: palette.limeDeep,
-                    }}
-                  >
-                    Sem chaves · como ganhar chaves →
+                    {option.key && passCoversLobby ? (
+                      <Badge tone="lime">Incluído no Passe</Badge>
+                    ) : (
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          lineHeight: 16,
+                          fontWeight: '700',
+                          color: palette.muted,
+                        }}
+                      >
+                        {cost}
+                      </Text>
+                    )}
+                  </View>
+                  <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
+                    {option.description}
                   </Text>
-                ) : null}
+                </View>
+                {locked ? <Icon name="lock" size={16} color={palette.muted} /> : null}
               </Pressable>
             );
           })}
         </View>
-      </View>
+        {showKeysHelp ? (
+          <View style={{ gap: 2 }}>
+            {keyLocked ? (
+              <Txt variant="tiny">Você ainda não tem chaves para abrir o lobby à fila.</Txt>
+            ) : null}
+            <TextBtn dense onPress={() => nav.go('lobby-keys')}>
+              Como ganhar chaves
+            </TextBtn>
+          </View>
+        ) : null}
+      </Card>
 
-      {keyBalanceKnown && (!passCoversLobby || (keyBalance ?? 0) > 0) ? (
-        <Card tone="flat" padding={14}>
-          {(keyBalance ?? 0) > 0 ? (
-            <Row between gap={8}>
-              <Txt variant="tiny" style={{ flexShrink: 1 }}>
-                {`Suas chaves: ${keyBalance} · expiram no fim da temporada`}
-              </Txt>
-              <TextBtn onPress={() => nav.go('lobby-keys')}>Extrato</TextBtn>
-            </Row>
-          ) : (
-            <View style={{ gap: 8 }}>
-              <Txt variant="label">Você não tem chaves</Txt>
-              <Txt variant="tiny">
-                Ganhe no passe (níveis 12, 20 e 28) ou indique um amigo. Enquanto isso, crie um
-                lobby só de convidados.
-              </Txt>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                <Btn small block={false} tone="primary" onPress={() => nav.go('season-track')}>
-                  Ganhar no passe
-                </Btn>
-                <Btn small block={false} tone="ghost" onPress={() => nav.go('add-friend')}>
-                  Indicar amigo
-                </Btn>
-              </View>
-            </View>
-          )}
-        </Card>
-      ) : null}
-
-      <Notice tone="blue" icon="info">
-        {passCoversLobby
-          ? 'Com o Passe de Elite ativo, “Entrar direto” e “Aprovar pedidos” não gastam chave. “Só convidados” continua grátis para todos.'
-          : 'A chave é reservada ao criar um lobby aberto à fila e só é consumida quando a partida confirmar. Se o lobby for cancelado antes, ela volta. Na beta todo lobby usa quadra pública e não há cobrança em dinheiro.'}
-      </Notice>
-
-      <Btn tone="primary" onPress={submit} disabled={hasActiveLobby || busy}>
-        {hasActiveLobby
-          ? 'Você já tem 1 lobby ativo'
-          : busy
-            ? 'Criando…'
-            : requiresKey
-              ? 'Criar lobby · usar 1 chave'
-              : 'Criar lobby'}
-      </Btn>
-      {activeLobbyId ? (
-        <Btn tone="ghost" onPress={() => nav.go('lobby-view', { lobbyId: activeLobbyId })}>
-          Ver lobby ativo
-        </Btn>
-      ) : (
-        <Btn tone="ghost" onPress={() => nav.go('lobbies')}>
-          Ver lobbies
-        </Btn>
-      )}
+      <Card tone="surface" padding={16} style={{ gap: 10 }}>
+        <SectionTitle>Resumo</SectionTitle>
+        <Text style={{ fontSize: 14.5, lineHeight: 21, fontWeight: '700', color: palette.ink }}>
+          {summary}
+        </Text>
+        <View style={{ flexDirection: 'row' }}>
+          <KeyBalance balance={lobbyKeysBalance} variant="chip" />
+        </View>
+      </Card>
     </Page>
   );
 }
