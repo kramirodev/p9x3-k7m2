@@ -103,6 +103,8 @@ test('rótulos de meio, produto, status e benefícios', () => {
   assert.equal(catalogStatusLabel('pending'), 'AGUARDANDO PAGAMENTO');
   assert.equal(catalogStatusLabel('refunded'), 'REEMBOLSADO');
   assert.equal(entitlementLabel('advanced_stats'), 'Estatísticas avançadas');
+  assert.equal(entitlementLabel('network'), 'Rede');
+  assert.equal(entitlementLabel('profile_card'), 'Cartão de perfil');
   assert.equal(entitlementLabel('novo_beneficio'), 'Novo beneficio');
 });
 

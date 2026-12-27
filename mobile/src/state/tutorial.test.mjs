@@ -12,11 +12,17 @@ import {
   tutorialSeenKey,
   writeTutorialSeen,
 } from './tutorial.ts';
-import { tutorialHoleRect } from '../ui/tutorialGeometry.ts';
+import {
+  tutorialAnchorInUsableArea,
+  tutorialAnchorScrollDelta,
+  tutorialCardLayout,
+  tutorialHoleRect,
+} from '../ui/tutorialGeometry.ts';
 import {
   EMPTY_STABILITY,
   TUTORIAL_BUSY_LABEL,
   TUTORIAL_FOCUS_MS,
+  TUTORIAL_SCROLL_WAIT_MS,
   TUTORIAL_STABLE_FRAMES,
   TUTORIAL_TARGET_TIMEOUT_MS,
   interpolateTutorialHole,
@@ -66,18 +72,34 @@ test('busca aponta para as quatro etapas no layout atual', () => {
   );
   assert.deepEqual(queueSteps[0].anchors, ['queue-steps', 'queue-overview']);
   assert.deepEqual(queueSteps[1].anchors, ['queue-search-form', 'queue-edit', 'queue-steps']);
-  for (const step of queueSteps) {
-    assert.match(step.body, /esporte/i);
-  }
+  assert.match(queueSteps[0].body, /Continuar/);
+  assert.match(queueSteps[0].body, /Confirmar busca/);
+  assert.match(queueSteps[1].body, /esporte/i);
+  assert.match(queueSteps[1].body, /Continuar/);
   assert.ok(!TUTORIAL_STEPS.some((step) => step.id === 'queue-how'));
 });
 
-test('copy não fala de servidor/infraestrutura, cabe em 90 e não tem emoji', () => {
+test('copy acompanha o app atual, sem beta/privada/servidor e com título curto', () => {
   for (const step of TUTORIAL_STEPS) {
+    const text = `${step.title} ${step.body}`;
+    assert.ok(step.title.length <= 26, `${step.id}: título com ${step.title.length} caracteres`);
     assert.ok(step.body.length <= 90, `${step.id}: ${step.body.length} caracteres`);
-    assert.ok(!/servidor|infraestrutura|backend|api/i.test(step.body), step.id);
-    assert.ok(!/\p{Extended_Pictographic}/u.test(step.body), `${step.id} tem emoji`);
+    assert.ok(!/servidor|infraestrutura|backend|api|beta|privada/i.test(text), step.id);
+    assert.ok(!/\p{Extended_Pictographic}/u.test(text), `${step.id} tem emoji`);
   }
+  const home = TUTORIAL_STEPS[0];
+  assert.equal(home.title, 'Aqui você busca partida');
+  assert.doesNotMatch(home.body, /se já houver|confirma sua presença/i);
+
+  const explore = TUTORIAL_STEPS[3];
+  assert.match(explore.title, /Lobbies/);
+  assert.match(explore.title, /Quadras/);
+  assert.match(explore.body, /Lobbies/);
+  assert.match(explore.body, /Quadras/);
+
+  const wallet = TUTORIAL_STEPS[6];
+  assert.equal(wallet.body, 'Ingressos são seus créditos para jogar. Quadra pública é grátis.');
+  assert.doesNotMatch(wallet.body, /bloquead|beta/i);
 });
 
 test('chave do tutorial é por conta e segura para o SecureStore', () => {
@@ -198,6 +220,48 @@ test('alvo fora da janela, atrás da tab bar ou sem área não vira furo', () =>
   // Sem largura/altura.
   assert.equal(tutorialHoleRect(overlay, { x: 100, y: 100, width: 0, height: 40 }, 600, 6), null);
   assert.equal(tutorialHoleRect(overlay, { x: 100, y: 100, width: 40, height: 0 }, 600, 6), null);
+});
+
+test('âncora fora da dobra pede rolagem vertical até o centro da área útil', () => {
+  const overlay = { x: 0, y: 0, width: 390, height: 844 };
+  const usableHeight = 760;
+  const visible = { x: 20, y: 100, width: 350, height: 80 };
+  assert.equal(tutorialAnchorInUsableArea(overlay, visible, usableHeight), true);
+  assert.equal(tutorialAnchorScrollDelta(overlay, visible, usableHeight), null);
+
+  // No topo (âncora fixa/primeiro bloco) continua válida, sem rolar.
+  const top = { x: 0, y: 0, width: 390, height: 56 };
+  assert.equal(tutorialAnchorInUsableArea(overlay, top, usableHeight), true);
+  assert.equal(tutorialAnchorScrollDelta(overlay, top, usableHeight), null);
+
+  // Abaixo da dobra: centro em 950 menos o centro útil (380) = +570.
+  const below = { x: 20, y: 900, width: 350, height: 100 };
+  assert.equal(tutorialAnchorInUsableArea(overlay, below, usableHeight), false);
+  assert.equal(tutorialAnchorScrollDelta(overlay, below, usableHeight), 570);
+
+  // Acima da janela: centro em -160 menos 380 = -540.
+  const above = { x: 20, y: -200, width: 350, height: 80 };
+  assert.equal(tutorialAnchorScrollDelta(overlay, above, usableHeight), -540);
+
+  // Parcialmente atrás da tab bar ainda não está inteira na área útil.
+  const clipped = { x: 20, y: 720, width: 350, height: 100 };
+  assert.equal(tutorialAnchorInUsableArea(overlay, clipped, usableHeight), false);
+  assert.equal(tutorialAnchorScrollDelta(overlay, clipped, usableHeight), 390);
+
+  // Fora horizontalmente: rolagem vertical não resolve.
+  const side = { x: 500, y: 100, width: 100, height: 80 };
+  assert.equal(tutorialAnchorScrollDelta(overlay, side, usableHeight), null);
+
+  // Sem geometria válida não tenta rolar.
+  assert.equal(
+    tutorialAnchorInUsableArea(overlay, { x: 0, y: 0, width: 0, height: 10 }, usableHeight),
+    false,
+  );
+  assert.equal(
+    tutorialAnchorScrollDelta(overlay, { x: 20, y: 100, width: 350, height: 80 }, 0),
+    null,
+  );
+  assert.ok(TUTORIAL_SCROLL_WAIT_MS >= 300 && TUTORIAL_SCROLL_WAIT_MS <= 600);
 });
 
 const holeA = { left: 20, top: 100, right: 140, bottom: 150 };
@@ -328,15 +392,93 @@ test('foco: primeiro passo/crescimento, mesma tela desliza e troca de tela entra
   });
 });
 
-test('overlay do tutorial não mistura driver nativo e JS na mesma árvore animada', () => {
+test('coach-mark compacto senta abaixo ou acima do alvo com seta apontando', () => {
+  const base = {
+    cardHeight: 140,
+    cardWidth: 350,
+    cardLeft: 20,
+    overlayHeight: 844,
+    safeBottom: 34,
+    edge: 20,
+    gap: 10,
+  };
+  // Alvo no topo: cartão abaixo, seta no centro horizontal do alvo.
+  const below = tutorialCardLayout({
+    ...base,
+    hole: { left: 80, top: 90, right: 160, bottom: 130 },
+  });
+  assert.equal(below.placement, 'below');
+  assert.equal(below.top, 140);
+  assert.deepEqual(below.visibleHole, { left: 80, top: 90, right: 160, bottom: 130 });
+  assert.equal(below.arrowX, 100);
+
+  // Alvo perto do rodapé: cartão acima, com o respiro entre cartão e alvo.
+  const above = tutorialCardLayout({
+    ...base,
+    hole: { left: 100, top: 650, right: 200, bottom: 690 },
+  });
+  assert.equal(above.placement, 'above');
+  assert.equal(above.top, 650 - 10 - 140);
+  assert.equal(above.arrowX, 130);
+
+  // Seta presa dentro do cartão (não invade o canto arredondado).
+  const side = tutorialCardLayout({
+    ...base,
+    hole: { left: 0, top: 90, right: 20, bottom: 130 },
+  });
+  assert.equal(side.arrowX, 22);
+
+  // Sem alvo: cartão apoiado no rodapé, sem seta.
+  const dock = tutorialCardLayout({ ...base, hole: null });
+  assert.equal(dock.placement, 'dock');
+  assert.equal(dock.top, 844 - 34 - 20 - 140);
+  assert.equal(dock.arrowX, null);
+  assert.equal(dock.visibleHole, null);
+
+  // Alvo grande que não cabe em nenhum lado: o furo encolhe para o lado oposto.
+  const tall = tutorialCardLayout({
+    ...base,
+    hole: { left: 20, top: 100, right: 370, bottom: 700 },
+  });
+  assert.equal(tall.placement, 'below');
+  assert.equal(tall.top, 650);
+  assert.equal(tall.visibleHole?.bottom, 640);
+  assert.equal(tall.visibleHole?.top, 100);
+});
+
+test('overlay do tutorial não usa SVG/blur nem mistura drivers (Q-189/Q-191)', () => {
   const source = readFileSync(new URL('../ui/TutorialOverlay.tsx', import.meta.url), 'utf8');
+  // Sem SVG/Mask/blur/geometria animada em JS: máscara simples de 4 Views.
+  assert.doesNotMatch(source, /react-native-svg/);
+  assert.doesNotMatch(source, /FeGaussianBlur|SvgRect|createAnimatedComponent|<Mask|<Filter/);
+  // Q-191: um único driver por Animated.View; aqui só opacidade/transform nativos.
   const drivers = [...source.matchAll(/useNativeDriver:\s*(true|false)/g)].map((match) => match[1]);
-  // `cardOpacity` e `cardShift` dividem o mesmo Animated.View: com um driver
-  // nativo, o AnimatedStyle move todos os valores para nativo e o outro falha
-  // ao animar em JS (Q-191). O furo em SVG também é animado em JS.
-  assert.ok(drivers.length >= 8);
-  assert.deepEqual([...new Set(drivers)], ['false']);
-  assert.doesNotMatch(source, /useNativeDriver:\s*true/);
+  assert.ok(drivers.length >= 3);
+  assert.deepEqual([...new Set(drivers)], ['true']);
+  assert.doesNotMatch(source, /useNativeDriver:\s*false/);
+  assert.match(source, /styles\.dim/);
+  assert.match(source, /styles\.highlight/);
+  assert.match(source, /tutorialCardLayout/);
+  assert.match(source, /styles\.arrow/);
+});
+
+test('overlay rola até âncora fora da dobra e mantém passo, progresso, Pular e CTA visíveis', () => {
+  const source = readFileSync(new URL('../ui/TutorialOverlay.tsx', import.meta.url), 'utf8');
+  assert.match(source, /scrollTutorialAnchorIntoView/);
+  assert.match(source, /scrollAttemptRef/);
+  assert.match(source, /TUTORIAL_SCROLL_WAIT_MS/);
+  assert.match(source, /Passo \$\{index \+ 1\} de \$\{total\}/);
+  assert.match(source, /Pular tutorial/);
+  assert.match(source, /progressTrack/);
+  assert.match(source, /'Concluir' : 'Próximo'/);
+
+  const kit = readFileSync(new URL('../ui/kit.tsx', import.meta.url), 'utf8');
+  assert.match(kit, /TutorialScrollContext\.Provider value=\{tutorialScroll\}/);
+  assert.match(kit, /scrollToY: \(y, animated\) =>/);
+
+  const anchors = readFileSync(new URL('../ui/tutorialAnchors.tsx', import.meta.url), 'utf8');
+  assert.match(anchors, /TutorialScrollContext/);
+  assert.match(anchors, /export function scrollTutorialAnchorIntoView/);
 });
 
 test('warm-up dispara os sete carregamentos em paralelo e resolve quando todos assentam', async () => {
