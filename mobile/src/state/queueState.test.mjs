@@ -20,6 +20,7 @@ import {
   lobbyIdFromQueue,
   nextPollDelay,
   oldestCreatedAt,
+  payloadFromEntries,
   pruneSelectionToFormats,
   queueFailureMessage,
   queueContinuity,
@@ -811,4 +812,33 @@ test('rascunho antigo não reabre a fila com o filtro de uma intenção anterior
   assert.equal(draftMatchesIntent(casual, undefined), true);
   assert.equal(draftMatchesIntent(casual, 'from:queue-search'), true);
   assert.equal(draftMatchesIntent(emptySelection(), 'casual'), false);
+});
+
+test('cancelar uma busca reenvia só as restantes preservando nível e quadra', () => {
+  const remaining = [
+    entry({
+      id: 'a',
+      format_id: 'f1',
+      mode: 'casual',
+      level: 'advanced',
+      court_preference: 'PUBLIC_ONLY',
+    }),
+    entry({ id: 'b', format_id: 'f2', mode: 'ranked', level: 'beginner', court_preference: 'ANY' }),
+  ];
+  assert.deepEqual(payloadFromEntries(remaining), {
+    selections: [
+      {
+        format_id: 'f1',
+        mode: 'casual',
+        level: 'advanced',
+        court_preference: 'PUBLIC_ONLY',
+      },
+      {
+        format_id: 'f2',
+        mode: 'ranked',
+        court_preference: 'ANY',
+      },
+    ],
+  });
+  assert.deepEqual(payloadFromEntries([]), { selections: [] });
 });

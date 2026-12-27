@@ -367,6 +367,75 @@ def test_enqueue_accepts_without_availability(api: TestClient, db_session: Sessi
     )
 
     assert created.status_code == 201
+    assert created.json()["availability"] == []
+
+
+def test_queue_entries_expose_effective_weekly_availability(
+    api: TestClient, db_session: Session
+) -> None:
+    """BL-4: a entrada devolve as janelas semanais que o matchmaking usa."""
+    user_id, token = make_user_with_tokens(db_session)
+    sport_format = seed_format(db_session)
+    give_region(db_session, user_id)
+    give_sport_profile(db_session, user_id, sport_format.id)
+    give_availability(db_session, user_id)
+
+    created = api.post(
+        "/api/v1/matchmaking/queue",
+        headers=bearer(token),
+        json={"format_id": str(sport_format.id)},
+    )
+
+    assert created.status_code == 201
+    tuesday = [
+        {
+            "weekday": 2,
+            "start_time": "18:00:00",
+            "end_time": "22:00:00",
+            "timezone": "America/Sao_Paulo",
+        }
+    ]
+    assert created.json()["availability"] == tuesday
+
+    state = api.get("/api/v1/matchmaking/queue", headers=bearer(token)).json()
+    assert state["entry"]["availability"] == tuesday
+    assert state["entries"][0]["availability"] == tuesday
+
+    updated = api.put(
+        "/api/v1/me/availability",
+        headers=bearer(token),
+        json={
+            "windows": [
+                {"weekday": 1, "start_time": "19:00", "end_time": "21:00"},
+                {"weekday": 4, "start_time": "19:00", "end_time": "21:00"},
+            ]
+        },
+    )
+    assert updated.status_code == 200
+
+    refreshed = api.get("/api/v1/matchmaking/queue", headers=bearer(token)).json()
+    assert refreshed["entries"][0]["availability"] == [
+        {
+            "weekday": 1,
+            "start_time": "19:00:00",
+            "end_time": "21:00:00",
+            "timezone": "America/Sao_Paulo",
+        },
+        {
+            "weekday": 4,
+            "start_time": "19:00:00",
+            "end_time": "21:00:00",
+            "timezone": "America/Sao_Paulo",
+        },
+    ]
+    replaced = api.put(
+        "/api/v1/matchmaking/queue",
+        headers=bearer(token),
+        json={"selections": [{"format_id": str(sport_format.id), "mode": "casual"}]},
+    )
+    assert replaced.status_code == 200
+    assert replaced.json()["entries"][0]["availability"] == refreshed["entries"][0]["availability"]
+    assert replaced.json()["entry"]["availability"] == refreshed["entries"][0]["availability"]
 
 
 def _queued_statuses(session: Session, user_id: UUID) -> list[str]:

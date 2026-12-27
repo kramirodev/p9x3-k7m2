@@ -3,9 +3,12 @@ import { View, type TextInputInstance } from 'react-native';
 
 import { useTheme } from '../state/context';
 import {
+  AVAILABILITY_COPY,
   AVAILABILITY_TIME_ZONE,
+  clockInput,
   formatWeekdayList,
   planAddWindow,
+  planReplaceWindows,
   toggleWeekday,
   type AvailabilityWindow,
 } from './availability';
@@ -17,26 +20,57 @@ import { TimeField, formatTimeRange } from './TimeField';
 
 const TIME_ZONE = AVAILABILITY_TIME_ZONE;
 
+function normalizeInitialDays(days: number[] | undefined, fallback: number): number[] {
+  const picked = (days ?? []).filter((day) => Number.isInteger(day) && day >= 1 && day <= 7);
+  if (picked.length === 0) {
+    return [fallback];
+  }
+  return [...new Set(picked)].sort((a, b) => a - b);
+}
+
 export function AddWindowSheet({
   visible,
-  initialWeekday,
+  initialWeekday = 1,
+  initialDays,
+  initialStart,
+  initialEnd,
+  replaceIndices,
   existing = [],
+  title = 'Adicionar horário',
+  subtitle = 'Marque um ou mais dias e informe a mesma janela de início e fim para eles.',
+  confirmLabel = 'Adicionar',
   onClose,
   onAdd,
 }: {
   visible: boolean;
-  initialWeekday: number;
-  /** Janelas já na disponibilidade: bloqueiam sobreposição antes de adicionar. */
+  initialWeekday?: number;
+  /** Dias já marcados (edição/aplicar); vazio usa `initialWeekday`. */
+  initialDays?: number[];
+  initialStart?: string;
+  initialEnd?: string;
+  /** Índices das janelas existentes que serão substituídas (editar/aplicar). */
+  replaceIndices?: number[];
+  /** Janelas já na disponibilidade: bloqueiam sobreposição antes de confirmar. */
   existing?: AvailabilityWindow[];
+  title?: string;
+  subtitle?: string;
+  confirmLabel?: string;
   onClose: () => void;
-  /** Recebe uma janela por dia marcado (a mesma faixa expandida). */
+  /** Recebe a lista completa resultante (janelas mantidas + novas). */
   onAdd: (windows: AvailabilityWindow[]) => void;
 }) {
   return (
     <AddWindowForm
       visible={visible}
       initialWeekday={initialWeekday}
+      initialDays={initialDays}
+      initialStart={initialStart}
+      initialEnd={initialEnd}
+      replaceIndices={replaceIndices}
       existing={existing}
+      title={title}
+      subtitle={subtitle}
+      confirmLabel={confirmLabel}
       onClose={onClose}
       onAdd={onAdd}
     />
@@ -44,7 +78,15 @@ export function AddWindowSheet({
 }
 
 /** Botões ficam no footer do frame: sempre acima do teclado e da barra do sistema. */
-function AddWindowFooter({ error, onSubmit }: { error: string | null; onSubmit: () => boolean }) {
+function AddWindowFooter({
+  error,
+  confirmLabel,
+  onSubmit,
+}: {
+  error: string | null;
+  confirmLabel: string;
+  onSubmit: () => boolean;
+}) {
   const { palette, dark } = useTheme();
   const close = useSheetClose();
   return (
@@ -69,7 +111,7 @@ function AddWindowFooter({ error, onSubmit }: { error: string | null; onSubmit: 
             }
           }}
         >
-          Adicionar
+          {confirmLabel}
         </Btn>
       </BtnRow>
     </View>
@@ -79,21 +121,37 @@ function AddWindowFooter({ error, onSubmit }: { error: string | null; onSubmit: 
 function AddWindowForm({
   visible,
   initialWeekday,
+  initialDays,
+  initialStart,
+  initialEnd,
+  replaceIndices,
   existing,
+  title,
+  subtitle,
+  confirmLabel,
   onClose,
   onAdd,
 }: {
   visible: boolean;
   initialWeekday: number;
+  initialDays?: number[];
+  initialStart?: string;
+  initialEnd?: string;
+  replaceIndices?: number[];
   existing: AvailabilityWindow[];
+  title: string;
+  subtitle: string;
+  confirmLabel: string;
   onClose: () => void;
   onAdd: (windows: AvailabilityWindow[]) => void;
 }) {
   const { palette } = useTheme();
   const endRef = useRef<TextInputInstance>(null);
-  const [days, setDays] = useState<number[]>([initialWeekday]);
-  const [start, setStart] = useState('');
-  const [end, setEnd] = useState('');
+  const [days, setDays] = useState<number[]>(() =>
+    normalizeInitialDays(initialDays, initialWeekday),
+  );
+  const [start, setStart] = useState(() => (initialStart ? clockInput(initialStart) : ''));
+  const [end, setEnd] = useState(() => (initialEnd ? clockInput(initialEnd) : ''));
   const [error, setError] = useState<string | null>(null);
 
   const preview = formatTimeRange(start, end);
@@ -113,7 +171,11 @@ function AddWindowForm({
   };
 
   const submit = () => {
-    const plan = planAddWindow(existing, { days, start, end }, { timezone: TIME_ZONE });
+    const draft = { days, start, end };
+    const plan =
+      replaceIndices && replaceIndices.length > 0
+        ? planReplaceWindows(existing, replaceIndices, draft, { timezone: TIME_ZONE })
+        : planAddWindow(existing, draft, { timezone: TIME_ZONE });
     if (!plan.ok) {
       setError(plan.error);
       return false;
@@ -127,10 +189,10 @@ function AddWindowForm({
     <BottomSheetFrame
       visible={visible}
       onClose={onClose}
-      title="Adicionar horário"
-      subtitle="Marque um ou mais dias e informe a mesma janela de início e fim para eles."
-      accessibilityLabel="Adicionar horário de disponibilidade"
-      footer={<AddWindowFooter error={error} onSubmit={submit} />}
+      title={title}
+      subtitle={subtitle}
+      accessibilityLabel={title}
+      footer={<AddWindowFooter error={error} confirmLabel={confirmLabel} onSubmit={submit} />}
     >
       <View style={{ gap: 14 }}>
         <View style={{ gap: 8 }}>
@@ -185,10 +247,7 @@ function AddWindowForm({
             {selectedDays ? ` · ${selectedDays}` : ''}
           </Text>
         ) : null}
-        <Txt variant="tiny">
-          Fuso {TIME_ZONE}. O horário vale só na sua disponibilidade; a partida ainda depende de
-          lobby compatível.
-        </Txt>
+        <Txt variant="tiny">{AVAILABILITY_COPY.timezone}.</Txt>
       </View>
     </BottomSheetFrame>
   );

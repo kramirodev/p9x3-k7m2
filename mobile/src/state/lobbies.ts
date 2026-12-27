@@ -713,7 +713,7 @@ const LOBBY_CREATE_ERRORS: Record<
   },
   invalid_start_time: {
     kind: 'validation',
-    message: 'Data ou horário inválidos. Escolha um horário futuro, em slots de 30 min.',
+    message: 'Data ou horário inválidos. Escolha um horário futuro.',
     retry: true,
   },
   invalid_duration: {

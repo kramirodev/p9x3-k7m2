@@ -7,15 +7,21 @@ import {
   appendWindows,
   availabilityFailureMessage,
   availabilityProblem,
+  clockInput,
   conflictingWeekdays,
   expandWindow,
+  formatAvailabilityGroup,
+  formatAvailabilitySummary,
   formatWeekdayList,
   formatWindowLabel,
+  groupAvailabilityWindows,
   normalizeApiTime,
   overlapMessage,
   parseClockSeconds,
   planAddWindow,
+  planReplaceWindows,
   removeWindowAt,
+  removeWindowsAt,
   toggleWeekday,
   windowsOverlap,
 } from './availability.ts';
@@ -190,4 +196,77 @@ test('mapeia invalid_availability do servidor para mensagem clara', () => {
   assert.equal(availabilityFailureMessage({ code: 'network_unavailable' }), null);
   assert.equal(availabilityFailureMessage(new Error('x')), null);
   assert.equal(availabilityFailureMessage(null), null);
+});
+
+test('agrupa a mesma faixa em uma linha única com os dias em ordem', () => {
+  const windows = [
+    window(4, '19:00:00', '21:00:00'),
+    window(1, '19:00:00', '21:00:00'),
+    window(2, '19:00:00', '21:00:00'),
+    window(3, '19:00:00', '21:00:00'),
+    window(6, '08:00:00', '10:00:00'),
+  ];
+  const groups = groupAvailabilityWindows(windows);
+  assert.equal(groups.length, 2);
+  assert.equal(formatAvailabilityGroup(groups[0]), '08:00–10:00 · Sáb');
+  assert.deepEqual(groups[1].days, [1, 2, 3, 4]);
+  assert.deepEqual(groups[1].indices, [0, 1, 2, 3]);
+  assert.equal(formatAvailabilityGroup(groups[1]), '19:00–21:00 · Seg, Ter, Qua, Qui');
+  assert.equal(
+    formatAvailabilitySummary(windows),
+    '08:00–10:00 · Sáb; 19:00–21:00 · Seg, Ter, Qua, Qui',
+  );
+  assert.equal(formatAvailabilitySummary([]), '');
+});
+
+test('aplicar a outros dias substitui só o grupo e bloqueia sobreposição nomeando dias', () => {
+  const existing = [
+    window(1, '19:00:00', '21:00:00'),
+    window(2, '19:00:00', '21:00:00'),
+    window(4, '08:00:00', '10:00:00'),
+  ];
+  const applied = planReplaceWindows(existing, [0, 1], {
+    days: [1, 2, 3, 4],
+    start: '19:00',
+    end: '21:00',
+  });
+  assert.equal(applied.ok, true);
+  if (applied.ok) {
+    assert.deepEqual(applied.windows, [
+      window(4, '08:00:00', '10:00:00'),
+      window(1, '19:00:00', '21:00:00'),
+      window(2, '19:00:00', '21:00:00'),
+      window(3, '19:00:00', '21:00:00'),
+      window(4, '19:00:00', '21:00:00'),
+    ]);
+  }
+  const conflict = planReplaceWindows(existing, [0, 1], {
+    days: [1, 2, 4],
+    start: '09:00',
+    end: '11:00',
+  });
+  assert.deepEqual(conflict, { ok: false, error: 'Qui já tem um horário que se sobrepõe.' });
+
+  // Remover um único dia (desselecionar Qua) preserva os demais com a faixa.
+  const dropOne = planReplaceWindows(existing, [0, 1], {
+    days: [1],
+    start: '19:00',
+    end: '21:00',
+  });
+  assert.equal(dropOne.ok, true);
+  if (dropOne.ok) {
+    assert.deepEqual(dropOne.windows, [
+      window(4, '08:00:00', '10:00:00'),
+      window(1, '19:00:00', '21:00:00'),
+    ]);
+  }
+});
+
+test('remove várias janelas por índice e formata horário para o formulário', () => {
+  const windows = [window(1, '19:00:00', '21:00:00'), window(2, '19:00:00', '21:00:00')];
+  assert.deepEqual(removeWindowsAt(windows, [0, 1]), []);
+  assert.deepEqual(removeWindowsAt(windows, [1]), [window(1, '19:00:00', '21:00:00')]);
+  assert.equal(clockInput('19:00:00'), '19:00');
+  assert.equal(clockInput('9'), '09:00');
+  assert.equal(clockInput('invalido'), 'invalido');
 });

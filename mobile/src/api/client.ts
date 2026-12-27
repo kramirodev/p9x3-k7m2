@@ -778,6 +778,13 @@ export const api = {
         token,
       });
     },
+    setRegionRadius(token: string, radiusKm: number) {
+      return call<Profile>('/me/region/radius', {
+        method: 'PATCH',
+        body: { radius_km: radiusKm },
+        token,
+      });
+    },
     venues(token: string, page = 1, pageSize = 20) {
       return call<VenuePage>(`/discovery/venues${qs({ page, page_size: pageSize })}`, { token });
     },
