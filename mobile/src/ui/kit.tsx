@@ -65,6 +65,7 @@ import { shouldResetPageScroll } from './navigationMotion';
 import { SIGNUP_CONSENT } from './signupLayout';
 import { trackSkeletonRows } from './skeletonModel';
 import { Text } from './text';
+import { TutorialScrollContext, type TutorialScrollController } from './tutorialScroll';
 import {
   bodyFamilyFor,
   courtArt,
@@ -2544,6 +2545,16 @@ export function Page({
   const transitioning = useContext(ScreenTransitioningContext);
   const scrollRef = useRef<ScrollViewInstance>(null);
   const scrollOffset = useRef(0);
+  // O tutorial usa este controlador para rolar até âncoras fora da dobra.
+  const tutorialScroll = useMemo<TutorialScrollController>(
+    () => ({
+      getScrollY: () => scrollOffset.current,
+      scrollToY: (y, animated) => {
+        scrollRef.current?.scrollTo({ y: Math.max(0, y), animated });
+      },
+    }),
+    [],
+  );
   // Toda rota entra no topo (sem restaurar posição antiga). Quando uma tela é
   // coberta por um push, ela só é zerada depois que a transição termina — aí
   // já está escondida — para voltar no topo sem pulo quando o pop a revelar.
@@ -2749,8 +2760,10 @@ export function Page({
         }}
         showsVerticalScrollIndicator={false}
       >
-        {header}
-        {children}
+        <TutorialScrollContext.Provider value={tutorialScroll}>
+          {header}
+          {children}
+        </TutorialScrollContext.Provider>
       </ScrollView>
       {footerNode}
     </KeyboardAvoidingView>

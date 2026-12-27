@@ -6,6 +6,8 @@
  *   tem skeleton e a âncora da tela ativa está na área útil e estável por
  *   dois frames consecutivos;
  * - enquanto espera, o cartão fica sem furo e o avanço bloqueado ("Preparando…");
+ * - se o alvo existe mas está fora da dobra, a tela rola até ele antes de abrir
+ *   o furo (sem animação com redução de movimento);
  * - se o alvo não aparece em ~2 s, o fallback mostra o cartão sem furo e libera
  *   o avanço; quando a âncora aparece depois, o furo entra animado;
  * - mesma tela desliza o furo de um alvo para o outro; troca de tela/primeiro
@@ -26,6 +28,8 @@ export const TUTORIAL_STABLE_FRAMES = 2;
 export const TUTORIAL_RECT_EPSILON = 0.75;
 /** Intervalo de remedição depois que o passo já está pronto/em fallback. */
 export const TUTORIAL_REMEASURE_INTERVAL_MS = 240;
+/** Espera pela rolagem suave até a âncora antes de aceitar o recorte seguro. */
+export const TUTORIAL_SCROLL_WAIT_MS = 450;
 
 export type TutorialStepIdentity = { stepId: string; route: string };
 

@@ -9,7 +9,8 @@ import {
 import { type StyleProp, View, type ViewStyle } from 'react-native';
 
 import { ScreenActiveContext } from '../state/context';
-import type { TutorialRect } from './tutorialGeometry';
+import { tutorialAnchorScrollDelta, type TutorialRect } from './tutorialGeometry';
+import { TutorialScrollContext, type TutorialScrollController } from './tutorialScroll';
 
 /**
  * Registro de alvos do tutorial.
@@ -30,6 +31,7 @@ type AnchorNode = ComponentRef<typeof View>;
 type AnchorEntry = {
   node: AnchorNode;
   active: boolean;
+  scroll: TutorialScrollController | null;
 };
 
 const nodes = new Map<string, Set<AnchorEntry>>();
@@ -76,6 +78,7 @@ export function TutorialAnchor({
 }: PropsWithChildren<{ id: string; style?: StyleProp<ViewStyle> }>) {
   const ref = useRef<AnchorNode>(null);
   const active = useContext(ScreenActiveContext);
+  const scroll = useContext(TutorialScrollContext);
   const entryRef = useRef<AnchorEntry | null>(null);
 
   useEffect(() => {
@@ -83,7 +86,7 @@ export function TutorialAnchor({
     if (!node) {
       return;
     }
-    const entry: AnchorEntry = { node, active };
+    const entry: AnchorEntry = { node, active, scroll };
     entryRef.current = entry;
     let set = nodes.get(id);
     if (!set) {
@@ -105,7 +108,7 @@ export function TutorialAnchor({
       }
       emit();
     };
-  }, [active, id]);
+  }, [active, id, scroll]);
 
   const onLayout = useCallback(() => {
     // Posição/tamanho do alvo mudou: o overlay converte de novo.
@@ -180,4 +183,27 @@ export async function measureTutorialAnchors(
     }),
   );
   return measured.filter((rect): rect is TutorialAnchorRect => rect !== null);
+}
+
+/**
+ * Pede à tela da âncora (quando o `Page` registrou o próprio `ScrollView`) que
+ * role até centralizá-la na área útil. Devolve `true` quando a rolagem foi
+ * pedida; sem controlador ou sem deslocamento vertical possível, devolve
+ * `false` para o overlay seguir com o fallback seguro.
+ */
+export function scrollTutorialAnchorIntoView(
+  id: string,
+  anchor: TutorialRect,
+  options: { overlay: TutorialRect; usableHeight: number; animated: boolean },
+): boolean {
+  const entry = activeEntry(id);
+  if (!entry?.scroll) {
+    return false;
+  }
+  const delta = tutorialAnchorScrollDelta(options.overlay, anchor, options.usableHeight);
+  if (delta === null) {
+    return false;
+  }
+  entry.scroll.scrollToY(entry.scroll.getScrollY() + delta, options.animated);
+  return true;
 }
