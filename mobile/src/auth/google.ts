@@ -1,5 +1,18 @@
 /** Helpers puros do fluxo “Entrar com Google” (Q-170). */
 
+/**
+ * O botão nativo só aparece no Android fora do Expo Go. O APK próprio inclui
+ * o scheme `com.jogaapp.mobile` para receber `com.jogaapp.mobile:/oauthredirect`;
+ * no Expo Go o retorno nativo do build próprio não pode ser comprovado.
+ */
+export function googleSignInAvailable(input: {
+  platform: string;
+  enabled: boolean;
+  isExpoGo: boolean;
+}): boolean {
+  return input.platform === 'android' && input.enabled && !input.isExpoGo;
+}
+
 export type GoogleAuthResponseLike =
   | {
       params?: Record<string, string | undefined> | null;

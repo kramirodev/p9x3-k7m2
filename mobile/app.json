@@ -60,6 +60,7 @@
     "android": {
       "versionCode": 5,
       "googleServicesFile": "./google-services.json",
+      "scheme": "com.jogaapp.mobile",
       "adaptiveIcon": {
         "backgroundColor": "#0E0E10",
         "foregroundImage": "./assets/android-icon-foreground.png",
