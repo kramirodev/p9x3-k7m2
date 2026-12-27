@@ -22,6 +22,7 @@ As mesmas regras estão registradas em `AGENTS.md` e valem para todo agente/work
 - **UX do dono:** hierarquizar a informação; sem repetição nem avisos inúteis; nada de tela/aba “teleportando” (transições/motion); sem card dentro de card; gutter 20.
 - **Workers:** não fazem commit, push, deploy, PR nem alteram o GitHub; deixam as mudanças na worktree designada e relatam.
 - **Automações:** as automações de coordenação/triagem e lanes agora rodam nesta conversa (sessão do coordenador/OpenCode), sem Windows Task Scheduler. O ciclo automático do backend (`workers.automatic_cycle`) é outro mecanismo (ver `docs/ops/PROCESSOS_AUTOMATICOS.md`).
+- **Contexto (600 mil tokens):** sessões e lanes acima de 600 mil tokens de contexto devem usar `/compact` (ou ser resumidas e renovadas a partir do resumo) antes de continuar, preservando lanes, issues/PRs abertos, decisões do dono, regras e próximos passos. O mesmo vale para a conversa do coordenador.
 - **Site público e `/baixar`:** não há site público/vitrine para jogadores; o painel web é autenticado. As rotas ocultas `/baixar` (arm64) e `/baixar/32` (armv7) são exceção técnica de download direto do APK, sem autenticação e sem link no painel: respondem `204` sem configuração e `302` para o APK HTTPS quando configuradas, sem página intermediária. Isso não autoriza interface web pública.
 
 ## Leia por assunto
