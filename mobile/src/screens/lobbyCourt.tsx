@@ -34,7 +34,7 @@ import {
   pollOutcomeTitle,
   pollWhoDecidesVotes,
 } from '../state/lobbyCourt';
-import { lobbyErrorCopy } from '../state/lobbies';
+import { lobbyAcceptsInvites, lobbyErrorCopy } from '../state/lobbies';
 import { useActiveInterval } from '../state/useActiveInterval';
 import { useScreenFocus } from '../state/useScreenFocus';
 import { Appear } from '../ui/Appear';
@@ -924,7 +924,9 @@ export function LobbyCourtBlock({
     content = (
       <>
         <Txt variant="sub">
-          {isOwner && detail.participant_count < MIN_LOBBY_POLL_PARTICIPANTS
+          {isOwner &&
+          lobbyAcceptsInvites(detail.status) &&
+          detail.participant_count < MIN_LOBBY_POLL_PARTICIPANTS
             ? 'Convide mais 1 pessoa para abrir a votação.'
             : lobbyCourtHint('no_poll', isOwner)}
         </Txt>

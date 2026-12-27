@@ -15,6 +15,11 @@ export type NavValue = {
   go: (id: string, params?: Params) => void;
   replace: (id: string, params?: Params) => void;
   reset: (id: string, params?: Params) => void;
+  /**
+   * Volta para uma rota que já está na pilha atual (opcionalmente exigindo os
+   * mesmos parâmetros), animando a revelação. `false` quando não está lá.
+   */
+  popTo: (id: string, params?: Params) => boolean;
   back: () => void;
   tabTo: (tab: TabKey) => void;
   openModal: (id: string, onConfirm?: () => void) => void;

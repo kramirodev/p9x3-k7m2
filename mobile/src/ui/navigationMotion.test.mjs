@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
   layerMotion,
+  layerRanges,
   layerRole,
   shouldResetPageScroll,
   transitionPlan,
@@ -63,6 +65,36 @@ test('pop: topo sai pela direita e a tela de baixo volta pela esquerda', () => {
   const revealed = layerMotion('revealed');
   assert.deepEqual(revealed.translateX, [-0.22, 0]);
   assert.ok(revealed.opacity[0] < revealed.opacity[1]);
+});
+
+test('pop para rota existente revela o destino vindo da esquerda (Q-194)', () => {
+  // Depois de cortar a pilha para a tela de destino (ex.: fila no passo 4),
+  // a fase `enter` do pop anima só o topo como `revealed`; as demais ficam paradas.
+  assert.equal(layerRole(1, 2, 'enter', 'pop'), 'revealed');
+  assert.equal(layerRole(0, 2, 'enter', 'pop'), 'static');
+  assert.equal(layerRole(2, 3, 'enter', 'pop'), 'revealed');
+});
+
+test('toda camada animada tem faixas explícitas; estática zera transform e opacidade (Q-194)', () => {
+  assert.deepEqual(layerRanges('static'), { translateX: [0, 0], opacity: [1, 1] });
+  assert.deepEqual(layerRanges('covered'), { translateX: [0, -0.22], opacity: [1, 0.9] });
+  assert.deepEqual(layerRanges('revealed'), { translateX: [-0.22, 0], opacity: [0.88, 1] });
+  assert.deepEqual(layerRanges('fade'), { translateX: [0, 0], opacity: [0, 1] });
+
+  // O Shell sempre passa opacity/transform interpoladas (nunca remove as props
+  // nativas ao virar estática), para não deixar transform preso na tela.
+  const app = readFileSync(new URL('../../App.tsx', import.meta.url), 'utf8');
+  assert.match(app, /const ranges = layerRanges\(role\)/);
+  assert.match(app, /opacity: anim\.interpolate/);
+  assert.match(app, /translateX: anim\.interpolate/);
+  assert.doesNotMatch(app, /layerMotion\(/);
+
+  // O CEP volta para a fila existente (passo 4) e só abre casual sem fila na pilha.
+  const regionCep = readFileSync(new URL('../screens/regionCep.tsx', import.meta.url), 'utf8');
+  assert.match(
+    regionCep,
+    /if \(!nav\.popTo\('queue'\)\) \{\s*nav\.go\('queue', \{ mode: 'casual' \}\);/,
+  );
 });
 
 test('aba faz fade só no topo, sem deslizar', () => {

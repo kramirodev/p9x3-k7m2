@@ -38,6 +38,25 @@ export function shouldPush(
 }
 
 /**
+ * Pilha até a rota já existente mais abaixo (ex.: voltar do fluxo de CEP para
+ * o passo 4 da fila). Sem `params`, casa só pelo id; com `params`, exige os
+ * mesmos parâmetros. Devolve `null` quando a rota não está na pilha.
+ */
+export function popToEntry(
+  entries: readonly StackEntry[],
+  id: string,
+  params?: Params,
+): StackEntry[] | null {
+  const index = entries.findIndex(
+    (entry) => entry.id === id && (params === undefined || sameParams(entry.params, params)),
+  );
+  if (index < 0) {
+    return null;
+  }
+  return entries.slice(0, index + 1);
+}
+
+/**
  * Seleção de aba: a aba escolhida (atual ou vinda de outra) sempre volta para
  * a raiz `[root]`, sem reter telas antigas daquela aba. As demais pilhas ficam
  * intactas.
