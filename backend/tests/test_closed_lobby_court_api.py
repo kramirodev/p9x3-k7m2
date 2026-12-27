@@ -28,6 +28,7 @@ from app.modules.tickets.models import TicketLedgerEntry, TicketLot
 from app.modules.venues.models import (
     VenueAvailability,
     VenueBlackout,
+    VenuePhoto,
     VenueSpace,
     VenueSport,
 )
@@ -429,6 +430,55 @@ def test_users_participant_chooses_space_and_outsider_is_denied(
     )
     assert idempotent.status_code == 200
     assert idempotent.json()["court"]["space_id"] == str(second.id)
+
+
+def test_candidates_include_approved_photo_and_lobby_window(
+    api: TestClient,
+    db_session: Session,
+) -> None:
+    context = setup_lobby(api, db_session)
+    sport_id = context["format"].sport_id  # type: ignore[union-attr]
+    venue, space = add_private_space(db_session, sport_id, name="Com foto", price_cents=10_000)
+    photo = VenuePhoto(
+        organization_venue_id=venue.id,
+        venue_space_id=space.id,
+        status="APPROVED",
+        storage_key=f"tests/{space.id}.jpg",
+        content_type="image/jpeg",
+        size_bytes=100,
+        width=640,
+        height=480,
+        caption="Quadra",
+    )
+    db_session.add(photo)
+    db_session.flush()
+    run_poll(api, db_session, context, category=CHEAPEST, who_decides="USERS")
+    lobby_id = context["lobby"]["id"]  # type: ignore[index]
+
+    listed = api.get(
+        f"/api/v1/closed-lobbies/{lobby_id}/courts",
+        headers=bearer(str(context["member_token"])),
+    )
+    assert listed.status_code == 200, listed.text
+    item = listed.json()["items"][0]
+    assert item["space_id"] == str(space.id)
+    assert item["photo_url"] == (
+        f"/api/v1/discovery/bookable-venues/{venue.id}/photos/{photo.id}/content"
+    )
+    assert datetime.fromisoformat(item["starts_at"]) == START
+    assert datetime.fromisoformat(item["ends_at"]) == END
+
+    selected = api.post(
+        f"/api/v1/closed-lobbies/{lobby_id}/court",
+        headers=bearer(str(context["member_token"])),
+        json={"space_id": str(space.id)},
+    )
+    assert selected.status_code == 200, selected.text
+    view = selected.json()
+    assert view["court"]["photo_url"] == item["photo_url"]
+    assert datetime.fromisoformat(view["court"]["starts_at"]) == START
+    assert datetime.fromisoformat(view["court"]["ends_at"]) == END
+    assert view["court_info"]["photos"][0]["content_url"] == item["photo_url"]
 
 
 def test_space_out_of_winning_category_is_refused(

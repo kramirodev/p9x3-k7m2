@@ -11,10 +11,12 @@ from sqlalchemy.orm import Session
 
 from app.modules.profile.models import SportFormat
 from app.modules.venues.business_hours import (
+    OpenStatus,
     add_business_minutes,
     business_deadline,
     business_hours_cover,
     effective_weekly_hours,
+    open_status_for_week,
     select_availability_price_row,
 )
 from app.modules.venues.models import (
@@ -99,6 +101,66 @@ def test_effective_weekly_hours_prefers_business_hours_and_falls_back_to_agenda(
         (2, time(17, 0), time(23, 0)),
     )
     assert effective_weekly_hours([], []) == ()
+
+
+def test_open_status_uses_local_timezone_and_finds_next_opening() -> None:
+    monday_morning = (1, time(10, 0), time(12, 0))
+    monday_evening = (1, time(17, 0), time(19, 0))
+    wednesday = (3, time(9, 0), time(10, 0))
+    schedule = (monday_morning, monday_evening, wednesday)
+
+    # Segunda 10:00 locais (13:00 UTC): aberto até 12:00 locais (15:00 UTC).
+    status = open_status_for_week(
+        schedule,
+        timezone="America/Sao_Paulo",
+        now=datetime(2026, 12, 28, 13, 0, tzinfo=UTC),
+    )
+    assert status == OpenStatus(True, datetime(2026, 12, 28, 15, 0, tzinfo=UTC), None)
+
+    # Segunda 12:30 locais: fechado no almoço; abre às 17:00 locais (20:00 UTC).
+    status = open_status_for_week(
+        schedule,
+        timezone="America/Sao_Paulo",
+        now=datetime(2026, 12, 28, 15, 30, tzinfo=UTC),
+    )
+    assert status == OpenStatus(False, None, datetime(2026, 12, 28, 20, 0, tzinfo=UTC))
+
+    # Segunda 18:00 locais: aberto até 19:00 locais (22:00 UTC).
+    status = open_status_for_week(
+        schedule,
+        timezone="America/Sao_Paulo",
+        now=datetime(2026, 12, 28, 21, 0, tzinfo=UTC),
+    )
+    assert status == OpenStatus(True, datetime(2026, 12, 28, 22, 0, tzinfo=UTC), None)
+
+    # Terça 01:00 UTC ainda é segunda 22:00 locais; abre quarta 09:00 locais (12:00 UTC).
+    status = open_status_for_week(
+        schedule,
+        timezone="America/Sao_Paulo",
+        now=datetime(2026, 12, 29, 1, 0, tzinfo=UTC),
+    )
+    assert status == OpenStatus(False, None, datetime(2026, 12, 30, 12, 0, tzinfo=UTC))
+
+    # No instante exato do fechamento já está fechado.
+    at_close = open_status_for_week(
+        schedule,
+        timezone="America/Sao_Paulo",
+        now=datetime(2026, 12, 28, 15, 0, tzinfo=UTC),
+    )
+    assert at_close == OpenStatus(False, None, datetime(2026, 12, 28, 20, 0, tzinfo=UTC))
+
+    empty = open_status_for_week(
+        [],
+        timezone="America/Sao_Paulo",
+        now=datetime(2026, 12, 28, 13, 0, tzinfo=UTC),
+    )
+    assert empty == OpenStatus(False, None, None)
+    invalid_zone = open_status_for_week(
+        schedule,
+        timezone="Fuso/Inexistente",
+        now=datetime(2026, 12, 28, 13, 0, tzinfo=UTC),
+    )
+    assert invalid_zone == OpenStatus(False, None, None)
 
 
 def test_business_hours_cover_and_price_row_selection() -> None:
