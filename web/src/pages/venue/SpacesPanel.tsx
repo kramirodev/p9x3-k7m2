@@ -23,7 +23,6 @@ import {
   moneyInputFromCents,
   moneyToCents,
   normalizeWhitespace,
-  positiveIntegerError,
   textError,
   timeRangeError,
 } from "../../lib/validation";
@@ -93,13 +92,15 @@ function bandForPrice(bands: PricingBand[], cents: number | null): PricingBand |
   );
 }
 
+/** Duração única de toda sessão (Q-193/#444): 60 minutos fixos. */
+const SESSION_DURATION_MINUTES = 60;
+
 const INITIAL_SPACE = { name: "", description: "", covered: false };
 const INITIAL_WINDOW = {
   weekday: 1,
   startTime: "18:00",
   endTime: "22:00",
   price: "120,00",
-  slotMinutes: "60",
 };
 const INITIAL_HOURS = { weekday: 1, opensAt: "09:00", closesAt: "18:00" };
 const INITIAL_CLOSURE = { start: "", end: "", reason: "" };
@@ -345,7 +346,7 @@ export function SpacesPanel({
         start_time: `${windowForm.startTime}:00`,
         end_time: `${windowForm.endTime}:00`,
         price_cents: moneyToCents(windowForm.price) ?? 0,
-        slot_minutes: Number(windowForm.slotMinutes),
+        slot_minutes: SESSION_DURATION_MINUTES,
       }),
     onSuccess: () => {
       setWindowErrors({});
@@ -402,7 +403,7 @@ export function SpacesPanel({
           start_time: `${editWindowForm.startTime}:00`,
           end_time: `${editWindowForm.endTime}:00`,
           price_cents: moneyToCents(editWindowForm.price) ?? 0,
-          slot_minutes: Number(editWindowForm.slotMinutes),
+          slot_minutes: SESSION_DURATION_MINUTES,
         },
       ),
     onSuccess: () => {
@@ -563,16 +564,9 @@ export function SpacesPanel({
       maxCents: maxPriceCents,
     });
     if (priceError) next.price = priceError;
-    const slotError = positiveIntegerError(
-      Number(windowForm.slotMinutes),
-      15,
-      240,
-      "a duração da vaga",
-    );
-    if (slotError) next.slot = slotError;
     if (Object.keys(next).length > 0) {
       setWindowErrors(next);
-      const first = next.time ? "window-start" : next.price ? "window-price" : "window-slot";
+      const first = next.time ? "window-start" : "window-price";
       document.getElementById(first)?.focus();
       return;
     }
@@ -718,7 +712,6 @@ export function SpacesPanel({
       startTime: clock(item.start_time),
       endTime: clock(item.end_time),
       price: moneyInputFromCents(item.price_cents),
-      slotMinutes: String(item.slot_minutes),
     });
     setEditWindowErrors({});
   }
@@ -733,20 +726,9 @@ export function SpacesPanel({
       maxCents: maxPriceCents,
     });
     if (priceError) next.price = priceError;
-    const slotError = positiveIntegerError(
-      Number(editWindowForm.slotMinutes),
-      15,
-      240,
-      "a duração da vaga",
-    );
-    if (slotError) next.slot = slotError;
     if (Object.keys(next).length > 0) {
       setEditWindowErrors(next);
-      const first = next.time
-        ? "window-edit-start"
-        : next.price
-          ? "window-edit-price"
-          : "window-edit-slot";
+      const first = next.time ? "window-edit-start" : "window-edit-price";
       document.getElementById(first)?.focus();
       return;
     }
@@ -1110,20 +1092,9 @@ export function SpacesPanel({
                   <TextField
                     id="window-slot"
                     label="Duração da vaga (min)"
-                    type="number"
-                    min={15}
-                    max={240}
-                    step={5}
-                    value={windowForm.slotMinutes}
-                    onChange={(event) => {
-                      setWindowForm((current) => ({ ...current, slotMinutes: event.target.value }));
-                      if (windowErrors.slot) {
-                        setWindowErrors((current) => ({ ...current, slot: "" }));
-                      }
-                    }}
-                    error={windowErrors.slot}
-                    hint="De 15 a 240 minutos."
-                    required
+                    value={String(SESSION_DURATION_MINUTES)}
+                    readOnly
+                    hint="Fixa em 60 minutos."
                   />
                 </div>
                 <button
@@ -1724,18 +1695,9 @@ export function SpacesPanel({
           <TextField
             id="window-edit-slot"
             label="Duração da vaga (min)"
-            value={editWindowForm.slotMinutes}
-            onChange={(event) => {
-              setEditWindowForm((current) => ({ ...current, slotMinutes: event.target.value }));
-              if (editWindowErrors.slot) {
-                setEditWindowErrors((current) => ({ ...current, slot: "" }));
-              }
-            }}
-            error={editWindowErrors.slot}
-            hint="Entre 15 e 240 minutos."
-            inputMode="numeric"
-            maxLength={3}
-            required
+            value={String(SESSION_DURATION_MINUTES)}
+            readOnly
+            hint="Fixa em 60 minutos."
           />
           {actionFailed}
         </form>

@@ -1197,7 +1197,8 @@ def _validate_window(
         raise VenueInvalid
     if price_cents < 0:
         raise VenueInvalid
-    if not 15 <= slot_minutes <= 240:
+    # Duração única da vaga de quadra (Q-193/#444): 60 minutos fixos.
+    if slot_minutes != 60:
         raise VenueInvalid
 
 

@@ -383,9 +383,42 @@ def test_availability_overlap_and_validation(
     )
     assert invalid.status_code == 422
 
+    for minutes in (15, 30, 90, 120):
+        refused = api.post(
+            f"{base}/spaces/{space['id']}/availability",
+            headers=bearer(token),
+            json={
+                "weekday": 3,
+                "start_time": "18:00:00",
+                "end_time": "20:00:00",
+                "price_cents": 10000,
+                "slot_minutes": minutes,
+            },
+        )
+        assert refused.status_code == 422, refused.text
+    refused_update = api.patch(
+        f"{base}/spaces/{space['id']}/availability/{created.json()['id']}",
+        headers=bearer(token),
+        json={"slot_minutes": 30},
+    )
+    assert refused_update.status_code == 422, refused_update.text
+
+    defaulted = api.post(
+        f"{base}/spaces/{space['id']}/availability",
+        headers=bearer(token),
+        json={
+            "weekday": 4,
+            "start_time": "18:00:00",
+            "end_time": "20:00:00",
+            "price_cents": 10000,
+        },
+    )
+    assert defaulted.status_code == 201, defaulted.text
+    assert defaulted.json()["slot_minutes"] == 60
+
     listed = api.get(f"{base}/spaces/{space['id']}/availability", headers=bearer(token))
     assert listed.status_code == 200
-    assert len(listed.json()["availability"]) == 2
+    assert len(listed.json()["availability"]) == 3
 
     deleted = api.delete(
         f"{base}/spaces/{space['id']}/availability/{created.json()['id']}",

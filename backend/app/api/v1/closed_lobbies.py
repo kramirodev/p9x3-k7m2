@@ -49,6 +49,7 @@ from app.modules.closed_lobbies.service import (
     CourtSpaceUnavailable,
     InsufficientTickets,
     InvalidCourtChoice,
+    InvalidDuration,
     InvalidFormat,
     InvalidPollCategory,
     InvalidQueueJoinMode,
@@ -113,6 +114,7 @@ class CreateClosedLobbyRequest(BaseModel):
     payment_split: PaymentSplit = "OWNER_100"
     level: Level | None = None
     scheduled_start_at: datetime
+    # Sessão única de 60 minutos (Q-193/#444); outro valor é recusado no serviço.
     duration_minutes: int | None = None
     queue_join_mode: QueueJoinMode = "CLOSED"
 
@@ -905,6 +907,8 @@ def _raise_known(exc: ClosedLobbyError) -> HTTPException:
         return _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_format")
     if isinstance(exc, InvalidStartTime):
         return _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_start_time")
+    if isinstance(exc, InvalidDuration):
+        return _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_duration")
     if isinstance(exc, LobbyNotFound):
         return _error(status.HTTP_404_NOT_FOUND, "closed_lobby_not_found")
     if isinstance(exc, AlreadyJoined):

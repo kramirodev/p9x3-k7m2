@@ -87,6 +87,8 @@ class SportFormat(Base):
             "duration_minutes = play_minutes + break_minutes",
             name="duration_matches_parts",
         ),
+        # Duração única de 60 min para toda sessão (Q-193/#444).
+        CheckConstraint("duration_minutes = 60", name="duration_60"),
         CheckConstraint("players_per_team > 0", name="players_per_team_positive"),
         CheckConstraint("period_count > 0", name="period_count_positive"),
         CheckConstraint(

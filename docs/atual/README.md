@@ -17,6 +17,8 @@ Não tivemos acesso ao ambiente do beta durante esta revisão. Onde a configura�
 
 **Painel web — Hoje, expediente e saúde do ciclo (Q-190/#426, código nesta branch):** a visão geral da organização mostra o bloco “Hoje” por estabelecimento (status aberto/fechado/sem expediente e próxima reserva de hoje) e o status de hoje na lista de estabelecimentos, com as solicitações para responder só no KPI; a página do estabelecimento mostra o horário de funcionamento efetivo no cabeçalho e o atalho “Editar expediente”; `/admin/automation` lidera com o estado do ciclo. O resumo vem do servidor pela mesma regra de horário efetivo do app (ADR 0097), sem nova migração ou regra de reserva/pagamento. O painel segue autenticado, sem site público nem link de APK.
 
+**Duração única de 60 minutos (Q-193/#444, código nesta branch):** toda sessão do JOGA tem 60 minutos fixos. No app, “Criar lobby” não oferece mais chips 60/90/120 nem campo “Outro”: exibe “Duração: 60 min” estático e envia `duration_minutes: 60`; o backend recusa lobby fechado com duração diferente de 60 (`422 invalid_duration`, omitido usa 60). Formatos esportivos (`sport_formats.duration_minutes`, `play_minutes + break_minutes = 60`) e vagas de quadra (`venue_availability.slot_minutes = 60`) são fixos em 60 no backend, na API admin, no painel web (campos somente leitura) e no banco via migração Alembic `a444b5c6d7e8`, que normaliza dados existentes e encurta lobbies abertos com mais de 60 min. Janelas de disponibilidade do jogador, prazos operacionais (check-in, T1–T4, votação de 10 min, timeouts) e prazos administrativos não mudam. Validação em aparelho/Expo Go e no beta pendente.
+
 ## Regras permanentes de trabalho
 
 As mesmas regras estão registradas em `AGENTS.md` e valem para todo agente/worker:

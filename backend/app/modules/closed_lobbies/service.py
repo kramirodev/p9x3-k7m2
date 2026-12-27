@@ -121,7 +121,8 @@ from app.modules.tickets.service import (
 )
 from app.modules.venues.models import VenueSpace
 
-MAX_DURATION_MINUTES = 240
+# Duração única de toda sessão no JOGA (Q-193/#444): 60 minutos fixos.
+LOBBY_DURATION_MINUTES = 60
 
 # Referência dos holds do extra da cota solidária (ADR 0083 §2.4). O hold do
 # valor devido continua em ``closed_lobby_settlement``; este é separado para
@@ -146,7 +147,11 @@ class InvalidFormat(ClosedLobbyError):
 
 
 class InvalidStartTime(ClosedLobbyError):
-    """Início no passado ou duração fora do limite."""
+    """Início no passado."""
+
+
+class InvalidDuration(ClosedLobbyError):
+    """Duração diferente de 60 minutos; a sessão é sempre de 60 min."""
 
 
 class LobbyNotFound(ClosedLobbyError):
@@ -522,11 +527,9 @@ class ClosedLobbyService:
         start = ensure_utc(scheduled_start_at)
         if start <= moment:
             raise InvalidStartTime
-        duration = (
-            duration_minutes if duration_minutes is not None else sport_format.duration_minutes
-        )
-        if duration <= 0 or duration > MAX_DURATION_MINUTES:
-            raise InvalidStartTime
+        if duration_minutes is not None and duration_minutes != LOBBY_DURATION_MINUTES:
+            raise InvalidDuration
+        duration = LOBBY_DURATION_MINUTES
 
         if court_type == "PRIVATE":
             required = minimum_tickets_for_format(self.session, sport_format.team_size)

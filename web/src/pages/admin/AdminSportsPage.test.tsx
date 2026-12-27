@@ -313,8 +313,6 @@ async function fillFirstFormat(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText("Slug do formato"), "futsal-5x5");
   await user.clear(screen.getByLabelText("Jogadores por equipe"));
   await user.type(screen.getByLabelText("Jogadores por equipe"), "5");
-  await user.clear(screen.getByLabelText("Duração (min)"));
-  await user.type(screen.getByLabelText("Duração (min)"), "40");
   await user.clear(screen.getByLabelText("Períodos"));
   await user.type(screen.getByLabelText("Períodos"), "2");
   await user.selectOptions(screen.getByLabelText("Modelo de pontuação"), "goals");
@@ -331,9 +329,11 @@ describe("AdminSportsPage", () => {
     await fillSportData(user);
     await fillFirstFormat(user);
 
-    expect(screen.getByText(/5x5 · 10 jogadores · 40 min · 2 período/)).toBeInTheDocument();
+    expect(screen.getByText(/5x5 · 10 jogadores · 60 min · 2 período/)).toBeInTheDocument();
     expect(screen.getByText("Goleiro")).toBeInTheDocument();
     expect(screen.getByLabelText("Total de jogadores")).toHaveValue("10");
+    expect(screen.getByLabelText("Duração (min)")).toHaveValue("60");
+    expect(screen.getByLabelText("Duração (min)")).toHaveAttribute("readonly");
   }, 15_000);
 
   it("lista somente ícones ativos do catálogo visual", async () => {
@@ -385,7 +385,7 @@ describe("AdminSportsPage", () => {
           slug: "futsal-5x5",
           team_size: 5,
           players_per_team: 5,
-          duration_minutes: 40,
+          duration_minutes: 60,
           period_count: 2,
           score_model: "goals",
           positions: ["Goleiro", "Fixo", "Ala", "Pivô"],

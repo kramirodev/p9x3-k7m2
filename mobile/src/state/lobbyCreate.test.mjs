@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  LOBBY_DURATION_MINUTES,
   LOBBY_ENTRY_OPTIONS,
   lobbyCreateCtaLabel,
   lobbyCreateSummary,
   lobbyDateLabel,
-  lobbyEffectiveDurationMinutes,
   lobbyEntryCostLabel,
   lobbyEntryLocked,
   lobbyFormatSummary,
@@ -30,51 +30,15 @@ test('linha do formato e nível do perfil são legíveis', () => {
   assert.equal(lobbyProfileLevelLabel('desconhecido'), 'Do meu perfil');
 });
 
-test('duração usa chip, Outro ou padrão do formato e recusa valores inválidos', () => {
-  assert.equal(
-    lobbyEffectiveDurationMinutes({ choice: null, customMinutes: '', formatDefaultMinutes: 60 }),
-    60,
-  );
-  assert.equal(
-    lobbyEffectiveDurationMinutes({ choice: 90, customMinutes: '', formatDefaultMinutes: 60 }),
-    90,
-  );
-  assert.equal(
-    lobbyEffectiveDurationMinutes({
-      choice: 'custom',
-      customMinutes: '75',
-      formatDefaultMinutes: 60,
-    }),
-    75,
-  );
-  assert.equal(
-    lobbyEffectiveDurationMinutes({
-      choice: 'custom',
-      customMinutes: '',
-      formatDefaultMinutes: 60,
-    }),
-    null,
-  );
-  assert.equal(
-    lobbyEffectiveDurationMinutes({
-      choice: 'custom',
-      customMinutes: '241',
-      formatDefaultMinutes: 60,
-    }),
-    null,
-  );
-  assert.equal(
-    lobbyEffectiveDurationMinutes({ choice: 0, customMinutes: '', formatDefaultMinutes: 60 }),
-    null,
-  );
+test('duração do lobby é fixa em 60 minutos', () => {
+  assert.equal(LOBBY_DURATION_MINUTES, 60);
 });
 
-test('horário ao vivo arredonda para cima e calcula o término', () => {
-  assert.deepEqual(lobbyScheduleRange('19:30', 90), { start: '19:30', end: '21:00' });
-  assert.equal(lobbyScheduleLabel('19:31', 60), 'Começa 20:00 - termina 21:00');
-  assert.equal(lobbyScheduleLabel('23:30', 90), 'Começa 23:30 - termina 01:00');
-  assert.equal(lobbyScheduleLabel('99:99', 60), null);
-  assert.equal(lobbyScheduleLabel('19:30', null), null);
+test('horário ao vivo arredonda para cima e calcula o término com 60 minutos', () => {
+  assert.deepEqual(lobbyScheduleRange('19:30'), { start: '19:30', end: '20:30' });
+  assert.equal(lobbyScheduleLabel('19:31'), 'Começa 20:00 - termina 21:00');
+  assert.equal(lobbyScheduleLabel('23:30'), 'Começa 23:30 - termina 00:30');
+  assert.equal(lobbyScheduleLabel('99:99'), null);
 });
 
 test('resumo segue o formato pedido e não repete o esporte', () => {
@@ -86,10 +50,9 @@ test('resumo segue o formato pedido e não repete o esporte', () => {
       formatName: 'Futebol 5x5',
       dateKey: '2026-12-25',
       time: '19:30',
-      durationMinutes: 90,
       entry: 'invited',
     }),
-    'Futebol 5x5 - Sex 25/12 - 19:30-21:00 - Só convidados',
+    'Futebol 5x5 - Sex 25/12 - 19:30-20:30 - Só convidados',
   );
   assert.equal(
     lobbyCreateSummary({
@@ -97,10 +60,9 @@ test('resumo segue o formato pedido e não repete o esporte', () => {
       formatName: 'Futebol 5x5',
       dateKey: '2026-12-25',
       time: '19:30',
-      durationMinutes: 90,
       entry: 'direct',
     }),
-    'Futebol 5x5 - Sex 25/12 - 19:30-21:00 - Entrar direto',
+    'Futebol 5x5 - Sex 25/12 - 19:30-20:30 - Entrar direto',
   );
   assert.equal(
     lobbyCreateSummary({
@@ -108,7 +70,6 @@ test('resumo segue o formato pedido e não repete o esporte', () => {
       formatName: '6x6',
       dateKey: '2026-12-25',
       time: '19:30',
-      durationMinutes: 60,
       entry: 'approval',
     }),
     'Vôlei 6x6 - Sex 25/12 - 19:30-20:30 - Aprovar pedidos',
