@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -325,6 +326,17 @@ test('foco: primeiro passo/crescimento, mesma tela desliza e troca de tela entra
     right: (holeA.right + holeB.right) / 2,
     bottom: (holeA.bottom + holeB.bottom) / 2,
   });
+});
+
+test('overlay do tutorial não mistura driver nativo e JS na mesma árvore animada', () => {
+  const source = readFileSync(new URL('../ui/TutorialOverlay.tsx', import.meta.url), 'utf8');
+  const drivers = [...source.matchAll(/useNativeDriver:\s*(true|false)/g)].map((match) => match[1]);
+  // `cardOpacity` e `cardShift` dividem o mesmo Animated.View: com um driver
+  // nativo, o AnimatedStyle move todos os valores para nativo e o outro falha
+  // ao animar em JS (Q-191). O furo em SVG também é animado em JS.
+  assert.ok(drivers.length >= 8);
+  assert.deepEqual([...new Set(drivers)], ['false']);
+  assert.doesNotMatch(source, /useNativeDriver:\s*true/);
 });
 
 test('warm-up dispara os sete carregamentos em paralelo e resolve quando todos assentam', async () => {

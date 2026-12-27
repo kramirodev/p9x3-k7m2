@@ -549,11 +549,15 @@ export function TutorialOverlay({
       return;
     }
     cardOpacity.setValue(0);
+    // Driver JS por coerência com `cardShift`: os dois valores dividem o
+    // mesmo `Animated.View` (`opacity` + `translateY`). Se a opacidade usar o
+    // driver nativo, o `AnimatedStyle` inteiro é movido para nativo e o
+    // `cardShift` passa a falhar ao tentar animar em JS (Q-191).
     const animation = Animated.timing(cardOpacity, {
       toValue: 1,
       duration: motionDuration(duration.base, reduceMotion),
       easing: easing.enter,
-      useNativeDriver: true,
+      useNativeDriver: false,
     });
     animation.start();
     return () => animation.stop();
