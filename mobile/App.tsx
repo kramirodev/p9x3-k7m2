@@ -44,6 +44,7 @@ import {
   parentChain,
   popToEntry,
   resetTabStack,
+  resolveAuthTransitionStacks,
   sameParams,
   shouldPush,
   type StackEntry,
@@ -1060,7 +1061,15 @@ function Shell() {
     setPhase('idle');
     anim.setValue(1);
     setTab('jogar');
-    setTabStacks(createStacks(signedIn));
+    setTabStacks((previous) =>
+      resolveAuthTransitionStacks<TabKey>({
+        activeTabKey: 'jogar',
+        signedIn,
+        previous,
+        signedInFallback: createStacks(true),
+        signedOutFallback: createStacks(false),
+      }),
+    );
   }, [app.ready, signedIn, anim]);
 
   const beginTransition = useCallback(

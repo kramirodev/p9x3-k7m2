@@ -22,6 +22,7 @@ import {
   type RefreshResult,
 } from '../api/client';
 import { startRealtime, stopRealtime, subscribeRealtime } from '../api/realtime';
+import { signOutGoogleSession } from '../auth/googleSession';
 import { classifyRefreshFailure } from '../api/refreshPolicy';
 import { cache, CACHE_TTL, userCacheKey } from '../cache';
 import type { CacheLoadResult } from '../cache/swr';
@@ -1163,6 +1164,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         // A sessao local e encerrada mesmo se o servidor nao responder.
       }
     }
+    await signOutGoogleSession();
     await clearSession();
     resetSessionState();
   }, [token, resetSessionState]);
@@ -1186,6 +1188,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       }
       resetSessionState();
       void clearSession().catch(() => undefined);
+      void signOutGoogleSession();
     },
     [resetSessionState],
   );

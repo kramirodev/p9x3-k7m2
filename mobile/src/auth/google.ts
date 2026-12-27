@@ -226,3 +226,47 @@ export function getPendingGoogleSignup(): PendingGoogleSignup | null {
 export function clearPendingGoogleSignup(): void {
   pendingGoogleSignup = null;
 }
+
+/**
+ * Limpa a seleção de conta Google feita pelo app (Q-199). NÃO é logout da
+ * conta Google do aparelho: nunca chama revokeAccess. No-op em iOS/web/Expo Go
+ * ou quando o módulo nativo não existe; falha é silenciosa.
+ */
+export async function signOutGoogleNativeSession(input: {
+  platform: string;
+  isExpoGo?: boolean;
+  webClientId?: string | null;
+  load: () => Promise<
+    | {
+        GoogleSignin?: {
+          configure?: (options: { webClientId?: string; scopes?: string[] }) => unknown;
+          signOut?: () => unknown;
+        } | null;
+      }
+    | null
+    | undefined
+  >;
+}): Promise<boolean> {
+  if (input.platform !== 'android' || input.isExpoGo) {
+    return false;
+  }
+  try {
+    const mod = await input.load();
+    const googleSignin = mod?.GoogleSignin;
+    if (!googleSignin || typeof googleSignin.signOut !== 'function') {
+      return false;
+    }
+    // O client nativo nasce nulo após reiniciar o app; configurar antes garante
+    // que o signOut consiga limpar a seleção mesmo sem um signIn neste processo.
+    if (typeof googleSignin.configure === 'function') {
+      googleSignin.configure({
+        webClientId: input.webClientId ?? undefined,
+        scopes: ['openid', 'email', 'profile'],
+      });
+    }
+    await googleSignin.signOut();
+    return true;
+  } catch {
+    return false;
+  }
+}

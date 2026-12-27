@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
+  PRE_LOGIN_ROUTES,
   createStackEntry,
   parentChain,
   popToEntry,
+  preservePostLoginStack,
   resetTabStack,
+  resolveAuthTransitionStacks,
   sameParams,
   shouldPush,
 } from './navigationStack.ts';
@@ -123,4 +127,147 @@ test('cadeia de parent ignora ciclo e pai fora do registro', () => {
       : undefined;
   assert.deepEqual(parentChain('network', parentOf), ['explore']);
   assert.deepEqual(parentChain('explore', parentOf), []);
+});
+
+const signedInStacks = () => ({
+  jogar: [createStackEntry('home')],
+  partidas: [createStackEntry('matches')],
+  explorar: [createStackEntry('explore')],
+  social: [createStackEntry('friends')],
+  perfil: [createStackEntry('profile-me')],
+});
+const signedOutStacks = () => ({
+  ...signedInStacks(),
+  jogar: [createStackEntry('welcome')],
+});
+
+test('cadastro (Google e e-mail) preserva onboarding-1 ao a sessão nascer', () => {
+  const onboardingStack = [createStackEntry('onboarding-1')];
+  const previous = { ...signedOutStacks(), jogar: onboardingStack };
+  const next = resolveAuthTransitionStacks({
+    activeTabKey: 'jogar',
+    signedIn: true,
+    previous,
+    signedInFallback: signedInStacks(),
+    signedOutFallback: signedOutStacks(),
+  });
+  assert.deepEqual(
+    next.jogar.map((entry) => entry.id),
+    ['onboarding-1'],
+  );
+  // A entrada do onboarding é a mesma (uid preservado), não uma recriada.
+  assert.equal(next.jogar[0].uid, onboardingStack[0].uid);
+  // As demais abas continuam nas raízes do estado logado.
+  assert.deepEqual(
+    next.partidas.map((entry) => entry.id),
+    ['matches'],
+  );
+
+  for (const route of ['onboarding-2', 'onboarding-3']) {
+    const stack = [createStackEntry('onboarding-1'), createStackEntry(route)];
+    assert.deepEqual(
+      preservePostLoginStack(stack, [createStackEntry('home')]).map((entry) => entry.id),
+      ['onboarding-1', route],
+    );
+  }
+  for (const stack of [
+    [createStackEntry('welcome'), createStackEntry('login'), createStackEntry('onboarding-1')],
+    [
+      createStackEntry('welcome'),
+      createStackEntry('signup-email'),
+      createStackEntry('email-code'),
+      createStackEntry('signup-password'),
+      createStackEntry('onboarding-1'),
+    ],
+    [
+      createStackEntry('welcome'),
+      createStackEntry('signup-google'),
+      createStackEntry('onboarding-1'),
+    ],
+  ]) {
+    assert.deepEqual(
+      preservePostLoginStack(stack, [createStackEntry('home')]).map((entry) => entry.id),
+      ['onboarding-1'],
+      'rotas públicas abaixo do onboarding são descartadas',
+    );
+  }
+});
+
+test('login só usa home como fallback quando a pilha ainda é pública', () => {
+  const fresh = signedInStacks();
+  // Login normal: public stack before nav.reset('home') → fallback home.
+  for (const ids of [
+    ['welcome'],
+    ['welcome', 'login'],
+    ['welcome', 'login', 'login-email'],
+    ['welcome', 'login', 'signup-google'],
+    ['welcome', 'terms'],
+  ]) {
+    const next = resolveAuthTransitionStacks({
+      activeTabKey: 'jogar',
+      signedIn: true,
+      previous: { ...signedOutStacks(), jogar: ids.map((id) => createStackEntry(id)) },
+      signedInFallback: fresh,
+      signedOutFallback: signedOutStacks(),
+    });
+    assert.deepEqual(
+      next.jogar.map((entry) => entry.id),
+      ['home'],
+      ids.join(' > '),
+    );
+  }
+  // nav.reset('home') já aplicado → preserva home (e não recria a pilha).
+  const home = createStackEntry('home');
+  const preserved = resolveAuthTransitionStacks({
+    activeTabKey: 'jogar',
+    signedIn: true,
+    previous: { ...signedOutStacks(), jogar: [home] },
+    signedInFallback: signedInStacks(),
+    signedOutFallback: signedOutStacks(),
+  });
+  assert.equal(preserved.jogar[0], home);
+  // Rota pós-login com documento público por cima continua inteira.
+  const onboarding = createStackEntry('onboarding-1');
+  const terms = createStackEntry('terms');
+  assert.deepEqual(
+    preservePostLoginStack([onboarding, terms], fresh.jogar).map((entry) => entry.id),
+    ['onboarding-1', 'terms'],
+  );
+});
+
+test('logout e expiração sempre voltam para welcome e limpam as abas', () => {
+  const previous = {
+    ...signedInStacks(),
+    jogar: [createStackEntry('home'), createStackEntry('season')],
+    perfil: [createStackEntry('profile-me'), createStackEntry('insignias')],
+  };
+  const next = resolveAuthTransitionStacks({
+    activeTabKey: 'jogar',
+    signedIn: false,
+    previous,
+    signedInFallback: signedInStacks(),
+    signedOutFallback: signedOutStacks(),
+  });
+  assert.deepEqual(
+    next.jogar.map((entry) => entry.id),
+    ['welcome'],
+  );
+  assert.deepEqual(
+    next.perfil.map((entry) => entry.id),
+    ['profile-me'],
+  );
+  assert.equal(PRE_LOGIN_ROUTES.has('signup-google'), true);
+  assert.equal(PRE_LOGIN_ROUTES.has('onboarding-1'), false);
+});
+
+test('Shell usa a transição de sessão preservando rotas pós-login e logout', () => {
+  const app = readFileSync(new URL('../../App.tsx', import.meta.url), 'utf8');
+  assert.match(app, /resolveAuthTransitionStacks(?:<[^>]+>)?\(/);
+  assert.match(app, /signedInFallback: createStacks\(true\)/);
+  assert.match(app, /signedOutFallback: createStacks\(false\)/);
+  assert.doesNotMatch(app, /setTabStacks\(createStacks\(signedIn\)\)/);
+  assert.match(
+    app,
+    /app\.signOut\(\)\.then\(\(\) => \{[\s\S]{0,160}setTabStacks\(createStacks\(false\)\)/,
+  );
 });
