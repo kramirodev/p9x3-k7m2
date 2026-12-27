@@ -3,7 +3,8 @@ import type { BookableVenue, Sport } from '../api/types';
 /**
  * Estado puro dos filtros de quadras. Cobertura, distância e formato são
  * aplicados **no servidor** (`GET /discovery/bookable-venues`); a busca textual
- * não tem parâmetro no contrato e roda sobre o conjunto baixado.
+ * usa `q` no servidor desde a Q-182 (o helper local fica só como compatibilidade
+ * para filtros offline).
  */
 
 export type VenueCoverage = 'any' | 'covered' | 'open';
@@ -126,8 +127,8 @@ export function searchVenues(venues: BookableVenue[], query: string): BookableVe
   return venues.filter((venue) => {
     const fields = [
       venue.name,
-      venue.city,
-      venue.state,
+      venue.city ?? '',
+      venue.state ?? '',
       venue.address_line ?? '',
       ...(venue.sports ?? []).flatMap((sport) => [sport.name, sport.sport_name]),
     ];

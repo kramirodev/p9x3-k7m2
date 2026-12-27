@@ -22,9 +22,15 @@ test('Explorar mantém os três segmentos e desbloqueia Quadras', () => {
 test('Segmento Quadras monta a tela Venues existente e preserva o estado', () => {
   assert.match(source, /import\s*\{\s*Venues\s*\}\s*from\s*'\.\/venues';/);
   assert.match(source, /setVenuesMounted\(true\)/);
-  assert.match(source, /<Venues\s*\/>/);
+  assert.match(source, /<Venues\s+onOpenNetwork=\{openNetwork\}\s*\/>/);
   assert.match(source, /display:\s*segment === 'quadras' \? 'flex' : 'none'/);
   assert.doesNotMatch(source, /accessibilityState=\{\{\s*disabled:\s*true/);
+});
+
+test('Ver rede de quadras troca para o segmento Rede sem push e a troca anima', () => {
+  assert.match(source, /setSegment\('rede'\)/);
+  assert.match(source, /<Appear\s+trigger=\{segment === 'quadras' \? 'quadras' : null\}/);
+  assert.match(source, /<Appear\s+trigger=\{segment === 'rede' \? 'rede' : null\}/);
 });
 
 test('Explorar não mantém cadeado, sheet ou cópia de "Em breve" para Quadras', () => {

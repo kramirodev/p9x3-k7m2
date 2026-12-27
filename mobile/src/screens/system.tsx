@@ -1411,7 +1411,7 @@ function Decisions() {
       'PIX só na assinatura',
       'Pacotes de ingressos foram substituídos pela assinatura; o crédito legado continua válido.',
     ],
-    ['3', 'Check-in GPS + estabelecimento', 'GPS com fallback do estabelecimento.'],
+    ['3', 'Check-in no local', 'GPS validado no servidor ou confirmação pela recepção da quadra.'],
     ['4', 'Notificações dentro do app', 'Central de prazos e ações.'],
     ['5', 'Identidade no cadastro', 'Ícone escolhido no onboarding e editável no perfil.'],
     ['6', 'Assinatura 1/3/6 meses', 'Franquia mensal, cobrança por ciclo, entrega mês a mês.'],

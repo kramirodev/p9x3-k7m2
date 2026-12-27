@@ -123,12 +123,12 @@ const ENTITLEMENT_LABELS: Record<string, string> = {
   cosmetic: 'Cosméticos e itens da temporada',
   advanced_stats: 'Estatísticas avançadas',
   stats: 'Estatísticas avançadas',
+  network: 'Rede',
+  profile_card: 'Cartão de perfil',
   private_lobby: 'Lobby privado',
   lobby: 'Lobby privado',
   cep_search: 'Busca por CEP',
   cep: 'Busca por CEP',
-  tickets: 'Ingressos de recompensa do Passe de Elite',
-  free_tickets: 'Ingressos de recompensa do Passe de Elite',
 };
 
 export function entitlementLabel(code: string): string {

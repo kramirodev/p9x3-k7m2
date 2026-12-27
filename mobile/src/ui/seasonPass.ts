@@ -22,6 +22,15 @@ export const SEASON_PASS_OFFER_LABEL = 'OFERTA ABERTA';
 
 /** Compra única do Passe de Elite, válida pela temporada inteira (não é assinatura). */
 export const SEASON_PASS_ONE_PAYMENT_COPY = 'Pagamento único pela temporada inteira.';
+/** Linha de segurança exibida antes/depois do CTA de compra. */
+export const SEASON_PASS_SAFETY_COPY = 'Pagamento único pela temporada; processado pelo parceiro.';
+
+/** Códigos legados de ingressos não entram na vitrine do Passe de Elite. */
+const HIDDEN_BENEFIT_CODES = new Set(['tickets', 'free_tickets', 'ticket']);
+
+export function visiblePassBenefits(codes: readonly string[]): string[] {
+  return codes.filter((code) => !HIDDEN_BENEFIT_CODES.has(code.trim().toLowerCase()));
+}
 
 const ACTIVE_STATUS = ['ACTIVE', 'PAID', 'APPROVED'];
 const PENDING_STATUS = ['PENDING', 'PROCESSING', 'WAITING_PAYMENT'];
@@ -46,8 +55,8 @@ export function seasonPassAvailability(state: SeasonPassState | null): SeasonPas
 
 /** Origem do benefício, como o servidor devolveu. */
 export function seasonPassSourceLabel(source: SeasonPassState['source']): string {
-  if (source === 'subscription') return 'Assinatura';
-  if (source === 'season_pass') return 'Passe de Elite';
+  if (source === 'subscription') return 'assinatura';
+  if (source === 'season_pass') return 'compra';
   return '—';
 }
 
@@ -197,6 +206,13 @@ const ADVANCED_STATS_BENEFIT: BenefitCopy = {
   action: { label: 'Abrir a Rede', route: 'network' },
 };
 
+const PROFILE_CARD_BENEFIT: BenefitCopy = {
+  summary: 'Libera os visuais do cartão de perfil marcados como Passe de Elite.',
+  example:
+    'Em Perfil > Editar perfil, os itens do cartão do Passe ficam disponíveis enquanto ele estiver ativo.',
+  action: { label: 'Abrir perfil', route: 'profile-me' },
+};
+
 const PRIVATE_LOBBY_BENEFIT: BenefitCopy = {
   summary: 'Cria lobby sem gastar chave em “Entrar direto” e “Aprovar pedidos”.',
   example:
@@ -208,12 +224,6 @@ const CEP_BENEFIT: BenefitCopy = {
   summary: 'Libera a busca por CEP para filtrar quadras pela sua região, sem usar sua localização.',
   example: 'Informar o CEP e ver as quadras da região na busca e no perfil.',
   action: { label: 'Buscar por CEP', route: 'region-cep' },
-};
-
-const TICKETS_BENEFIT: BenefitCopy = {
-  summary: 'São os ingressos de recompensa entregues pela trilha do Passe de Elite.',
-  example: 'Os ingressos caem na carteira e valem como crédito em quadra privada.',
-  action: { label: 'Abrir a carteira', route: 'wallet' },
 };
 
 const FALLBACK_BENEFIT: BenefitCopy = {
@@ -231,12 +241,12 @@ const BENEFIT_DETAILS: Record<string, BenefitCopy> = {
   cosmetic: COSMETICS_BENEFIT,
   advanced_stats: ADVANCED_STATS_BENEFIT,
   stats: ADVANCED_STATS_BENEFIT,
+  network: ADVANCED_STATS_BENEFIT,
+  profile_card: PROFILE_CARD_BENEFIT,
   private_lobby: PRIVATE_LOBBY_BENEFIT,
   lobby: PRIVATE_LOBBY_BENEFIT,
   cep_search: CEP_BENEFIT,
   cep: CEP_BENEFIT,
-  tickets: TICKETS_BENEFIT,
-  free_tickets: TICKETS_BENEFIT,
 };
 
 export function entitlementDetail(code: string): SeasonPassBenefitDetail {
