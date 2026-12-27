@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hmac
 import json
 import math
 import threading
@@ -27,6 +28,7 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 GOOGLE_ISSUERS = frozenset({"accounts.google.com", "https://accounts.google.com"})
 GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs"
 MAX_ID_TOKEN_LENGTH = 8192
+MAX_NONCE_LENGTH = 256
 
 
 class GoogleTokenError(Exception):
@@ -47,6 +49,7 @@ class GoogleIdentity:
     audience: str
     expires_at: datetime
     issued_at: datetime
+    nonce: str | None = None
 
 
 def _b64url_decode(segment: str) -> bytes:
@@ -106,7 +109,7 @@ class GoogleTokenVerifier:
         self._last_fetch_at = float("-inf")
         self._lock = threading.Lock()
 
-    def verify(self, token: str) -> GoogleIdentity:
+    def verify(self, token: str, *, expected_nonce: str | None = None) -> GoogleIdentity:
         if not isinstance(token, str):
             raise GoogleTokenError("token inválido")
         token = token.strip()
@@ -135,7 +138,12 @@ class GoogleTokenVerifier:
             raise GoogleTokenError("assinatura inválida") from error
 
         payload = _json_object(_b64url_decode(payload_segment))
-        return self._validate_claims(payload)
+        identity = self._validate_claims(payload)
+        if expected_nonce is not None and (
+            identity.nonce is None or not hmac.compare_digest(identity.nonce, expected_nonce)
+        ):
+            raise GoogleTokenError("nonce inválido")
+        return identity
 
     def _validate_claims(self, payload: Mapping[str, Any]) -> GoogleIdentity:
         now = self._clock()
@@ -172,6 +180,11 @@ class GoogleTokenVerifier:
         name = payload.get("name")
         if name is not None and (not isinstance(name, str) or len(name) > 300):
             raise GoogleTokenError("nome inválido")
+        nonce = payload.get("nonce")
+        if nonce is not None and (
+            not isinstance(nonce, str) or not nonce or len(nonce) > MAX_NONCE_LENGTH
+        ):
+            raise GoogleTokenError("nonce inválido")
 
         try:
             expires_at = datetime.fromtimestamp(expires, tz=UTC)
@@ -188,6 +201,7 @@ class GoogleTokenVerifier:
             audience=audience,
             expires_at=expires_at,
             issued_at=issued_at,
+            nonce=nonce,
         )
 
     def _validate_audience(self, payload: Mapping[str, Any]) -> str:
@@ -317,4 +331,5 @@ __all__ = [
     "GoogleTokenError",
     "GoogleTokenVerifier",
     "MAX_ID_TOKEN_LENGTH",
+    "MAX_NONCE_LENGTH",
 ]
