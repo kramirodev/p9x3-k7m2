@@ -124,6 +124,7 @@ Valem para qualquer tela ou fluxo do app mobile e do painel web:
 - A coordenação/dono não faz commit, push, merge, release, deploy, migração em ambiente compartilhado nem alteração de serviço externo sem autorização explícita para aquela ação. Não force push, não reescreva histórico e não use comandos destrutivos como `git reset --hard` ou `git checkout --` sem pedido explícito.
 - Nunca use credenciais reais em ambiente de teste. Solicite autorização antes de acessar sistemas externos ou gerar custos (SMS, mapas, hospedagem etc.).
 - **Automações:** as automações de coordenação/triagem e lanes agora rodam nesta conversa (sessão persistente do coordenador/OpenCode), sem Windows Task Scheduler. Não crie, altere nem dependa de tarefas no Task Scheduler para elas. O ciclo automático do produto (`workers.automatic_cycle`, iniciado por `deploy/start.sh`) é outro mecanismo e segue `docs/ops/PROCESSOS_AUTOMATICOS.md`.
+- **Contexto das sessões (regra do dono, 27/12/2026):** sessões e lanes que passarem de **600 mil tokens de contexto** devem usar `/compact` (ou ser resumidas e renovadas a partir do resumo) antes de continuar; não empilhar mais contexto acima desse limite, inclusive na conversa do coordenador. O resumo deve preservar o estado das lanes, issues/PRs abertos, decisões do dono, regras e próximos passos. (A regra do graphify antes de explorar código já está na seção 1 e em `docs/atual/README.md`.)
 
 ## 9. Relatório obrigatório ao concluir
 
