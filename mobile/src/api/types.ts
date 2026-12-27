@@ -318,6 +318,11 @@ export type QueueEntry = {
   created_at: string;
   expires_at: string;
   lobby: QueueLobby | null;
+  /**
+   * Janelas semanais vigentes que o matchmaking usa para esta entrada.
+   * Campo aditivo (BL-4); ausente em cache antigo = disponibilidade do perfil.
+   */
+  availability?: Availability[];
 };
 
 /**

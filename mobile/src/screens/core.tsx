@@ -79,12 +79,10 @@ import {
   LOBBY_CHAT_MESSAGE_MAX,
   type LobbyChatRow,
 } from '../state/lobbyChat';
-import { AddWindowSheet } from '../ui/AddWindowSheet';
+import { AvailabilityEditor } from '../ui/AvailabilityEditor';
 import {
   availabilityFailureMessage,
   availabilityProblem,
-  formatWindowLabel,
-  removeWindowAt,
   type AvailabilityWindow,
 } from '../ui/availability';
 import { DateField } from '../ui/DateField';
@@ -117,7 +115,6 @@ import {
   Page,
   Photo,
   PhotoCap,
-  Pill,
   Progress,
   Range,
   Row,
@@ -4093,22 +4090,14 @@ function Sports() {
   );
 }
 
-const WEEKDAYS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
-
 function Availability() {
   const nav = useNav();
-  const { palette } = useTheme();
   const { profile, session, applyProfile } = useApp();
   const [windows, setWindows] = useState<AvailabilityWindow[]>(
     profile?.availability.length ? profile.availability : [],
   );
-  const [editorDay, setEditorDay] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const removeWindow = (index: number) => {
-    setError(null);
-    setWindows((current) => removeWindowAt(current, index));
-  };
   const save = async () => {
     const problem = availabilityProblem(windows);
     if (problem) {
@@ -4140,83 +4129,26 @@ function Availability() {
     }
   };
   return (
-    <>
-      <Page brandHeader title="Disponibilidade">
-        <Card tone="flat">
-          <Row between>
-            <Txt variant="h3">Fuso</Txt>
-            <Pill icon="globe">America/Sao_Paulo</Pill>
-          </Row>
-        </Card>
-        <CardList>
-          {WEEKDAYS.map((day, index) => {
-            const weekday = index + 1;
-            const entries = windows.flatMap((window, windowIndex) =>
-              window.weekday === weekday ? [{ window, windowIndex }] : [],
-            );
-            return (
-              <View
-                key={day}
-                style={{
-                  gap: 8,
-                  paddingHorizontal: 18,
-                  paddingVertical: 12,
-                  borderBottomWidth: index === WEEKDAYS.length - 1 ? 0 : 1,
-                  borderBottomColor: palette.line,
-                }}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                  <Text style={{ flex: 1, fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                    {day}
-                  </Text>
-                  <IconBtn
-                    icon="plus"
-                    label={`Adicionar horário de ${day}`}
-                    onPress={() => setEditorDay(weekday)}
-                  />
-                </View>
-                {entries.length === 0 ? (
-                  <Text style={{ fontSize: 13, color: palette.muted }}>—</Text>
-                ) : (
-                  entries.map(({ window, windowIndex }) => {
-                    const label = formatWindowLabel(window);
-                    return (
-                      <View
-                        key={windowIndex}
-                        style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}
-                      >
-                        <Text style={{ flex: 1, fontSize: 13, color: palette.ink }}>{label}</Text>
-                        <IconBtn
-                          icon="trash"
-                          label={`Remover horário ${label} de ${day}`}
-                          onPress={() => removeWindow(windowIndex)}
-                        />
-                      </View>
-                    );
-                  })
-                )}
-              </View>
-            );
-          })}
-        </CardList>
-        {error ? (
-          <Notice tone="orange" icon="alert">
-            {error}
-          </Notice>
-        ) : null}
-        <Btn tone="primary" onPress={save} disabled={busy}>
-          {busy ? 'Salvando…' : 'Salvar disponibilidade'}
-        </Btn>
-      </Page>
-      <AddWindowSheet
-        key={editorDay ?? 'closed'}
-        visible={editorDay !== null}
-        initialWeekday={editorDay ?? 1}
-        existing={windows}
-        onClose={() => setEditorDay(null)}
-        onAdd={(added) => setWindows((current) => [...current, ...added])}
-      />
-    </>
+    <Page brandHeader title="Disponibilidade">
+      <Card tone="flat">
+        <AvailabilityEditor
+          windows={windows}
+          onChange={(next) => {
+            setError(null);
+            setWindows(next);
+          }}
+          disabled={busy}
+        />
+      </Card>
+      {error ? (
+        <Notice tone="orange" icon="alert">
+          {error}
+        </Notice>
+      ) : null}
+      <Btn tone="primary" onPress={save} disabled={busy}>
+        {busy ? 'Salvando…' : 'Salvar disponibilidade'}
+      </Btn>
+    </Page>
   );
 }
 
