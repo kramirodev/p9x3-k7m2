@@ -1,11 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ComponentRef,
-} from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   AccessibilityInfo,
   Animated,
@@ -14,53 +7,53 @@ import {
   View,
   type LayoutChangeEvent,
 } from 'react-native';
-import Svg, { Defs, FeGaussianBlur, Filter, Mask, Rect as SvgRect } from 'react-native-svg';
 
 import { useTheme } from '../state/context';
 import type { TutorialStep } from '../state/tutorial';
 import { Btn, TextBtn, Txt } from './kit';
 import { duration, easing, motionDuration, useReducedMotion } from './motion';
 import { Text } from './text';
-import { shadowColor } from './theme';
-import { tutorialHoleRect, type TutorialHole } from './tutorialGeometry';
+import { shadowColor, space } from './theme';
+import {
+  tutorialAnchorInUsableArea,
+  tutorialCardLayout,
+  tutorialHoleRect,
+  type TutorialHole,
+} from './tutorialGeometry';
 import {
   EMPTY_STABILITY,
   isTutorialStable,
   nextTutorialStability,
   sameTutorialHole,
   TUTORIAL_BUSY_LABEL,
-  TUTORIAL_FOCUS_EXIT_MS,
-  TUTORIAL_FOCUS_MS,
   TUTORIAL_REMEASURE_INTERVAL_MS,
-  tutorialEnterHole,
-  tutorialFocusMode,
+  TUTORIAL_SCROLL_WAIT_MS,
   tutorialStepGate,
   type TutorialGatePhase,
   type TutorialStability,
-  type TutorialStepIdentity,
 } from './tutorialFocus';
 import {
   hasTutorialSkeleton,
   measureTutorialAnchors,
   measureTutorialView,
+  scrollTutorialAnchorIntoView,
   subscribeTutorialAnchors,
 } from './tutorialAnchors';
 
 /** Respiro entre o alvo e o furo do spotlight. */
 const SPOTLIGHT_PAD = 6;
-/** Desfoque que suaviza a borda do furo: transição contínua, sem faixas. */
-const HOLE_FEATHER = 14;
-/** Raio dos cantos do furo, na forma dos cards e botões do app. */
+/** Raio do realce, na forma dos cards e botões do app. */
 const HOLE_RADIUS = 12;
-/** Margem do cartão em relação às bordas do overlay. */
-const CARD_EDGE = 12;
-/** Distância mínima entre cartão e furo. */
-const CARD_GAP = 8;
+/** Gutter único do app (20 dp). */
+const CARD_EDGE = space.screenX;
+/** Distância entre o cartão e o alvo. */
+const CARD_GAP = 10;
+/** Largura máxima do coach-mark em telas largas. */
+const CARD_MAX_WIDTH = 440;
+const ARROW_SIZE = 12;
 /** Tema claro: como sempre foi. Tema escuro: mais escuro para focar o alvo. */
-const DIM_OPACITY = 0.52;
-const DIM_OPACITY_DARK = 0.7;
-
-const AnimatedRect = Animated.createAnimatedComponent(SvgRect);
+const DIM_OPACITY = 0.55;
+const DIM_OPACITY_DARK = 0.68;
 
 type StepGateState = {
   stepId: string;
@@ -68,60 +61,6 @@ type StepGateState = {
   phase: TutorialGatePhase;
   hole: TutorialHole | null;
 };
-
-type CardLayout = {
-  top: number;
-  visibleHole: TutorialHole | null;
-};
-
-/**
- * Posição do cartão e furo visível depois de evitar sobreposição.
- *
- * Mantém a regra anterior: escolhe o lado com espaço; se nenhum lado couber,
- * encolhe o furo para o lado oposto ao cartão; sem recorte mínimo, o cartão
- * fica sem furo. `top` é sempre a coordenada absoluta no overlay, para o
- * cartão poder deslizar de uma posição para a outra sem pular.
- */
-function cardLayoutFor(
-  hole: TutorialHole | null,
-  cardHeight: number,
-  overlayHeight: number,
-  safeBottom: number,
-): CardLayout {
-  const cardBottomLimit = Math.max(0, overlayHeight - safeBottom);
-  if (!hole || cardHeight <= 0) {
-    return {
-      top: cardBottomLimit - CARD_EDGE - Math.max(0, cardHeight),
-      visibleHole: hole,
-    };
-  }
-  const spaceAbove = Math.max(0, hole.top - CARD_EDGE);
-  const spaceBelow = Math.max(0, cardBottomLimit - hole.bottom - CARD_EDGE);
-  const fitsAbove = spaceAbove >= cardHeight + CARD_GAP;
-  const fitsBelow = spaceBelow >= cardHeight + CARD_GAP;
-  const placeTop = fitsAbove || (!fitsBelow && spaceAbove > spaceBelow);
-  const cardTop = Math.min(
-    Math.max(CARD_EDGE, hole.top - CARD_EDGE - cardHeight),
-    Math.max(CARD_EDGE, cardBottomLimit - cardHeight),
-  );
-  const top = placeTop ? cardTop : cardBottomLimit - CARD_EDGE - cardHeight;
-
-  let visibleHole: TutorialHole | null = hole;
-  if (placeTop) {
-    const cardBottom = cardTop + cardHeight;
-    visibleHole =
-      cardBottom + CARD_GAP < visibleHole.bottom - 24
-        ? { ...visibleHole, top: Math.max(visibleHole.top, cardBottom + CARD_GAP) }
-        : null;
-  } else {
-    const cardTopEdge = cardBottomLimit - CARD_EDGE - cardHeight;
-    visibleHole =
-      cardTopEdge - CARD_GAP > visibleHole.top + 24
-        ? { ...visibleHole, bottom: Math.min(visibleHole.bottom, cardTopEdge - CARD_GAP) }
-        : null;
-  }
-  return { top, visibleHole };
-}
 
 function holeKey(hole: TutorialHole | null): string | null {
   if (!hole) {
@@ -131,23 +70,27 @@ function holeKey(hole: TutorialHole | null): string | null {
 }
 
 /**
- * Overlay do tutorial guiado.
+ * Overlay do tutorial guiado (Q-171, Q-189 e Q-191).
  *
  * Não é `Modal`: fica no nível do `Shell`, cobre a tela e absorve os toques
  * (a única saída é o botão do cartão).
  *
- * Gate por passo (Q-171): só abre o furo quando a transição de tela terminou,
- * a tela ativa não tem skeleton e a âncora da tela ativa/topo está na área útil
- * e estável por 2 frames. Enquanto espera, o overlay fica escurecido sem furo
- * e o botão principal mostra "Preparando…" desabilitado. Se o alvo não aparece
- * em ~2 s, o cartão aparece sem furo com o botão liberado e o furo entra
- * animado quando a âncora aparecer.
+ * Gate por passo: só abre o realce quando a transição de tela terminou, a tela
+ * ativa não tem skeleton e a âncora da tela ativa/topo está na área útil e
+ * estável por 2 frames. Se a âncora existe mas está fora da dobra, a tela rola
+ * até ela (sem animação com redução de movimento) antes de mostrar o destaque.
+ * Enquanto espera, o overlay fica escurecido sem furo e o botão principal mostra
+ * "Preparando…" desabilitado. Se o alvo não aparece em ~2 s, o cartão aparece
+ * sem furo com o botão liberado e o furo entra quando a âncora aparecer.
  *
- * Foco animado: o furo anima x/y/largura/altura/opacidade (~260 ms, easing
- * padrão). Primeiro passo/troca de tela entram com fade + crescimento; na
- * mesma tela o furo desliza de um alvo para o outro. O cartão acompanha com
- * fade e deslocamento, sem pular. Com redução de movimento não há deslize nem
- * crescimento: resta o crossfade curto (<=100 ms).
+ * Coach-mark compacto: cartão com o gutter do app, ancorado acima/abaixo do
+ * alvo com uma seta apontando para ele, "Passo N de 9", progresso discreto,
+ * CTA principal e "Pular tutorial" discreto.
+ *
+ * Performance: sem SVG/blur/geometria animada em JS. O escurecimento é uma
+ * máscara simples de 4 Views ao redor do alvo; as únicas animações são
+ * opacidade/transform (curtas), todas com driver nativo e sem misturar drivers
+ * no mesmo `Animated.View` (Q-191).
  */
 export function TutorialOverlay({
   step,
@@ -189,25 +132,20 @@ export function TutorialOverlay({
     hole: null,
   }));
 
-  // Valores animados do furo (driver JS: geometria do SVG) e do cartão.
-  const [holeAnim] = useState(() => ({
-    x: new Animated.Value(0),
-    y: new Animated.Value(0),
-    width: new Animated.Value(0),
-    height: new Animated.Value(0),
-    opacity: new Animated.Value(0),
-  }));
-  const holeAnimationRef = useRef<Animated.CompositeAnimation | null>(null);
-  const lastReadyRef = useRef<(TutorialStepIdentity & { hole: TutorialHole }) | null>(null);
-  const shownHoleKeyRef = useRef<string | null>(null);
-
+  // Só opacidade/transform: driver nativo em cada Animated.View (Q-191).
   const [cardShift] = useState(() => new Animated.Value(0));
   const [cardOpacity] = useState(() => new Animated.Value(0));
+  const [ringOpacity] = useState(() => new Animated.Value(0));
   const lastCardTopRef = useRef<number | null>(null);
-  const cardShiftAnimationRef = useRef<Animated.CompositeAnimation | null>(null);
 
   const stabilityRef = useRef<TutorialStability>(EMPTY_STABILITY);
   const waitStartRef = useRef<number | null>(null);
+  const scrollAttemptRef = useRef<{
+    stepId: string;
+    route: string;
+    anchorId: string;
+    startedAt: number;
+  } | null>(null);
   const measureSeq = useRef(0);
   const triggerMeasureRef = useRef<() => void>(() => undefined);
 
@@ -218,12 +156,25 @@ export function TutorialOverlay({
       : { stepId: step.id, route: step.route, phase: 'waiting', hole: null };
 
   const overlayHeight = layout.height || windowHeight;
+  const overlayWidth = layout.width || windowWidth;
+  const cardWidth = Math.min(Math.max(0, overlayWidth - CARD_EDGE * 2), CARD_MAX_WIDTH);
+  const cardLeft = Math.max(CARD_EDGE, Math.round((overlayWidth - cardWidth) / 2));
   const rawHole = effectiveGate.phase === 'ready' ? effectiveGate.hole : null;
-  const cardLayout = cardLayoutFor(rawHole, cardHeight, overlayHeight, safeBottom);
+  const cardLayout = tutorialCardLayout({
+    hole: rawHole,
+    cardHeight,
+    cardWidth,
+    cardLeft,
+    overlayHeight,
+    safeBottom,
+    edge: CARD_EDGE,
+    gap: CARD_GAP,
+  });
   // Sem altura de cartão medida ainda não há como decidir sobreposição com
   // segurança; o gate só libera o furo depois de 2 frames, quando o cartão já
   // mediu. O cartão sem furo usa a posição inferior padrão.
   const displayHole = cardHeight > 0 ? cardLayout.visibleHole : null;
+  const displayHoleKey = holeKey(displayHole);
   const cardTopTarget = cardLayout.top;
   const cardPositioned = cardHeight > 0 && overlayHeight > 0;
 
@@ -233,6 +184,7 @@ export function TutorialOverlay({
     const seq = ++measureSeq.current;
     stabilityRef.current = EMPTY_STABILITY;
     waitStartRef.current = null;
+    scrollAttemptRef.current = null;
     triggerMeasureRef.current = () => undefined;
 
     if (transitioning) {
@@ -312,13 +264,51 @@ export function TutorialOverlay({
       const overlay = await measureTutorialView(overlayRef.current);
       const skeleton = hasTutorialSkeleton();
       let hole: TutorialHole | null = null;
+      let waitingScroll = false;
       if (overlay && routeActive && !skeleton) {
         const limit = Math.max(0, overlay.height - bottomInset);
         const anchors = await measureTutorialAnchors(step.anchors);
-        for (const anchor of anchors) {
-          hole = tutorialHoleRect(overlay, anchor, limit, SPOTLIGHT_PAD);
-          if (hole) {
-            break;
+        const primary = anchors[0];
+        if (primary) {
+          if (tutorialAnchorInUsableArea(overlay, primary, limit)) {
+            hole = tutorialHoleRect(overlay, primary, limit, SPOTLIGHT_PAD);
+          } else {
+            // A âncora existe, mas está fora da dobra: rola até ela uma vez e
+            // só abre o furo depois que o alvo fica visível/estável.
+            const attempt = scrollAttemptRef.current;
+            const matchesAttempt =
+              !!attempt &&
+              attempt.stepId === step.id &&
+              attempt.route === step.route &&
+              attempt.anchorId === primary.id;
+            if (!matchesAttempt) {
+              const requested = scrollTutorialAnchorIntoView(primary.id, primary, {
+                overlay,
+                usableHeight: limit,
+                animated: !reduceMotion,
+              });
+              if (requested) {
+                scrollAttemptRef.current = {
+                  stepId: step.id,
+                  route: step.route,
+                  anchorId: primary.id,
+                  startedAt: Date.now(),
+                };
+                waitingScroll = true;
+              }
+            } else if (attempt && Date.now() - attempt.startedAt < TUTORIAL_SCROLL_WAIT_MS) {
+              waitingScroll = true;
+            }
+            if (!waitingScroll) {
+              // Sem rolagem possível ou âncora maior que a área útil: mantém o
+              // recorte seguro antigo, sem prender o passo.
+              for (const anchor of anchors) {
+                hole = tutorialHoleRect(overlay, anchor, limit, SPOTLIGHT_PAD);
+                if (hole) {
+                  break;
+                }
+              }
+            }
           }
         }
       }
@@ -377,6 +367,7 @@ export function TutorialOverlay({
     };
   }, [
     bottomInset,
+    reduceMotion,
     routeActive,
     step.anchors,
     step.id,
@@ -386,178 +377,16 @@ export function TutorialOverlay({
     windowWidth,
   ]);
 
-  const readHoleAnim = useCallback(() => {
-    const read = (value: Animated.Value) => {
-      let current = 0;
-      value.stopAnimation((next) => {
-        current = next;
-      });
-      return current;
-    };
-    return {
-      left: read(holeAnim.x),
-      top: read(holeAnim.y),
-      width: read(holeAnim.width),
-      height: read(holeAnim.height),
-      opacity: read(holeAnim.opacity),
-    };
-  }, [holeAnim]);
-
-  const stopHoleAnimation = useCallback(() => {
-    holeAnimationRef.current?.stop();
-    holeAnimationRef.current = null;
-  }, []);
-
-  const hideHole = useCallback(() => {
-    stopHoleAnimation();
-    let currentOpacity = 0;
-    holeAnim.opacity.stopAnimation((value) => {
-      currentOpacity = value;
-    });
-    if (currentOpacity <= 0.01) {
-      holeAnim.opacity.setValue(0);
-      return;
-    }
-    const ms = motionDuration(TUTORIAL_FOCUS_EXIT_MS, reduceMotion);
-    if (ms <= 0) {
-      holeAnim.opacity.setValue(0);
-      return;
-    }
-    const animation = Animated.timing(holeAnim.opacity, {
-      toValue: 0,
-      duration: ms,
-      easing: easing.exit,
-      useNativeDriver: false,
-    });
-    holeAnimationRef.current = animation;
-    animation.start(() => {
-      if (holeAnimationRef.current === animation) {
-        holeAnimationRef.current = null;
-      }
-    });
-  }, [holeAnim, reduceMotion, stopHoleAnimation]);
-
-  const showHole = useCallback(
-    (target: TutorialHole, mode: 'enter' | 'slide') => {
-      stopHoleAnimation();
-      const current = readHoleAnim();
-      const fromHole =
-        mode === 'enter' || reduceMotion
-          ? mode === 'enter' && !reduceMotion
-            ? tutorialEnterHole(target)
-            : target
-          : {
-              left: current.left,
-              top: current.top,
-              right: current.left + current.width,
-              bottom: current.top + current.height,
-            };
-      const toWidth = Math.max(0, target.right - target.left);
-      const toHeight = Math.max(0, target.bottom - target.top);
-      const fromWidth = Math.max(0, fromHole.right - fromHole.left);
-      const fromHeight = Math.max(0, fromHole.bottom - fromHole.top);
-      const fromOpacity = mode === 'enter' || reduceMotion ? 0 : current.opacity;
-      holeAnim.x.setValue(fromHole.left);
-      holeAnim.y.setValue(fromHole.top);
-      holeAnim.width.setValue(fromWidth);
-      holeAnim.height.setValue(fromHeight);
-      holeAnim.opacity.setValue(reduceMotion ? Math.max(0, current.opacity) : fromOpacity);
-      const ms = motionDuration(TUTORIAL_FOCUS_MS, reduceMotion);
-      if (ms <= 0) {
-        holeAnim.x.setValue(target.left);
-        holeAnim.y.setValue(target.top);
-        holeAnim.width.setValue(toWidth);
-        holeAnim.height.setValue(toHeight);
-        holeAnim.opacity.setValue(1);
-        return;
-      }
-      const animation = Animated.parallel([
-        Animated.timing(holeAnim.x, {
-          toValue: target.left,
-          duration: ms,
-          easing: easing.standard,
-          useNativeDriver: false,
-        }),
-        Animated.timing(holeAnim.y, {
-          toValue: target.top,
-          duration: ms,
-          easing: easing.standard,
-          useNativeDriver: false,
-        }),
-        Animated.timing(holeAnim.width, {
-          toValue: toWidth,
-          duration: ms,
-          easing: easing.standard,
-          useNativeDriver: false,
-        }),
-        Animated.timing(holeAnim.height, {
-          toValue: toHeight,
-          duration: ms,
-          easing: easing.standard,
-          useNativeDriver: false,
-        }),
-        Animated.timing(holeAnim.opacity, {
-          toValue: 1,
-          duration: ms,
-          easing: easing.standard,
-          useNativeDriver: false,
-        }),
-      ]);
-      holeAnimationRef.current = animation;
-      animation.start(() => {
-        if (holeAnimationRef.current === animation) {
-          holeAnimationRef.current = null;
-        }
-      });
-    },
-    [holeAnim, readHoleAnim, reduceMotion, stopHoleAnimation],
-  );
-
-  const displayHoleKey = holeKey(displayHole);
-  useEffect(() => {
-    if (!displayHole) {
-      shownHoleKeyRef.current = null;
-      hideHole();
-      return;
-    }
-    if (shownHoleKeyRef.current === displayHoleKey) {
-      return;
-    }
-    shownHoleKeyRef.current = displayHoleKey;
-    const identity = { stepId: step.id, route: step.route };
-    const mode = tutorialFocusMode(lastReadyRef.current, identity);
-    lastReadyRef.current = { ...identity, hole: displayHole };
-    showHole(displayHole, mode === 'move' || mode === 'same-screen' ? 'slide' : 'enter');
-  }, [displayHole, displayHoleKey, hideHole, showHole, step.id, step.route]);
-
-  useEffect(
-    () => () => {
-      holeAnimationRef.current?.stop();
-      holeAnimationRef.current = null;
-      cardShiftAnimationRef.current?.stop();
-      cardShiftAnimationRef.current = null;
-    },
-    [],
-  );
-
-  // Cartão: fade curto ao trocar de passo e deslocamento animado até a nova
-  // posição (alvo ou fallback), sem saltos.
+  // Cartão: crossfade curto ao trocar de passo (opacidade nativa) e
+  // deslocamento nativo até a nova posição, sem misturar drivers.
   useEffect(() => {
     cardOpacity.stopAnimation();
-    if (reduceMotion) {
-      cardOpacity.setValue(1);
-      return;
-    }
     cardOpacity.setValue(0);
-    // Driver JS por coerência com `cardShift`: os dois valores dividem o
-    // mesmo `Animated.View` (`opacity` + `translateY`). Se a opacidade usar o
-    // driver nativo, o `AnimatedStyle` inteiro é movido para nativo e o
-    // `cardShift` passa a falhar ao tentar animar em JS (Q-191).
     const animation = Animated.timing(cardOpacity, {
       toValue: 1,
       duration: motionDuration(duration.base, reduceMotion),
       easing: easing.enter,
-      useNativeDriver: false,
+      useNativeDriver: true,
     });
     animation.start();
     return () => animation.stop();
@@ -569,40 +398,48 @@ export function TutorialOverlay({
     }
     const previousTop = lastCardTopRef.current;
     lastCardTopRef.current = cardTopTarget;
-    if (previousTop === null || reduceMotion) {
-      cardShiftAnimationRef.current?.stop();
-      cardShiftAnimationRef.current = null;
+    cardShift.stopAnimation();
+    if (previousTop === null || reduceMotion || Math.abs(previousTop - cardTopTarget) < 0.5) {
       cardShift.setValue(0);
       return;
     }
-    cardShiftAnimationRef.current?.stop();
-    cardShiftAnimationRef.current = null;
-    let shift = 0;
-    cardShift.stopAnimation((value) => {
-      shift = value;
-    });
-    const currentVisualTop = previousTop + shift;
-    const delta = currentVisualTop - cardTopTarget;
-    if (Math.abs(delta) < 0.5) {
-      cardShift.setValue(0);
-      return;
-    }
-    cardShift.setValue(delta);
+    cardShift.setValue(previousTop - cardTopTarget);
     const animation = Animated.timing(cardShift, {
       toValue: 0,
-      duration: TUTORIAL_FOCUS_MS,
-      easing: easing.standard,
-      // Driver JS para `stopAnimation` devolver a posição real no meio de uma
-      // animação anterior (alvo muda enquanto o cartão ainda está deslizando).
-      useNativeDriver: false,
+      duration: motionDuration(duration.fast, reduceMotion),
+      easing: easing.enter,
+      useNativeDriver: true,
     });
-    cardShiftAnimationRef.current = animation;
-    animation.start(() => {
-      if (cardShiftAnimationRef.current === animation) {
-        cardShiftAnimationRef.current = null;
-      }
-    });
+    animation.start();
+    return () => animation.stop();
   }, [cardPositioned, cardShift, cardTopTarget, reduceMotion]);
+
+  // Realce estático; só a opacidade entra em crossfade curto ao aparecer/trocar.
+  useEffect(() => {
+    ringOpacity.stopAnimation();
+    if (!displayHoleKey) {
+      ringOpacity.setValue(0);
+      return;
+    }
+    ringOpacity.setValue(0);
+    const animation = Animated.timing(ringOpacity, {
+      toValue: 1,
+      duration: motionDuration(duration.fast, reduceMotion),
+      easing: easing.enter,
+      useNativeDriver: true,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [displayHoleKey, reduceMotion, ringOpacity]);
+
+  useEffect(
+    () => () => {
+      cardOpacity.stopAnimation();
+      cardShift.stopAnimation();
+      ringOpacity.stopAnimation();
+    },
+    [cardOpacity, cardShift, ringOpacity],
+  );
 
   useEffect(() => {
     AccessibilityInfo.announceForAccessibility(
@@ -611,14 +448,15 @@ export function TutorialOverlay({
   }, [index, step.body, step.title, total]);
 
   const isLast = index >= total - 1;
-  const dimWidth = layout.width || windowWidth;
-  const dimHeight = layout.height || windowHeight;
   const dimOpacity = dark ? DIM_OPACITY_DARK : DIM_OPACITY;
   const dimColor = `rgba(23,25,27,${dimOpacity})`;
-  // O filtro cobre o overlay inteiro para o furo poder animar sem recorte;
-  // a região precisa de espaço além do furo para o desfoque não ser cortado.
   const interactive = effectiveGate.phase === 'ready' || effectiveGate.phase === 'fallback';
   const buttonLabel = interactive ? (isLast ? 'Concluir' : 'Próximo') : TUTORIAL_BUSY_LABEL;
+  const arrowVisible =
+    cardPositioned &&
+    displayHole !== null &&
+    cardLayout.placement !== 'dock' &&
+    cardLayout.arrowX !== null;
 
   const onLayout = (event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
@@ -630,6 +468,11 @@ export function TutorialOverlay({
     triggerMeasureRef.current();
   };
 
+  const holeTop = displayHole ? Math.max(0, displayHole.top) : 0;
+  const holeHeight = displayHole ? Math.max(0, displayHole.bottom - displayHole.top) : 0;
+  const holeLeft = displayHole ? Math.max(0, displayHole.left) : 0;
+  const holeWidth = displayHole ? Math.max(0, displayHole.right - displayHole.left) : 0;
+
   return (
     <View
       ref={overlayRef}
@@ -639,64 +482,88 @@ export function TutorialOverlay({
       onStartShouldSetResponder={() => true}
       onResponderTerminationRequest={() => false}
     >
+      {/* Máscara de 4 Views (sem SVG/blur): só o alvo fica sem escurecer. */}
       <View
         pointerEvents="none"
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
         style={StyleSheet.absoluteFill}
       >
-        <Svg width={dimWidth} height={dimHeight} style={StyleSheet.absoluteFill}>
-          <Defs>
-            <Filter
-              id="tutorial-hole-blur"
-              filterUnits="userSpaceOnUse"
-              x={0}
-              y={0}
-              width={dimWidth}
-              height={dimHeight}
-            >
-              <FeGaussianBlur stdDeviation={HOLE_FEATHER} />
-            </Filter>
-            <Mask
-              id="tutorial-dim-mask"
-              maskUnits="userSpaceOnUse"
-              maskContentUnits="userSpaceOnUse"
-              x={0}
-              y={0}
-              width={dimWidth}
-              height={dimHeight}
-            >
-              <SvgRect x={0} y={0} width={dimWidth} height={dimHeight} fill="#FFFFFF" />
-              <AnimatedRect
-                x={holeAnim.x}
-                y={holeAnim.y}
-                width={holeAnim.width}
-                height={holeAnim.height}
-                rx={HOLE_RADIUS}
-                ry={HOLE_RADIUS}
-                fill="#000000"
-                opacity={holeAnim.opacity}
-                filter="url(#tutorial-hole-blur)"
-              />
-            </Mask>
-          </Defs>
-          <SvgRect
-            x={0}
-            y={0}
-            width={dimWidth}
-            height={dimHeight}
-            fill={dimColor}
-            mask="url(#tutorial-dim-mask)"
-          />
-        </Svg>
+        {displayHole ? (
+          <>
+            <View
+              style={[
+                styles.dim,
+                { backgroundColor: dimColor, left: 0, right: 0, top: 0, height: holeTop },
+              ]}
+            />
+            <View
+              style={[
+                styles.dim,
+                {
+                  backgroundColor: dimColor,
+                  left: 0,
+                  right: 0,
+                  top: displayHole.bottom,
+                  bottom: 0,
+                },
+              ]}
+            />
+            <View
+              style={[
+                styles.dim,
+                {
+                  backgroundColor: dimColor,
+                  left: 0,
+                  top: holeTop,
+                  width: holeLeft,
+                  height: holeHeight,
+                },
+              ]}
+            />
+            <View
+              style={[
+                styles.dim,
+                {
+                  backgroundColor: dimColor,
+                  left: displayHole.right,
+                  right: 0,
+                  top: holeTop,
+                  height: holeHeight,
+                },
+              ]}
+            />
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.highlight,
+                {
+                  left: displayHole.left,
+                  top: displayHole.top,
+                  width: holeWidth,
+                  height: holeHeight,
+                  borderColor: palette.lime,
+                  opacity: ringOpacity,
+                },
+              ]}
+            />
+          </>
+        ) : (
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: dimColor }]} />
+        )}
       </View>
 
       <Animated.View
         style={[
           styles.cardWrap,
           cardPositioned
-            ? { top: cardTopTarget, transform: [{ translateY: cardShift }] }
-            : { bottom: safeBottom + CARD_EDGE },
+            ? {
+                top: cardTopTarget,
+                left: cardLeft,
+                width: cardWidth,
+                transform: [{ translateY: cardShift }],
+              }
+            : { bottom: safeBottom + CARD_EDGE, left: cardLeft, width: cardWidth },
           { opacity: cardOpacity },
         ]}
       >
@@ -716,53 +583,135 @@ export function TutorialOverlay({
             },
           ]}
         >
-          <Txt variant="label">{`Passo ${index + 1} de ${total}`}</Txt>
+          <View style={styles.progressRow}>
+            <Txt variant="label">{`Passo ${index + 1} de ${total}`}</Txt>
+            <View accessible={false} importantForAccessibility="no" style={styles.progressTrack}>
+              {Array.from({ length: total }, (_, stepIndex) => (
+                <View
+                  key={stepIndex}
+                  style={[
+                    styles.progressSegment,
+                    {
+                      backgroundColor: stepIndex <= index ? palette.ink : palette.line,
+                    },
+                  ]}
+                />
+              ))}
+            </View>
+          </View>
           <Text
             accessibilityRole="header"
-            style={{ fontSize: 17, lineHeight: 22, fontWeight: '900', color: palette.ink }}
+            maxFontSizeMultiplier={1.25}
+            style={[styles.title, { color: palette.ink }]}
           >
             {step.title}
           </Text>
-          <Text style={{ fontSize: 14, lineHeight: 20, color: palette.muted }}>{step.body}</Text>
+          <Text maxFontSizeMultiplier={1.25} style={[styles.body, { color: palette.muted }]}>
+            {step.body}
+          </Text>
           <View style={styles.actions}>
-            <View style={styles.skipWrap}>
-              <TextBtn onPress={onSkip} accessibilityLabel="Pular tutorial">
-                Pular tutorial
-              </TextBtn>
-            </View>
-            <Btn tone="primary" disabled={!interactive} onPress={isLast ? onFinish : onNext}>
+            <TextBtn dense muted onPress={onSkip} accessibilityLabel="Pular tutorial">
+              Pular tutorial
+            </TextBtn>
+            <Btn
+              small
+              block={false}
+              tone="primary"
+              disabled={!interactive}
+              onPress={isLast ? onFinish : onNext}
+            >
               {buttonLabel}
             </Btn>
           </View>
         </View>
+        {arrowVisible ? (
+          <View
+            pointerEvents="none"
+            style={[
+              styles.arrow,
+              cardLayout.placement === 'above' ? styles.arrowDown : styles.arrowUp,
+              {
+                left: (cardLayout.arrowX ?? 0) - ARROW_SIZE / 2,
+                backgroundColor: palette.surface,
+                borderColor: palette.lineSubtle,
+              },
+            ]}
+          />
+        ) : null}
       </Animated.View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  dim: {
+    position: 'absolute',
+  },
+  highlight: {
+    position: 'absolute',
+    borderWidth: 2,
+    borderRadius: HOLE_RADIUS,
+  },
   cardWrap: {
     position: 'absolute',
-    left: 16,
-    right: 16,
   },
   card: {
-    borderRadius: 18,
-    borderWidth: 1.5,
-    paddingHorizontal: 16,
+    borderRadius: space.radius,
+    borderWidth: 1,
+    paddingHorizontal: space.card,
     paddingTop: 14,
-    paddingBottom: 10,
+    paddingBottom: 12,
     gap: 5,
-    shadowOpacity: 0.2,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 10,
+    shadowOpacity: 0.18,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 8,
+  },
+  arrow: {
+    position: 'absolute',
+    width: ARROW_SIZE,
+    height: ARROW_SIZE,
+    transform: [{ rotate: '45deg' }],
+  },
+  arrowDown: {
+    bottom: -ARROW_SIZE / 2,
+    borderRightWidth: 1,
+    borderBottomWidth: 1,
+  },
+  arrowUp: {
+    top: -ARROW_SIZE / 2,
+    borderLeftWidth: 1,
+    borderTopWidth: 1,
+  },
+  progressRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  progressTrack: {
+    flex: 1,
+    flexDirection: 'row',
+    gap: 3,
+  },
+  progressSegment: {
+    flex: 1,
+    height: 3,
+    borderRadius: 2,
+  },
+  title: {
+    fontSize: 16,
+    lineHeight: 21,
+    fontWeight: '800',
+  },
+  body: {
+    fontSize: 13.5,
+    lineHeight: 19,
   },
   actions: {
-    marginTop: 4,
-    gap: 2,
-  },
-  skipWrap: {
+    marginTop: 8,
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
   },
 });
