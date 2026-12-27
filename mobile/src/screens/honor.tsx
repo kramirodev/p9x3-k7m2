@@ -30,8 +30,8 @@ type SubmitState = 'idle' | 'sending' | 'sent' | 'unavailable' | 'error';
 
 /**
  * Honra pós-partida (ADR 0084). A janela é 48h depois do encerramento; o
- * servidor é a autoridade: o estado é recarregado de `/matches/{id}/honors` e
- * a tela só confirma envio/pulo depois da resposta e da releitura do servidor.
+ * backend é a autoridade: o estado é recarregado de `/matches/{id}/honors` e
+ * a tela só confirma envio/pulo depois da resposta e da releitura do estado.
  */
 export function HonorScreen() {
   const nav = useNav();
@@ -95,7 +95,7 @@ export function HonorScreen() {
       })
       .catch(() => {
         if (active) {
-          setError('Não foi possível consultar suas honras no servidor.');
+          setError('Não foi possível consultar suas honras agora.');
         }
       })
       .finally(() => {
@@ -142,7 +142,7 @@ export function HonorScreen() {
     } else if (code === 'network_unavailable' || code === 'request_timeout') {
       setError('Sem conexão. Tente de novo quando voltar.');
     } else {
-      setError('Não foi possível confirmar as honras agora.');
+      setError('Não foi possível confirmar suas honras. Nenhuma honra foi registrada.');
     }
     setSubmitState('error');
   };
@@ -180,7 +180,7 @@ export function HonorScreen() {
         ? await api.matches.honorState(session.accessToken, matchId)
         : null;
       if (!serverState || !honorSkipConfirmed(serverState)) {
-        setError('O servidor não confirmou o pulo desta honra. Tente novamente.');
+        setError('Não foi possível confirmar suas honras. Nenhuma honra foi registrada.');
         setSubmitState('error');
         return;
       }
@@ -213,12 +213,12 @@ export function HonorScreen() {
     try {
       const response = await api.matches.honor(session.accessToken, matchId, selected);
       if (!honorSubmissionConfirmed(response, selected)) {
-        setError('O servidor não registrou as honras escolhidas. Nenhuma honra foi confirmada.');
+        setError('Não foi possível confirmar suas honras. Nenhuma honra foi registrada.');
         setSubmitState('error');
         return;
       }
       if (!(await syncServerState(selected))) {
-        setError('Não foi possível confirmar as honras no servidor. Tente novamente.');
+        setError('Não foi possível confirmar suas honras. Nenhuma honra foi registrada.');
         setSubmitState('error');
         return;
       }

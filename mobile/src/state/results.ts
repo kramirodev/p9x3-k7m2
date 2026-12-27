@@ -77,3 +77,74 @@ export function shouldConfirmCaptain(
 export function canConfirmCaptainNow(result: ResultView | null | undefined): boolean {
   return Boolean(result?.can_confirm && result.my_vote);
 }
+
+/**
+ * Rótulos PT-BR dos estados e resultados canônicos do servidor. O mapa é só
+ * de apresentação: o estado exibido continua sendo o que o servidor devolveu.
+ */
+const MATCH_STATE_LABELS: Record<string, string> = {
+  PENDING_CONFIRMATION: 'Aguardando confirmação',
+  READY: 'Confirmada',
+  IN_PROGRESS: 'Em andamento',
+  RESULT_PENDING: 'Resultado pendente',
+  DISPUTED: 'Resultado contestado',
+  FINALIZED: 'Encerrada',
+  CANCELLED: 'Cancelada',
+  EXPIRED: 'Expirada',
+  VOIDED: 'Anulada',
+};
+
+export function matchStateLabel(state: string | null | undefined): string {
+  const code = (state ?? '').trim().toUpperCase();
+  return MATCH_STATE_LABELS[code] ?? 'Estado não informado';
+}
+
+/** Selo de estado da revisão de resultado (mesmo estado canônico da partida). */
+export function resultStateLabel(state: string | null | undefined): string {
+  return matchStateLabel(state);
+}
+
+export type ResultStateTone = 'green' | 'orange' | 'blue' | 'default';
+
+export function resultStateTone(state: string | null | undefined): ResultStateTone {
+  const code = (state ?? '').trim().toUpperCase();
+  if (code === 'FINALIZED') {
+    return 'green';
+  }
+  if (code === 'DISPUTED') {
+    return 'orange';
+  }
+  if (code === 'RESULT_PENDING' || code === 'IN_PROGRESS') {
+    return 'blue';
+  }
+  return 'default';
+}
+
+const RESULT_OUTCOME_LABELS: Record<ResultOutcome, string> = {
+  TEAM_1: 'Time A venceu',
+  TEAM_2: 'Time B venceu',
+  DRAW: 'Empate',
+};
+
+/** Frase PT-BR do resultado/voto (`TEAM_1`/`DRAW`/`TEAM_2`); nulo se ausente. */
+export function resultOutcomeLabel(outcome: string | null | undefined): string | null {
+  return isResultOutcome(outcome) ? RESULT_OUTCOME_LABELS[outcome] : null;
+}
+
+/** Texto do próprio voto nos detalhes da revisão. */
+export function resultVoteText(outcome: string | null | undefined): string {
+  return resultOutcomeLabel(outcome) ?? 'Não registrado';
+}
+
+/** Rótulo das opções de voto na ordem exibida (Time A, Empate, Time B). */
+export function resultVoteOptionLabel(index: number, secondRound = false): string {
+  if (index === 1) {
+    return RESULT_OUTCOME_LABELS.DRAW;
+  }
+  const team = index === 2 ? 'Time B' : 'Time A';
+  return secondRound ? team : `${team} venceu`;
+}
+
+export function resultRoundLabel(round: number | null | undefined): string {
+  return round == null ? 'Sem rodada' : `Rodada ${round}`;
+}
