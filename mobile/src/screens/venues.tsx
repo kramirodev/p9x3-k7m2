@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Image, Linking, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import * as Location from 'expo-location';
 
@@ -33,6 +33,15 @@ import {
 } from '../state/results';
 import { matchOriginDetailLabel, matchOriginLabel } from '../state/matchOrigin';
 import {
+  isMatchPresenceConfirmed,
+  matchCheckInDeadline,
+  matchCheckInState,
+  matchPhase,
+  participantPresence,
+  participantPresenceLabel,
+  type MatchPhase,
+} from '../state/matchPresence';
+import {
   MATCH_TABS,
   matchParticipantCountLabel,
   matchesForTab,
@@ -41,8 +50,10 @@ import {
 import { useClosedLobbyName } from '../state/useClosedLobbyName';
 import { useNav, useTheme, type Params } from '../state/context';
 import { useActiveInterval } from '../state/useActiveInterval';
+import { useScreenFocus } from '../state/useScreenFocus';
 import { IdentityBadge } from '../ui/IdentityBadge';
 import { Appear } from '../ui/Appear';
+import { MatchNotFound } from '../ui/MatchNotFound';
 import { SkeletonSwap } from '../ui/SkeletonTransition';
 import { CourtInfoCard } from '../ui/CourtInfoCard';
 import { courtVenueLabel } from '../ui/courtInfo';
@@ -164,14 +175,13 @@ function toastError(nav: ToastNav, error: unknown, shortage?: TicketShortage) {
       request_timeout: 'A conexão demorou demais. Tente novamente.',
       invalid_transition: 'Esta ação não é válida no estado atual da reserva.',
       cancellation_closed: 'O prazo de cancelamento desta reserva já passou.',
-      presence_window_closed: 'O pré-check-in ou a confirmação de presença está fora da janela.',
+      presence_window_closed: 'A confirmação de presença está fora da janela.',
       check_in_closed: 'O prazo para confirmar presença já encerrou.',
       presence_closed: 'A presença desta reserva já foi encerrada.',
       coordinates_required: 'Ative a localização para confirmar presença.',
       booking_not_confirmed: 'A reserva precisa estar confirmada para registrar presença.',
       too_far: 'Você está longe demais da quadra para confirmar a presença.',
       low_accuracy: 'O GPS do aparelho não tem precisão suficiente. Tente novamente.',
-      pre_check_in_required: 'Faça o pré-check-in antes de confirmar a presença.',
       result_window_not_open: 'O prazo para relatar o resultado ainda não abriu.',
       result_window_closed: 'O prazo para relatar o resultado já encerrou.',
       round_not_open: 'Esta rodada de votação não está mais aberta.',
@@ -1666,55 +1676,6 @@ function BookingActions({ booking }: { booking: Booking }) {
     }
   };
 
-  const preCheckIn = async () => {
-    if (!session || busy) {
-      return;
-    }
-    setBusy(true);
-    try {
-      await api.bookings.preCheckIn(session.accessToken, booking.id);
-      await loadBookings();
-      nav.toast('Pré-check-in confirmado.');
-    } catch (error) {
-      toastError(nav, error);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const confirmPresence = async () => {
-    if (!session || busy) {
-      return;
-    }
-    setBusy(true);
-    try {
-      const permission = await Location.requestForegroundPermissionsAsync();
-      if (!permission.granted) {
-        nav.go('checkin-denied', { bookingId: booking.id });
-        return;
-      }
-      const position = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.High,
-      });
-      const result = await api.bookings.confirmPresence(session.accessToken, booking.id, {
-        method: 'GPS',
-        latitude: position.coords.latitude,
-        longitude: position.coords.longitude,
-        accuracy_m: Math.max(0, Math.round(position.coords.accuracy ?? 0)),
-      });
-      await loadBookings();
-      if (result.status === 'PRESENT') {
-        nav.toast('Presença confirmada.');
-      } else {
-        nav.go('checkin-fallback', { bookingId: booking.id });
-      }
-    } catch (error) {
-      toastError(nav, error);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
     <>
       {awaitingConfirmation ? (
@@ -1756,14 +1717,13 @@ function BookingActions({ booking }: { booking: Booking }) {
           Presença confirmada no local.
         </Notice>
       ) : booking.status === 'CONFIRMED' ? (
-        <BtnRow>
-          <Btn tone="primary" onPress={confirmPresence} disabled={busy}>
-            {busy ? 'Confirmando…' : 'Confirmar presença'}
-          </Btn>
-          <Btn tone="ghost" onPress={preCheckIn} disabled={busy}>
-            Pré-check-in
-          </Btn>
-        </BtnRow>
+        <Btn
+          tone="primary"
+          onPress={() => nav.go('checkin-presence', { bookingId: booking.id })}
+          disabled={busy}
+        >
+          Confirmar presença
+        </Btn>
       ) : null}
       <Btn tone="primary" go="booking-history">
         Ver histórico de reservas
@@ -2173,175 +2133,296 @@ function CancelClosed() {
   );
 }
 
-function CheckinPre() {
-  const nav = useNav();
-  const { matches } = useApp();
-  const match = matches.find((item) => item.id === nav.params.matchId) ?? matches[0];
-  return (
-    <Page brandHeader title="Pré-check-in">
-      <TimerCard
-        label="Intenção de presença"
-        value={match ? timeOnly(match.check_in_deadline) : '--:--'}
-        note={match ? `abre ${timeOnly(match.check_in_opens_at)}` : 'partida não encontrada'}
-        tone="on"
-      />
-      <Card tone="ink">
-        <Txt variant="display" color="onInk" style={{ fontSize: 26 }}>
-          Você vai{'\n'}comparecer?
-        </Txt>
-        <Txt variant="tiny" color="softOnInk" style={{ marginTop: 6 }}>
-          {match ? shortDateTime(match.scheduled_start_at) : 'Escolha uma partida na agenda.'}
-        </Txt>
-      </Card>
-      <Notice tone="blue" icon="info">
-        A presença é confirmada pela localização no local ou pela recepção da quadra.
-      </Notice>
-      <Btn
-        tone="primary"
-        onPress={() => nav.go('checkin-presence', match ? { matchId: match.id } : undefined)}
-      >
-        Vou comparecer
-      </Btn>
-      <Btn tone="ghost" go="matches">
-        Gerenciar partida
-      </Btn>
-    </Page>
-  );
-}
-
 function CheckinPresence() {
   const nav = useNav();
-  const { session, matches, loadMatches } = useApp();
+  const { session, matches, bookings, loadMatches, loadBookings } = useApp();
+  const matchId = typeof nav.params.matchId === 'string' ? nav.params.matchId : null;
+  const bookingId = typeof nav.params.bookingId === 'string' ? nav.params.bookingId : null;
+  const formatLabel = typeof nav.params.formatLabel === 'string' ? nav.params.formatLabel : null;
+  const storedMatch = matchId ? (matches.find((item) => item.id === matchId) ?? null) : null;
+  const storedBooking = bookingId ? (bookings.find((item) => item.id === bookingId) ?? null) : null;
+  const [matchDetail, setMatchDetail] = useState<MatchSummary | null>(null);
+  const [matchLoading, setMatchLoading] = useState(!!matchId && !!session);
+  const [bookingDetail, setBookingDetail] = useState<Booking | null>(null);
+  const [bookingLoading, setBookingLoading] = useState(!!bookingId && !!session);
   const [busy, setBusy] = useState(false);
-  const match = matches.find((item) => item.id === nav.params.matchId) ?? matches[0];
+  const [gpsFailed, setGpsFailed] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  useActiveInterval(() => setNow(Date.now()), 30_000, !gpsFailed);
+
+  useEffect(() => {
+    if (!matchId || !session) {
+      return;
+    }
+    let active = true;
+    api.matches
+      .get(session.accessToken, matchId)
+      .then((value) => {
+        if (active) {
+          setMatchDetail(value);
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) {
+          setMatchLoading(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [matchId, session]);
+
+  useEffect(() => {
+    if (!bookingId || !session) {
+      return;
+    }
+    let active = true;
+    api.bookings
+      .get(session.accessToken, bookingId)
+      .then((value) => {
+        if (active) {
+          setBookingDetail(value);
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) {
+          setBookingLoading(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [bookingId, session]);
+
+  const match = matchDetail ?? storedMatch;
+  const booking = bookingDetail ?? storedBooking;
+
+  if (!match && !booking) {
+    if (matchLoading || bookingLoading) {
+      return (
+        <Page brandHeader title="Confirmar presença">
+          <SkeletonSwap
+            loading
+            skeleton={<LoadingState label="Abrindo o check-in." variant="cards" />}
+          >
+            {null}
+          </SkeletonSwap>
+        </Page>
+      );
+    }
+    return <MatchNotFound />;
+  }
+
+  const myParticipant = match
+    ? (match.participants?.find((item) => item.user_id === session?.userId) ?? null)
+    : null;
+  const checkInState = match ? matchCheckInState(match, myParticipant, now) : null;
+  const confirmed = match
+    ? isMatchPresenceConfirmed(match, myParticipant) || checkInState === 'confirmed'
+    : booking?.participants.some(
+        (item) => item.user_id === session?.userId && item.presence_status === 'PRESENT',
+      ) === true;
+  const isSubstitute = myParticipant?.is_substitute === true;
+  const matchDeadline = match ? matchCheckInDeadline(match, isSubstitute) : null;
+
   const confirm = async () => {
     if (busy) {
       return;
     }
-    if (!session || !match) {
-      nav.toast('Escolha uma partida na agenda para confirmar a presença.');
+    if (!session) {
+      nav.toast('Entre na sua conta para confirmar presença.');
+      return;
+    }
+    if (!match && !booking) {
       return;
     }
     setBusy(true);
+    setGpsFailed(false);
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
       if (!permission.granted) {
-        nav.go('checkin-denied', { matchId: match.id });
+        setGpsFailed(true);
         return;
       }
       const position = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.High,
       });
-      const result = await api.matches.checkIn(session.accessToken, match.id, {
-        method: 'GPS',
+      const coordinates = {
         latitude: position.coords.latitude,
         longitude: position.coords.longitude,
         accuracy_m: Math.max(0, Math.round(position.coords.accuracy ?? 0)),
-      });
-      await loadMatches();
-      const updated = result.participants?.find((item) => item.user_id === session.userId);
-      if (result.my_status === 'checked_in' || updated?.status === 'checked_in') {
+      };
+      if (match) {
+        const result = await api.matches.checkIn(session.accessToken, match.id, {
+          method: 'GPS',
+          ...coordinates,
+        });
+        await loadMatches({ force: true }).catch(() => undefined);
+        const updated = result.participants?.find((item) => item.user_id === session.userId);
+        const serverConfirmed =
+          result.my_status === 'checked_in' ||
+          updated?.status === 'checked_in' ||
+          Boolean(updated?.checked_in_at);
+        if (!serverConfirmed) {
+          setGpsFailed(true);
+          return;
+        }
+        setBusy(false);
         nav.toast('Presença confirmada.');
-      } else {
-        nav.go('checkin-fallback', { matchId: match.id });
+        if (nav.canGoBack) {
+          nav.back();
+        } else {
+          nav.replace('match-detail', { matchId: match.id });
+        }
+        return;
       }
-    } catch (error) {
-      toastError(nav, error);
+      if (booking) {
+        const result = await api.bookings.confirmPresence(session.accessToken, booking.id, {
+          method: 'GPS',
+          ...coordinates,
+        });
+        await loadBookings({ force: true }).catch(() => undefined);
+        if (result.status !== 'PRESENT') {
+          setGpsFailed(true);
+          return;
+        }
+        setBusy(false);
+        nav.toast('Presença confirmada.');
+        if (nav.canGoBack) {
+          nav.back();
+        } else {
+          nav.replace('booking-t1t2', { bookingId: booking.id });
+        }
+      }
+    } catch (cause) {
+      if (__DEV__) {
+        console.warn('Check-in por GPS falhou', cause);
+      }
+      setGpsFailed(true);
     } finally {
       setBusy(false);
     }
   };
-  return (
-    <Page brandHeader title="Confirmar presença">
+
+  const context = match ? (
+    <>
+      {formatLabel ? (
+        <View style={{ gap: 2 }}>
+          <Txt variant="label">Formato</Txt>
+          <Txt variant="h3">{formatLabel}</Txt>
+        </View>
+      ) : null}
+      <TimerCard
+        label={isSubstitute ? 'Prazo de check-in do substituto' : 'Prazo de check-in'}
+        value={matchDeadline ? timeOnly(matchDeadline) : '--:--'}
+        note={`abre às ${timeOnly(match.check_in_opens_at)}`}
+        tone={confirmed ? 'done' : 'on'}
+      />
+      <CourtInfoCard
+        court={match.court}
+        startsAt={match.scheduled_start_at}
+        endsAt={match.scheduled_end_at}
+        token={session?.accessToken}
+      />
+    </>
+  ) : booking ? (
+    <>
       <TimerCard
         label="Presença no local"
-        value={match ? timeOnly(match.check_in_deadline) : '--:--'}
-        note={match ? shortDateTime(match.scheduled_start_at) : 'partida não encontrada'}
-        tone="on"
+        value={zonedTimeOnly(booking.starts_at, booking.timezone)}
+        note={zonedShortDateTime(booking.starts_at, booking.timezone)}
+        tone={confirmed ? 'done' : 'on'}
       />
-      <Card>
-        <Row between>
-          <Txt variant="h3">Confirmação no local</Txt>
-          <Badge tone="lime">GPS</Badge>
-        </Row>
-        <Txt variant="tiny" style={{ marginTop: 4 }}>
-          A distância e a precisão do GPS são validadas no check-in.
+      <Card tone="flat" padding={16}>
+        <Txt variant="label">Local</Txt>
+        <Txt variant="h3" style={{ marginTop: 2 }}>
+          {booking.organization_venue_name}
+        </Txt>
+        <Txt variant="tiny" style={{ marginTop: 2 }}>
+          {booking.venue_space_name}
+          {booking.format_name ? ` · ${booking.format_name}` : ''}
+        </Txt>
+        <Txt variant="tiny" style={{ marginTop: 2 }}>
+          {zonedShortDateTime(booking.starts_at, booking.timezone)}
         </Txt>
       </Card>
-      <Btn tone="primary" icon="check" onPress={confirm} disabled={busy}>
-        {busy ? 'Confirmando…' : 'Confirmar presença'}
-      </Btn>
-      <BtnRow>
-        <Btn tone="ghost" go="checkin-fallback">
-          Pedir confirmação
-        </Btn>
-        <Btn tone="ghost" go="substitutes">
-          Substitutos
-        </Btn>
-      </BtnRow>
-    </Page>
-  );
-}
+    </>
+  ) : null;
 
-function CheckinFallback() {
-  const nav = useNav();
-  const matchId = typeof nav.params.matchId === 'string' ? nav.params.matchId : undefined;
   return (
-    <Page brandHeader title="Presença">
-      <StateScreen
-        icon="pin"
-        title="GPS indisponível ou fora do raio"
-        text={
-          matchId
-            ? 'Peça à recepção da quadra para confirmar sua presença no local. A confirmação por GPS pode ser tentada novamente.'
-            : 'Peça à recepção da quadra para confirmar sua presença no local.'
-        }
-        actions={
-          <>
-            {matchId ? (
-              <Btn tone="primary" onPress={() => nav.go('checkin-presence', { matchId })}>
-                Tentar GPS novamente
+    <Page brandHeader title="Confirmar presença">
+      {context}
+      {gpsFailed ? (
+        <>
+          <Card tone="flat" padding={16}>
+            <Txt variant="h3">Não foi possível confirmar pelo GPS</Txt>
+            <Txt variant="tiny" style={{ marginTop: 6 }}>
+              Confira se a localização está ativa e tente novamente perto da quadra.
+            </Txt>
+            <View style={{ gap: 8, marginTop: 12 }}>
+              <Btn tone="primary" onPress={() => void confirm()} disabled={busy}>
+                {busy ? 'Tentando…' : 'Tentar GPS novamente'}
               </Btn>
-            ) : null}
-            <Btn tone={matchId ? 'ghost' : 'primary'} back>
-              Voltar
-            </Btn>
-          </>
-        }
-      />
-    </Page>
-  );
-}
-
-function CheckinDenied() {
-  const nav = useNav();
-  const matchId = typeof nav.params.matchId === 'string' ? nav.params.matchId : undefined;
-  const bookingId = typeof nav.params.bookingId === 'string' ? nav.params.bookingId : undefined;
-  return (
-    <Page brandHeader title="Localização">
-      <StateScreen
-        icon="pin"
-        title="Sem permissão de localização"
-        text="Para confirmar presença por GPS, ative a localização. Se preferir não ativar, peça a confirmação da quadra no local."
-        actions={
-          <>
-            <Btn tone="primary" onPress={() => void Linking.openSettings()}>
-              Ativar localização
-            </Btn>
-            <Btn
-              tone="ghost"
-              onPress={() =>
-                nav.replace('checkin-fallback', {
-                  ...(matchId ? { matchId } : {}),
-                  ...(bookingId ? { bookingId } : {}),
-                })
-              }
-            >
-              Usar fallback do estabelecimento
-            </Btn>
-          </>
-        }
-      />
+              <Btn tone="ghost" onPress={() => void Linking.openSettings()}>
+                Abrir configurações
+              </Btn>
+            </View>
+          </Card>
+          <Card tone="flat" padding={16}>
+            <Txt variant="label">Confirmar na recepção da quadra</Txt>
+            <Txt variant="tiny" style={{ marginTop: 4 }}>
+              Peça à recepção da quadra para confirmar sua presença. A confirmação pela quadra é
+              feita pela equipe no sistema, não por um botão do aplicativo.
+            </Txt>
+          </Card>
+        </>
+      ) : confirmed ? (
+        <Notice tone="green" icon="check">
+          Presença confirmada
+        </Notice>
+      ) : match ? (
+        checkInState === 'available' ? (
+          <Btn tone="primary" icon="check" onPress={() => void confirm()} disabled={busy}>
+            {busy ? 'Confirmando…' : 'Confirmar no local'}
+          </Btn>
+        ) : checkInState === 'not_open' ? (
+          <InlineNotice tone="blue" icon="clock">
+            {`Check-in abre às ${timeOnly(match.check_in_opens_at)}.`}
+          </InlineNotice>
+        ) : checkInState === 'closed' ? (
+          <InlineNotice tone="blue" icon="clock">
+            Check-in encerrado para esta partida.
+          </InlineNotice>
+        ) : match.state === 'PENDING_CONFIRMATION' ? (
+          <Btn
+            tone="primary"
+            onPress={() => nav.go('lobby-t1', { matchId: match.id })}
+            disabled={busy}
+          >
+            Confirmar participação
+          </Btn>
+        ) : (
+          <InlineNotice tone="blue" icon="clock">
+            Check-in indisponível para esta partida.
+          </InlineNotice>
+        )
+      ) : booking ? (
+        booking.status === 'CONFIRMED' ? (
+          <Btn tone="primary" icon="check" onPress={() => void confirm()} disabled={busy}>
+            {busy ? 'Confirmando…' : 'Confirmar no local'}
+          </Btn>
+        ) : (
+          <InlineNotice tone="blue" icon="clock">
+            A reserva precisa estar confirmada para liberar o check-in.
+          </InlineNotice>
+        )
+      ) : (
+        <InlineNotice tone="blue" icon="clock">
+          Check-in indisponível para esta partida.
+        </InlineNotice>
+      )}
     </Page>
   );
 }
@@ -2394,7 +2475,7 @@ function Substitutes() {
   const nav = useNav();
   const { palette } = useTheme();
   const { matches, bookings, session } = useApp();
-  const match = matches.find((item) => item.id === nav.params.matchId) ?? matches[0];
+  const match = matches.find((item) => item.id === nav.params.matchId) ?? null;
   const lobbyId = match?.lobby_id;
   const booking = bookings.find((item) => item.lobby_id === lobbyId) ?? null;
   const [items, setItems] = useState<Substitute[]>([]);
@@ -2585,34 +2666,6 @@ function SubstituteCalled() {
   );
 }
 
-function NoShow() {
-  return (
-    <Page brandHeader title="Ausência registrada">
-      <StateScreen
-        icon="alert"
-        title="Falta sem aviso registrada"
-        text="Você não confirmou presença até 15 min antes. A vaga pode ser ocupada por um substituto, sem nova cobrança. Não há reembolso depois do prazo."
-        actions={
-          <>
-            <Btn tone="primary" go="support">
-              Entender a regra
-            </Btn>
-            <Btn tone="ghost" go="support">
-              Contestar
-            </Btn>
-          </>
-        }
-      />
-      <Card>
-        <Kv label="Partida" value="Futebol 5x5 · Arena Sul" />
-        <Kv label="Reembolso" value="Sem reembolso" />
-        <Kv label="Registro" value="Ausência registrada" />
-        <Kv label="Substituto" value="Pode ocupar a vaga paga" />
-      </Card>
-    </Page>
-  );
-}
-
 function ResultSelection({
   selected,
   setSelected,
@@ -2676,10 +2729,11 @@ function ResultVoteScreen({ secondRoundOnly = false }: { secondRoundOnly?: boole
   const nav = useNav();
   const { session, matches, primaryFormatId, loadRating } = useApp();
   const paramMatchId = typeof nav.params.matchId === 'string' ? nav.params.matchId : null;
-  const matchId = paramMatchId ?? matches[0]?.id ?? null;
-  const match = matches.find((item) => item.id === matchId) ?? null;
+  const matchId = paramMatchId;
+  const match = matchId ? (matches.find((item) => item.id === matchId) ?? null) : null;
   const [result, setResult] = useState<ResultView | null>(null);
   const [loading, setLoading] = useState(!!(session && matchId));
+  const [notFound, setNotFound] = useState(false);
   const [selected, setSelected] = useState(0);
   const [busy, setBusy] = useState(false);
 
@@ -2697,9 +2751,15 @@ function ResultVoteScreen({ secondRoundOnly = false }: { secondRoundOnly?: boole
         setResult(value);
         setSelected(resultOutcomeIndex(value.my_vote?.outcome));
       })
-      .catch(() => {
+      .catch((error) => {
         if (active) {
           setResult(null);
+          if (
+            error instanceof ApiError &&
+            (error.status === 404 || error.code === 'match_not_found' || error.code === 'not_found')
+          ) {
+            setNotFound(true);
+          }
         }
       })
       .finally(() => {
@@ -2711,6 +2771,10 @@ function ResultVoteScreen({ secondRoundOnly = false }: { secondRoundOnly?: boole
       active = false;
     };
   }, [matchId, session]);
+
+  if (!matchId || notFound) {
+    return <MatchNotFound />;
+  }
 
   if (loading) {
     return (
@@ -2879,13 +2943,14 @@ function ResultSecondRound() {
 
 function Dispute() {
   const nav = useNav();
-  const { session, matches } = useApp();
+  const { session } = useApp();
   const paramMatchId = typeof nav.params.matchId === 'string' ? nav.params.matchId : null;
-  const matchId = paramMatchId ?? matches[0]?.id ?? null;
+  const matchId = paramMatchId;
   const [result, setResult] = useState<ResultView | null>(null);
   const [existingText, setExistingText] = useState<string | null>(null);
   const [loading, setLoading] = useState(!!(session && matchId));
   const [failed, setFailed] = useState(false);
+  const [notFound, setNotFound] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -2919,9 +2984,16 @@ function Dispute() {
         }
         setResult(value);
         setExistingText(mine);
-      } catch {
+      } catch (error) {
         if (active) {
-          setFailed(true);
+          if (
+            error instanceof ApiError &&
+            (error.status === 404 || error.code === 'match_not_found' || error.code === 'not_found')
+          ) {
+            setNotFound(true);
+          } else {
+            setFailed(true);
+          }
           setResult(null);
         }
       } finally {
@@ -2981,6 +3053,10 @@ function Dispute() {
       setBusy(false);
     }
   };
+
+  if (!matchId || notFound) {
+    return <MatchNotFound />;
+  }
 
   if (loading) {
     return (
@@ -3109,12 +3185,13 @@ function Dispute() {
 function ResultReview() {
   const nav = useNav();
   const { session, matches, primaryFormatId, loadRating } = useApp();
-  const matchId = typeof nav.params.matchId === 'string' ? nav.params.matchId : matches[0]?.id;
+  const matchId = typeof nav.params.matchId === 'string' ? nav.params.matchId : null;
   const [result, setResult] = useState<ResultView | null>(null);
   const [loading, setLoading] = useState(!!(session && matchId));
+  const [notFound, setNotFound] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
   const [confirming, setConfirming] = useState(false);
-  const reviewMatch = matches.find((item) => item.id === matchId) ?? null;
+  const reviewMatch = matchId ? (matches.find((item) => item.id === matchId) ?? null) : null;
   const casualClosedLobby = !!reviewMatch?.closed_lobby_id;
   const ratingRefreshedFor = useRef<string | null>(null);
   useEffect(() => {
@@ -3129,7 +3206,15 @@ function ResultReview() {
           setResult(value);
         }
       })
-      .catch(() => undefined)
+      .catch((error) => {
+        if (
+          active &&
+          error instanceof ApiError &&
+          (error.status === 404 || error.code === 'match_not_found' || error.code === 'not_found')
+        ) {
+          setNotFound(true);
+        }
+      })
       .finally(() => {
         if (active) {
           setLoading(false);
@@ -3154,6 +3239,9 @@ function ResultReview() {
     ratingRefreshedFor.current = key;
     loadRating(primaryFormatId, { force: true }).catch(() => undefined);
   }, [casualClosedLobby, loadRating, matchId, primaryFormatId, result?.final_result]);
+  if (!matchId || notFound) {
+    return <MatchNotFound />;
+  }
   if (loading) {
     return (
       <Page brandHeader title="Resultado">
@@ -3299,7 +3387,7 @@ function ResultReview() {
  */
 function nextMatchAction(match: MatchSummary): { label: string; go: string } | null {
   if (match.state === 'PENDING_CONFIRMATION') {
-    return { label: 'Confirmar presença', go: 'lobby-t1' };
+    return { label: 'Confirmar participação', go: 'lobby-t1' };
   }
   if (match.state === 'RESULT_PENDING' || match.state === 'DISPUTED') {
     return {
@@ -3314,7 +3402,10 @@ function nextMatchAction(match: MatchSummary): { label: string; go: string } | n
   if (match.state === 'CANCELLED' || match.state === 'EXPIRED' || match.state === 'VOIDED') {
     return null;
   }
-  return { label: 'Fazer check-in', go: 'checkin-pre' };
+  if (match.state === 'READY' || match.state === 'IN_PROGRESS') {
+    return { label: 'Confirmar presença', go: 'checkin-presence' };
+  }
+  return null;
 }
 
 function Matches() {
@@ -3623,7 +3714,11 @@ function Matches() {
                           color: palette.ink,
                         }}
                       >
-                        {`${matchOriginLabel(match)} · ${match.my_status === 'confirmed' ? 'presença confirmada' : 'presença pendente'}`}
+                        {`${matchOriginLabel(match)} · ${
+                          match.my_status === 'confirmed' || match.my_status === 'checked_in'
+                            ? 'presença confirmada'
+                            : 'presença pendente'
+                        }`}
                       </Text>
                       <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
                         {`${dateOnly(match.scheduled_start_at)} · ${stateLine(match.state)}`}
@@ -3712,41 +3807,85 @@ function Matches() {
   );
 }
 
+function matchPhaseTone(phase: MatchPhase): 'blue' | 'lime' | 'orange' | 'default' {
+  if (phase === 'Check-in aberto' || phase === 'Em andamento') {
+    return 'lime';
+  }
+  if (phase === 'Resultado') {
+    return 'orange';
+  }
+  return phase === 'Agendada' ? 'blue' : 'default';
+}
+
 function MatchDetail() {
   const nav = useNav();
   const { palette } = useTheme();
   const { matches, session, ratings, primaryFormatId, profile } = useApp();
   const matchId = typeof nav.params.matchId === 'string' ? nav.params.matchId : null;
+  const stored = matchId ? (matches.find((item) => item.id === matchId) ?? null) : null;
   const [detail, setDetail] = useState<MatchSummary | null>(null);
-  const match = detail ?? matches.find((item) => item.id === matchId);
-  const closedLobbyName = useClosedLobbyName(session?.accessToken, match?.closed_lobby_id);
+  const [detailFailed, setDetailFailed] = useState(false);
   const [result, setResult] = useState<ResultView | null>(null);
-  useEffect(() => {
-    if (matchId && session) {
-      api.results
-        .get(session.accessToken, matchId)
-        .then(setResult)
-        .catch(() => undefined);
-      api.matches
-        .get(session.accessToken, matchId)
-        .then(setDetail)
-        .catch(() => undefined);
+  const [now, setNow] = useState(() => Date.now());
+  const match = detail ?? stored;
+  const closedLobbyName = useClosedLobbyName(session?.accessToken, match?.closed_lobby_id);
+  const reload = useCallback(() => {
+    if (!matchId || !session) {
+      return;
     }
+    api.results
+      .get(session.accessToken, matchId)
+      .then(setResult)
+      .catch(() => undefined);
+    api.matches
+      .get(session.accessToken, matchId)
+      .then((value) => {
+        setDetail(value);
+        setDetailFailed(false);
+      })
+      .catch(() => setDetailFailed(true));
   }, [matchId, session]);
+  useEffect(() => {
+    reload();
+  }, [reload]);
+  useScreenFocus('match-detail', reload);
+  useActiveInterval(() => setNow(Date.now()), 30_000, !!match);
+
+  if (!matchId || !session) {
+    return <MatchNotFound />;
+  }
+  if (!match) {
+    if (detailFailed) {
+      return <MatchNotFound />;
+    }
+    return (
+      <Page brandHeader title="Partida">
+        <SkeletonSwap loading skeleton={<LoadingState label="Abrindo a partida." variant="list" />}>
+          {null}
+        </SkeletonSwap>
+      </Page>
+    );
+  }
+
   const rating = primaryFormatId ? ratings[primaryFormatId] : undefined;
   const matchElo = eloFromProgress(
     rating?.division ?? null,
     rating?.progress ?? null,
     !!rating?.provisional,
   );
-  const participants = match?.participants ?? [];
+  const participants = match.participants ?? [];
   const teamA = participants.filter((item) => item.team === 1);
   const teamB = participants.filter((item) => item.team === 2);
   const outcome = result?.final_result ?? null;
-  const myTeam = participants.find((item) => item.user_id === profile?.user_id)?.team ?? null;
+  const myTeam =
+    participants.find((item) => item.user_id === (profile?.user_id ?? session.userId))?.team ??
+    null;
+  const myParticipant =
+    participants.find((item) => item.user_id === (profile?.user_id ?? session.userId)) ?? null;
   const someoneWon = outcome === 'TEAM_1' || outcome === 'TEAM_2';
   const won = someoneWon && myTeam != null && outcome === `TEAM_${myTeam}`;
   const lost = someoneWon && myTeam != null && !won;
+  const phase = matchPhase(match, now);
   const headline = won
     ? 'VITÓRIA'
     : lost
@@ -3755,10 +3894,14 @@ function MatchDetail() {
         ? 'EMPATE'
         : outcome
           ? 'ENCERRADA'
-          : 'EM ANDAMENTO';
-  const checkedIn = participants.filter((item) => item.status === 'checked_in').length;
+          : phase.toUpperCase();
+  const checkIn = matchCheckInState(match, myParticipant, now);
+  const presenceConfirmed =
+    checkIn === 'confirmed' || isMatchPresenceConfirmed(match, myParticipant);
+  const showCheckIn = ['PENDING_CONFIRMATION', 'READY', 'IN_PROGRESS'].includes(match.state);
+  const checkInDeadline = matchCheckInDeadline(match, myParticipant?.is_substitute === true);
   const honorStatus = honorWindowStatus(match);
-  const honorDone = !!honorRecordFor(match?.id);
+  const honorDone = !!honorRecordFor(match.id);
   // Volta de fato à lista: desempilha quando há pilha e usa a raiz de Partidas
   // em deep link, sem depender de uma rota de histórico.
   const backToMatches = () => {
@@ -3768,11 +3911,8 @@ function MatchDetail() {
     }
     nav.reset('matches');
   };
-  const targetMatchId = match?.id ?? matchId;
   const footerLinks: { label: string; go: string | null }[] = [
-    ...(canContestResult(result) && targetMatchId
-      ? [{ label: 'Contestar resultado', go: 'dispute' }]
-      : []),
+    ...(canContestResult(result) ? [{ label: 'Contestar resultado', go: 'dispute' }] : []),
     { label: 'Compartilhar', go: null },
     { label: 'Suporte', go: 'support' },
   ];
@@ -3797,7 +3937,7 @@ function MatchDetail() {
                 key={item.label}
                 onPress={() => {
                   if (item.go) {
-                    nav.go(item.go, { matchId: targetMatchId });
+                    nav.go(item.go, { matchId: match.id });
                     return;
                   }
                   nav.openModal('share');
@@ -3831,19 +3971,9 @@ function MatchDetail() {
           }}
         >
           <Kicker tone="ink">
-            {`${outcome === 'DRAW' ? 'Empate' : someoneWon ? 'Resultado' : 'Partida'} · ${matchOriginDetailLabel(match, closedLobbyName)}`}
+            {`${outcome ? 'Resultado' : 'Partida'} · ${matchOriginDetailLabel(match, closedLobbyName)}`}
           </Kicker>
-          <Text
-            style={{
-              fontSize: 12,
-              lineHeight: 16,
-              color: palette.muted,
-              fontVariant: ['tabular-nums'],
-            }}
-          >
-            {rating ? `${matchElo.label} · ` : ''}
-            {`${participants.length} jogadores`}
-          </Text>
+          <Badge tone={matchPhaseTone(phase)}>{phase}</Badge>
         </View>
 
         {matchElo.barPercent != null ? (
@@ -3852,66 +3982,76 @@ function MatchDetail() {
           </View>
         ) : null}
 
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 16,
-            paddingVertical: 6,
-          }}
-        >
+        <View style={{ gap: 4, paddingVertical: 4 }}>
           <Text
-            numberOfLines={1}
+            numberOfLines={2}
             adjustsFontSizeToFit
             maxFontSizeMultiplier={1.1}
             style={{
-              flexShrink: 1,
               fontFamily: displayFamily,
-              fontSize: 66,
-              lineHeight: 60,
-              letterSpacing: -1.4,
+              fontSize: 54,
+              lineHeight: 50,
+              letterSpacing: -1.2,
               textTransform: 'uppercase',
               color: won ? palette.limeDeep : palette.ink,
             }}
           >
             {headline}
           </Text>
-          <View style={{ alignItems: 'flex-end' }}>
-            <Text
-              style={{
-                fontFamily: displayFamily,
-                fontSize: 28,
-                lineHeight: 30,
-                color: palette.ink,
-                fontVariant: ['tabular-nums'],
-              }}
-            >
-              {`${checkedIn}/${participants.length}`}
+          {someoneWon || outcome === 'DRAW' ? (
+            <Text style={{ fontSize: 14, lineHeight: 20, fontWeight: '500', color: palette.muted }}>
+              {someoneWon
+                ? `${outcome === 'TEAM_1' ? 'Time A' : 'Time B'} venceu a partida.`
+                : 'A partida terminou empatada.'}
             </Text>
-            <Text style={{ fontSize: 11, lineHeight: 15, color: palette.muted }}>presenças</Text>
-          </View>
+          ) : null}
         </View>
-
-        <Text style={{ fontSize: 14, lineHeight: 20, fontWeight: '500', color: palette.muted }}>
-          {someoneWon
-            ? `${outcome === 'TEAM_1' ? 'Time A' : 'Time B'} venceu a partida. ${
-                checkedIn === participants.length && participants.length > 0
-                  ? 'Presença validada para todos os jogadores.'
-                  : 'A presença é validada no check-in.'
-              }`
-            : outcome === 'DRAW'
-              ? 'A partida terminou empatada.'
-              : 'O resultado é registrado após o check-in dos jogadores.'}
-        </Text>
       </View>
 
       <CourtInfoCard
-        court={match?.court}
-        startsAt={match?.scheduled_start_at}
-        endsAt={match?.scheduled_end_at}
-        token={session?.accessToken}
+        court={match.court}
+        startsAt={match.scheduled_start_at}
+        endsAt={match.scheduled_end_at}
+        token={session.accessToken}
       />
+
+      {showCheckIn ? (
+        <>
+          <TimerCard
+            label={
+              myParticipant?.is_substitute ? 'Prazo de check-in do substituto' : 'Prazo de check-in'
+            }
+            value={timeOnly(checkInDeadline)}
+            note={`abre às ${timeOnly(match.check_in_opens_at)}`}
+            tone={presenceConfirmed ? 'done' : checkIn === 'closed' ? 'late' : 'on'}
+          />
+          {presenceConfirmed ? (
+            <Notice tone="green" icon="check">
+              Presença confirmada
+            </Notice>
+          ) : checkIn === 'available' ? (
+            <Btn
+              tone="primary"
+              icon="check"
+              onPress={() => nav.go('checkin-presence', { matchId: match.id })}
+            >
+              Confirmar presença
+            </Btn>
+          ) : checkIn === 'not_open' ? (
+            <InlineNotice tone="blue" icon="clock">
+              {`Check-in abre às ${timeOnly(match.check_in_opens_at)}.`}
+            </InlineNotice>
+          ) : checkIn === 'closed' ? (
+            <InlineNotice tone="blue" icon="clock">
+              Check-in encerrado.
+            </InlineNotice>
+          ) : match.state === 'PENDING_CONFIRMATION' && match.my_status !== 'confirmed' ? (
+            <Btn tone="primary" onPress={() => nav.go('lobby-t1', { matchId: match.id })}>
+              Confirmar participação
+            </Btn>
+          ) : null}
+        </>
+      ) : null}
 
       {honorStatus === 'open' && !honorDone ? (
         <Card tone="flat" padding={16}>
@@ -3930,131 +4070,17 @@ function MatchDetail() {
             small
             block={false}
             tone="primary"
-            onPress={() => nav.go('honor', { matchId: match?.id })}
+            onPress={() => nav.go('honor', { matchId: match.id })}
           >
             Honrar jogadores · até 2
           </Btn>
         </Card>
       ) : null}
 
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 16,
-          borderTopWidth: 1,
-          borderBottomWidth: 1,
-          borderColor: palette.line,
-          paddingVertical: 16,
-        }}
-      >
-        <View style={{ flex: 1 }}>
-          <Text
-            style={{
-              fontSize: 11,
-              lineHeight: 15,
-              fontWeight: '800',
-              letterSpacing: 1.2,
-              textTransform: 'uppercase',
-              color: palette.ink,
-            }}
-          >
-            {`Time A · ${someoneWon && outcome === 'TEAM_1' ? 'Vencedor' : 'Adversário'}`}
-          </Text>
-          <Text
-            style={{
-              fontFamily: displayFamily,
-              fontSize: 30,
-              lineHeight: 32,
-              color: palette.ink,
-              marginTop: 2,
-              fontVariant: ['tabular-nums'],
-            }}
-          >
-            {`${teamA.length} jogadores`}
-          </Text>
-        </View>
-        <Text
-          style={{
-            fontSize: 11,
-            lineHeight: 15,
-            fontWeight: '800',
-            letterSpacing: 1.2,
-            textTransform: 'uppercase',
-            color: palette.muted,
-          }}
-        >
-          vs
-        </Text>
-        <View style={{ flex: 1, alignItems: 'flex-end' }}>
-          <Text
-            style={{
-              fontSize: 11,
-              lineHeight: 15,
-              fontWeight: '800',
-              letterSpacing: 1.2,
-              textTransform: 'uppercase',
-              color: palette.muted,
-            }}
-          >
-            {`Time B · ${someoneWon && outcome === 'TEAM_2' ? 'Vencedor' : 'Adversário'}`}
-          </Text>
-          <Text
-            style={{
-              fontFamily: displayFamily,
-              fontSize: 30,
-              lineHeight: 32,
-              color: palette.ink,
-              marginTop: 2,
-              fontVariant: ['tabular-nums'],
-            }}
-          >
-            {`${teamB.length} jogadores`}
-          </Text>
-        </View>
-      </View>
-
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 12,
-        }}
-      >
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={{ fontSize: 15, lineHeight: 21, fontWeight: '800', color: palette.ink }}>
-            {match
-              ? `${matchOriginLabel(match, closedLobbyName)} · ${dateOnly(match.scheduled_start_at)}`
-              : 'Partida'}
-          </Text>
-          <Text
-            style={{
-              fontSize: 13,
-              lineHeight: 18,
-              color: palette.muted,
-              fontVariant: ['tabular-nums'],
-            }}
-          >
-            {match
-              ? `${timeOnly(match.scheduled_start_at)} · ${participants.length} jogadores`
-              : 'Horário indisponível'}
-          </Text>
-        </View>
-        {myTeam != null ? (
-          <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '800', color: palette.ink }}>
-            {participants.find((item) => item.user_id === profile?.user_id)?.status === 'checked_in'
-              ? 'Presença OK ✓'
-              : 'Check-in pendente'}
-          </Text>
-        ) : null}
-      </View>
-
       <View style={{ gap: 16, borderTopWidth: 1, borderTopColor: palette.line, paddingTop: 16 }}>
         {[
-          { label: 'Elenco Time A', list: teamA, winner: someoneWon && outcome === 'TEAM_1' },
-          { label: 'Elenco Time B', list: teamB, winner: someoneWon && outcome === 'TEAM_2' },
+          { label: 'Time A', list: teamA, winner: someoneWon && outcome === 'TEAM_1' },
+          { label: 'Time B', list: teamB, winner: someoneWon && outcome === 'TEAM_2' },
         ].map((team) => (
           <View
             key={team.label}
@@ -4062,7 +4088,7 @@ function MatchDetail() {
               paddingLeft: 12,
               borderLeftWidth: 2,
               borderLeftColor: team.winner ? palette.ink : palette.line,
-              gap: 4,
+              gap: 2,
             }}
           >
             <View
@@ -4093,22 +4119,40 @@ function MatchDetail() {
                   fontVariant: ['tabular-nums'],
                 }}
               >
-                {`${team.list.length} jogadores`}
+                {`${team.list.length} ${team.list.length === 1 ? 'jogador' : 'jogadores'}`}
               </Text>
             </View>
-            <Text
-              numberOfLines={3}
-              style={{
-                fontSize: 15,
-                lineHeight: 21,
-                fontWeight: team.winner ? '700' : '500',
-                color: team.winner ? palette.ink : palette.muted,
-              }}
-            >
-              {team.list.length
-                ? team.list.map((item) => item.display_name ?? 'Jogador').join(' · ')
-                : 'Elenco ainda não definido'}
-            </Text>
+            {team.list.length ? (
+              team.list.map((item) => {
+                const presence = participantPresence(item);
+                return (
+                  <PlayerRow
+                    key={item.user_id}
+                    name={item.display_name ?? 'Jogador'}
+                    role={item.is_substitute ? 'Suplente' : item.level}
+                    identity={identityFromSeed(item.user_id)}
+                    avatarUrl={item.avatar_url}
+                    badge={
+                      <Badge
+                        tone={
+                          presence === 'presente'
+                            ? 'green'
+                            : presence === 'ausente'
+                              ? 'red'
+                              : 'default'
+                        }
+                      >
+                        {participantPresenceLabel(presence)}
+                      </Badge>
+                    }
+                  />
+                );
+              })
+            ) : (
+              <Txt variant="tiny" style={{ marginTop: 4 }}>
+                Elenco ainda não definido
+              </Txt>
+            )}
           </View>
         ))}
       </View>
@@ -4428,14 +4472,10 @@ export const venueScreens: ScreenDef[] = [
   { id: 'booking-expired', tab: 'jogar', render: () => <BookingExpired /> },
   { id: 'cancel-cutoff', tab: 'jogar', hidden: true, render: () => <CancelCutoff /> },
   { id: 'cancel-closed', tab: 'jogar', hidden: true, render: () => <CancelClosed /> },
-  { id: 'checkin-pre', tab: 'jogar', render: () => <CheckinPre /> },
   { id: 'checkin-presence', tab: 'jogar', render: () => <CheckinPresence /> },
-  { id: 'checkin-fallback', tab: 'jogar', render: () => <CheckinFallback /> },
-  { id: 'checkin-denied', tab: 'jogar', render: () => <CheckinDenied /> },
   { id: 'match-adapt', tab: 'jogar', hidden: true, render: () => <MatchAdapt /> },
   { id: 'substitutes', tab: 'jogar', render: () => <Substitutes /> },
   { id: 'substitute-called', tab: 'jogar', render: () => <SubstituteCalled /> },
-  { id: 'no-show', tab: 'jogar', hidden: true, render: () => <NoShow /> },
   { id: 'report-result', tab: 'jogar', render: () => <ReportResult /> },
   { id: 'result-second-round', tab: 'jogar', render: () => <ResultSecondRound /> },
   { id: 'dispute', tab: 'jogar', render: () => <Dispute /> },

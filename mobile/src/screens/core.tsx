@@ -108,6 +108,7 @@ import { NotificationBell } from '../ui/NotificationBell';
 import { TicketBalance } from '../ui/TicketBalance';
 import { KeyBalance } from '../ui/KeyBalance';
 import { MatchFoundScene, type MatchFoundPlayer } from '../ui/MatchFoundScene';
+import { MatchNotFound } from '../ui/MatchNotFound';
 import { CourtInfoCard } from '../ui/CourtInfoCard';
 import { courtPlaceLabel } from '../ui/courtInfo';
 import {
@@ -415,7 +416,7 @@ function Home() {
                     nav.go('lobby-t1', { matchId: nextMatch.id });
                     return;
                   }
-                  nav.go('checkin-pre', { matchId: nextMatch.id });
+                  nav.go('checkin-presence', { matchId: nextMatch.id });
                 }}
               >
                 {nextMatch ? 'Confirmar' : 'Buscar partida'}
@@ -1295,12 +1296,30 @@ function LobbyDetail() {
         <Btn
           tone="primary"
           icon="check"
-          onPress={() => nav.go('checkin-pre', { matchId: matchId ?? '' })}
+          disabled={!current || !matchId}
+          onPress={() => {
+            if (!current || !matchId) {
+              return;
+            }
+            nav.go('checkin-presence', {
+              matchId: current.id,
+              ...(formatLabel ? { formatLabel } : {}),
+            });
+          }}
         >
-          Check-in
+          Confirmar presença
         </Btn>
         {resultAction ? (
-          <Btn tone="ghost" onPress={() => nav.go(resultAction.target, { matchId: matchId ?? '' })}>
+          <Btn
+            tone="ghost"
+            disabled={!current || !matchId}
+            onPress={() => {
+              if (!current || !matchId) {
+                return;
+              }
+              nav.go(resultAction.target, { matchId: current.id });
+            }}
+          >
             {resultAction.label}
           </Btn>
         ) : null}
@@ -1327,8 +1346,8 @@ function LobbyDetail() {
 function LobbyT1() {
   const nav = useNav();
   const { session, matches } = useApp();
-  const matchId = typeof nav.params.matchId === 'string' ? nav.params.matchId : matches[0]?.id;
-  const match = matches.find((item) => item.id === matchId) ?? null;
+  const matchId = typeof nav.params.matchId === 'string' ? nav.params.matchId : null;
+  const match = matchId ? (matches.find((item) => item.id === matchId) ?? null) : null;
   const confirm = async () => {
     if (session && matchId) {
       try {
@@ -1338,34 +1357,33 @@ function LobbyT1() {
         return;
       }
     }
-    nav.replace('lobby-detail', { matchId });
+    nav.replace('lobby-detail', { matchId: matchId ?? '' });
   };
+  if (!match || !matchId) {
+    return <MatchNotFound />;
+  }
   return (
     <Page brandHeader>
-      <Kicker>Confirmação de presença</Kicker>
+      <Kicker>Confirmação de participação</Kicker>
       <TimerCard
         label="Prazo de confirmação"
-        value={match ? countdown(match.confirmation_deadline) : '—'}
-        note={match ? `até ${timeOnly(match.confirmation_deadline)}` : 'aguardando partida'}
+        value={countdown(match.confirmation_deadline)}
+        note={`até ${timeOnly(match.confirmation_deadline)}`}
         tone="on"
       />
       <Card>
-        <Kv label="Partida" value={match ? `Partida ${match.id.slice(0, 4).toUpperCase()}` : '—'} />
+        <Kv label="Partida" value={`Partida ${match.id.slice(0, 4).toUpperCase()}`} />
         <Kv
           label="Horário"
-          value={
-            match
-              ? `${shortDate(match.scheduled_start_at)} · ${timeOnly(match.scheduled_start_at)}`
-              : '—'
-          }
+          value={`${shortDate(match.scheduled_start_at)} · ${timeOnly(match.scheduled_start_at)}`}
         />
-        {!match?.court ? <Kv label="Local" value="Definido na reserva da quadra" /> : null}
+        {!match.court ? <Kv label="Local" value="Definido na reserva da quadra" /> : null}
         <Kv label="Ingressos" value="Definidos pela faixa e formato" />
       </Card>
       <CourtInfoCard
-        court={match?.court}
-        startsAt={match?.scheduled_start_at}
-        endsAt={match?.scheduled_end_at}
+        court={match.court}
+        startsAt={match.scheduled_start_at}
+        endsAt={match.scheduled_end_at}
         token={session?.accessToken}
       />
       <Notice tone="lime" icon="wallet">

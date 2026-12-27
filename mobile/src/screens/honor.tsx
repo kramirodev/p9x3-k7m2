@@ -19,19 +19,9 @@ import {
   type HonorRecord,
 } from '../state/honor';
 import { PlayerAvatar } from '../ui/PlayerAvatar';
+import { MatchNotFound } from '../ui/MatchNotFound';
 import { identityFromSeed } from '../ui/identity';
-import {
-  Badge,
-  Btn,
-  Card,
-  EmptyState,
-  LoadingState,
-  Notice,
-  Page,
-  Row,
-  TextBtn,
-  Txt,
-} from '../ui/kit';
+import { Badge, Btn, Card, LoadingState, Notice, Page, Row, TextBtn, Txt } from '../ui/kit';
 import { Text } from '../ui/text';
 import { SkeletonSwap } from '../ui/SkeletonTransition';
 import { displayFamily } from '../ui/theme';
@@ -249,19 +239,7 @@ export function HonorScreen() {
   }
 
   if (!match) {
-    return (
-      <Page brandHeader title="Honrar jogadores">
-        <EmptyState
-          title="Partida indisponível"
-          text="Não foi possível abrir os participantes desta partida."
-          actions={
-            <Btn tone="ghost" onPress={() => nav.back()}>
-              Voltar
-            </Btn>
-          }
-        />
-      </Page>
-    );
+    return <MatchNotFound />;
   }
 
   if (status === 'expired' || status === 'unavailable') {
