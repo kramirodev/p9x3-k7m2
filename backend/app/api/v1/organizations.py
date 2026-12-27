@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Annotated, Any
+from datetime import datetime, time
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -63,6 +63,7 @@ from app.modules.organizations.verification import (
 )
 from app.modules.ratelimit.service import RateLimitExceeded
 from app.modules.ratelimit.service import enforce as enforce_rate_limit
+from app.modules.venues.panel import venue_today_summary
 
 router = APIRouter(prefix="/organizations", tags=["organizations"])
 
@@ -175,6 +176,20 @@ class VenueUpdate(BaseModel):
         return value.strip().upper() if value is not None else None
 
 
+class EffectiveHourView(BaseModel):
+    weekday: int
+    start_time: time
+    end_time: time
+
+
+class NextBookingTodayView(BaseModel):
+    id: UUID
+    starts_at: datetime
+    ends_at: datetime
+    space_id: UUID
+    space_name: str
+
+
 class VenueView(BaseModel):
     id: UUID
     organization_id: UUID
@@ -191,6 +206,12 @@ class VenueView(BaseModel):
     geocoded_at: datetime | None
     timezone: str
     status: str
+    schedule_source: Literal["business_hours", "availability", "none"]
+    effective_hours: list[EffectiveHourView]
+    open_now: bool
+    closes_at: datetime | None
+    next_open_at: datetime | None
+    next_booking_today: NextBookingTodayView | None
     created_at: datetime
     updated_at: datetime
 
@@ -294,7 +315,9 @@ def _member_view(item: MemberRecord) -> MemberView:
     )
 
 
-def _venue_view(venue: OrganizationVenue) -> VenueView:
+def _venue_view(session: Session, venue: OrganizationVenue) -> VenueView:
+    today = venue_today_summary(session, venue)
+    next_booking = today.next_booking_today
     return VenueView(
         id=venue.id,
         organization_id=venue.organization_id,
@@ -311,6 +334,29 @@ def _venue_view(venue: OrganizationVenue) -> VenueView:
         geocoded_at=venue.geocoded_at,
         timezone=venue.timezone,
         status=venue.status,
+        schedule_source=today.schedule_source,
+        effective_hours=[
+            EffectiveHourView(
+                weekday=item.weekday,
+                start_time=item.start_time,
+                end_time=item.end_time,
+            )
+            for item in today.effective_hours
+        ],
+        open_now=today.open_now,
+        closes_at=today.closes_at,
+        next_open_at=today.next_open_at,
+        next_booking_today=(
+            NextBookingTodayView(
+                id=next_booking.id,
+                starts_at=next_booking.starts_at,
+                ends_at=next_booking.ends_at,
+                space_id=next_booking.space_id,
+                space_name=next_booking.space_name,
+            )
+            if next_booking is not None
+            else None
+        ),
         created_at=venue.created_at,
         updated_at=venue.updated_at,
     )
@@ -671,7 +717,7 @@ def create_venue(
     except Exception as exc:  # noqa: BLE001
         session.rollback()
         raise _handle(exc) from None
-    return _venue_view(venue)
+    return _venue_view(session, venue)
 
 
 @router.get("/{organization_id}/venues", response_model=VenueListResponse)
@@ -685,7 +731,7 @@ def list_venues(
         venues = service.list_venues(current.user_id, organization_id)
     except Exception as exc:  # noqa: BLE001
         raise _handle(exc) from None
-    return VenueListResponse(venues=[_venue_view(venue) for venue in venues])
+    return VenueListResponse(venues=[_venue_view(session, venue) for venue in venues])
 
 
 @router.get("/{organization_id}/venues/{venue_id}", response_model=VenueView)
@@ -700,7 +746,7 @@ def get_venue(
         venue = service.get_venue(current.user_id, organization_id, venue_id)
     except Exception as exc:  # noqa: BLE001
         raise _handle(exc) from None
-    return _venue_view(venue)
+    return _venue_view(session, venue)
 
 
 @router.patch("/{organization_id}/venues/{venue_id}", response_model=VenueView)
@@ -723,7 +769,7 @@ def update_venue(
     except Exception as exc:  # noqa: BLE001
         session.rollback()
         raise _handle(exc) from None
-    return _venue_view(venue)
+    return _venue_view(session, venue)
 
 
 @router.get("/{organization_id}/audit", response_model=AuditListResponse)

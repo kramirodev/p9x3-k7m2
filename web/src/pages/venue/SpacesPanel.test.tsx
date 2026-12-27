@@ -41,6 +41,20 @@ const venue: Venue = {
   geocoded_at: null,
   timezone: "America/Sao_Paulo",
   status: "active",
+  schedule_source: "business_hours",
+  effective_hours: [
+    { weekday: 1, start_time: "08:00:00", end_time: "22:00:00" },
+    { weekday: 2, start_time: "08:00:00", end_time: "22:00:00" },
+    { weekday: 3, start_time: "08:00:00", end_time: "22:00:00" },
+    { weekday: 4, start_time: "08:00:00", end_time: "22:00:00" },
+    { weekday: 5, start_time: "08:00:00", end_time: "22:00:00" },
+    { weekday: 6, start_time: "08:00:00", end_time: "22:00:00" },
+    { weekday: 7, start_time: "08:00:00", end_time: "22:00:00" },
+  ],
+  open_now: true,
+  closes_at: "2026-12-15T22:00:00Z",
+  next_open_at: null,
+  next_booking_today: null,
   created_at: "2026-11-01T12:00:00Z",
   updated_at: "2026-11-01T12:00:00Z",
 };
@@ -115,7 +129,13 @@ function stubApi() {
   return fetchMock;
 }
 
-function renderPanel() {
+function renderPanel(
+  overrides: Partial<{
+    selectedSpaceId: string | null;
+    focusHours: boolean;
+    spaces: VenueSpace[];
+  }> = {},
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -125,11 +145,14 @@ function renderPanel() {
         <SpacesPanel
           organization={organization}
           venue={venue}
-          spaces={[space]}
+          spaces={overrides.spaces ?? [space]}
           sports={[]}
           bands={[]}
-          selectedSpaceId="space-1"
+          selectedSpaceId={
+            overrides.selectedSpaceId === undefined ? "space-1" : overrides.selectedSpaceId
+          }
           onSelectSpace={vi.fn()}
+          focusHours={overrides.focusHours}
         />
       </ToastProvider>
     </QueryClientProvider>,
@@ -238,5 +261,45 @@ describe("SpacesPanel — edição", () => {
           (init as RequestInit | undefined)?.method === "PATCH",
       ),
     ).toBe(false);
+  });
+
+  it("explica o horário em linguagem de negócio e recolhe os detalhes técnicos", async () => {
+    stubApi();
+    renderPanel();
+
+    expect(
+      await screen.findByRole("heading", {
+        name: "Horário de funcionamento (expediente e fechamentos)",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/É o horário exibido no app e usado na busca de partidas/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/T2/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/faixa é calculada pelo servidor/i)).not.toBeInTheDocument();
+    expect(screen.getByText("Como funciona").closest("details")).not.toHaveAttribute("open");
+    expect(screen.getByText("Como funciona").closest("details")).toHaveTextContent("tempo corrido");
+  });
+
+  it("foca o bloco de expediente quando aberto pelo atalho", async () => {
+    stubApi();
+    renderPanel({ focusHours: true });
+
+    const hours = document.getElementById("venue-business-hours") as HTMLElement;
+    await waitFor(() => expect(hours).toHaveFocus());
+    expect(hours).toHaveClass("card--focused");
+  });
+
+  it("mostra o expediente mesmo sem quadra selecionada", async () => {
+    stubApi();
+    renderPanel({ selectedSpaceId: null });
+
+    expect(screen.getByText("Selecione uma quadra")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", {
+        name: "Horário de funcionamento (expediente e fechamentos)",
+      }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("14:00–18:00")).toBeInTheDocument();
   });
 });

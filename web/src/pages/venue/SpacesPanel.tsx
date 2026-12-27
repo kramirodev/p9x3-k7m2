@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import { EmptyState, ErrorNotice, InfoNotice, SkeletonList } from "../../components/Feedback";
 import { CheckboxField, SelectField, TextField } from "../../components/ui/Field";
@@ -113,6 +113,7 @@ export function SpacesPanel({
   bands,
   selectedSpaceId,
   onSelectSpace,
+  focusHours = false,
 }: {
   organization: Organization;
   venue: Venue;
@@ -121,10 +122,23 @@ export function SpacesPanel({
   bands: PricingBand[];
   selectedSpaceId: string | null;
   onSelectSpace: (spaceId: string) => void;
+  focusHours?: boolean;
 }) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const selectedSpace = spaces.find((space) => space.id === selectedSpaceId) ?? null;
+  const hoursSectionRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!focusHours) return;
+    const node = hoursSectionRef.current;
+    if (!node) return;
+    const reduceMotion =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    node.scrollIntoView?.({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+    node.focus({ preventScroll: true });
+  }, [focusHours]);
 
   const [spaceForm, setSpaceForm] = useState(INITIAL_SPACE);
   const [spaceErrors, setSpaceErrors] = useState<Record<string, string>>({});
@@ -223,9 +237,17 @@ export function SpacesPanel({
   const windowPriceCents = moneyToCents(windowForm.price);
   const previewBand = bandForPrice(bands, windowPriceCents);
 
+  function invalidateVenueSummary() {
+    // O cabeçalho e a visão geral mostram o horário efetivo e o status de hoje
+    // calculados pelo servidor; qualquer mudança de agenda/expediente os renova.
+    void queryClient.invalidateQueries({ queryKey: queryKeys.venue(organization.id, venue.id) });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.venues(organization.id) });
+  }
+
   function invalidateSpaces() {
     void queryClient.invalidateQueries({ queryKey: queryKeys.spaces(organization.id, venue.id) });
     void queryClient.invalidateQueries({ queryKey: queryKeys.audit(organization.id) });
+    invalidateVenueSummary();
   }
 
   function invalidateSchedule() {
@@ -238,6 +260,7 @@ export function SpacesPanel({
       });
     }
     void queryClient.invalidateQueries({ queryKey: queryKeys.audit(organization.id) });
+    invalidateVenueSummary();
   }
 
   function invalidateHours() {
@@ -248,6 +271,7 @@ export function SpacesPanel({
       queryKey: queryKeys.closures(organization.id, venue.id),
     });
     void queryClient.invalidateQueries({ queryKey: queryKeys.audit(organization.id) });
+    invalidateVenueSummary();
   }
 
   function fail(caught: unknown) {
@@ -415,7 +439,7 @@ export function SpacesPanel({
       setHoursErrors({});
       toast.push({
         title: "Expediente adicionado",
-        description: "O prazo T2 passa a contar dentro deste horário.",
+        description: "O horário já aparece no app e vale para a busca de partidas.",
       });
       invalidateHours();
     },
@@ -435,7 +459,7 @@ export function SpacesPanel({
       setActionError(null);
       toast.push({
         title: "Expediente atualizado",
-        description: "Reservas em andamento mantêm o prazo T2 já calculado.",
+        description: "O horário exibido no app foi atualizado.",
       });
       invalidateHours();
     },
@@ -948,7 +972,7 @@ export function SpacesPanel({
             <div className="card">
               <SectionHeading
                 title="Agenda semanal"
-                description="Janelas recorrentes, preço e duração da vaga. A faixa é calculada pelo servidor a partir do preço."
+                description="Janelas recorrentes com preço e duração da vaga para reservas no app."
               />
               {availabilityQuery.error ? (
                 <ErrorNotice
@@ -1074,7 +1098,7 @@ export function SpacesPanel({
                     error={windowErrors.price}
                     hint={
                       windowPriceCents !== null && previewBand
-                        ? `Faixa calculada: ${previewBand.label} (teto ${formatMoney(
+                        ? `Faixa de preço: ${previewBand.label} (teto ${formatMoney(
                             previewBand.max_price_cents,
                           )}).`
                         : maxPriceCents !== undefined
@@ -1112,325 +1136,345 @@ export function SpacesPanel({
                 </button>
               </form>
             </div>
-
-            <div className="card">
-              <SectionHeading
-                title="Expediente e fechamentos"
-                description="O prazo de resposta da quadra (T2) conta somente dentro do expediente. Sem expediente, o backend usa tempo corrido."
-              />
-              {businessHoursQuery.error ? (
-                <ErrorNotice
-                  message={formatError(businessHoursQuery.error)}
-                  requestId={requestIdOf(businessHoursQuery.error)}
-                  onRetry={() => void businessHoursQuery.refetch()}
-                />
-              ) : businessHoursQuery.isPending ? (
-                <SkeletonList rows={2} label="Carregando expediente..." />
-              ) : businessHours.length === 0 ? (
-                <EmptyState title="Nenhum expediente" icon={<ClockIcon size={26} />}>
-                  Cadastre os dias e horários em que a quadra responde solicitações.
-                </EmptyState>
-              ) : (
-                <ul className="schedule-list">
-                  {businessHours.map((item) => (
-                    <li key={item.id} className="schedule-row">
-                      <span className="schedule-row__main">
-                        <strong>{weekdayLabel(item.weekday)}</strong>
-                        <small className="schedule-row__time tabular-nums">
-                          {clock(item.opens_at)}–{clock(item.closes_at)}
-                        </small>
-                      </span>
-                      <div className="schedule-row__actions">
-                        <button
-                          type="button"
-                          className="button button--small"
-                          onClick={() => openEditHour(item)}
-                          aria-label={`Editar expediente de ${weekdayLabel(item.weekday)} (${clock(
-                            item.opens_at,
-                          )}–${clock(item.closes_at)})`}
-                        >
-                          Editar
-                        </button>
-                        <button
-                          type="button"
-                          className="button button--small button--danger"
-                          onClick={() => {
-                            setActionError(null);
-                            setDeleteHourTarget(item);
-                          }}
-                        >
-                          Remover
-                        </button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              <form className="form form--inline" onSubmit={createHours} noValidate>
-                <h3>Novo expediente</h3>
-                <div className="form-row form-row--three">
-                  <SelectField
-                    id="hours-weekday"
-                    label="Dia"
-                    value={hoursForm.weekday}
-                    onChange={(event) =>
-                      setHoursForm((current) => ({
-                        ...current,
-                        weekday: Number(event.target.value),
-                      }))
-                    }
-                  >
-                    {WEEKDAYS.map((item) => (
-                      <option key={item.value} value={item.value}>
-                        {item.label}
-                      </option>
-                    ))}
-                  </SelectField>
-                  <TextField
-                    id="hours-open"
-                    label="Abre"
-                    type="time"
-                    value={hoursForm.opensAt}
-                    onChange={(event) => {
-                      setHoursForm((current) => ({ ...current, opensAt: event.target.value }));
-                      if (hoursErrors.time) setHoursErrors({});
-                    }}
-                    error={hoursErrors.time}
-                    required
-                  />
-                  <TextField
-                    id="hours-close"
-                    label="Fecha"
-                    type="time"
-                    value={hoursForm.closesAt}
-                    onChange={(event) => {
-                      setHoursForm((current) => ({ ...current, closesAt: event.target.value }));
-                      if (hoursErrors.time) setHoursErrors({});
-                    }}
-                    error={hoursErrors.time}
-                    required
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="button button--primary"
-                  disabled={businessHourMutation.isPending}
-                  aria-busy={businessHourMutation.isPending || undefined}
-                >
-                  {businessHourMutation.isPending ? "Adicionando..." : "Adicionar expediente"}
-                </button>
-              </form>
-
-              <h3>Fechamentos e feriados</h3>
-              {closuresQuery.error ? (
-                <ErrorNotice
-                  message={formatError(closuresQuery.error)}
-                  requestId={requestIdOf(closuresQuery.error)}
-                  onRetry={() => void closuresQuery.refetch()}
-                />
-              ) : closures.length === 0 ? (
-                <EmptyState title="Nenhum fechamento">
-                  Feriados, recessos e exceções de funcionamento aparecem aqui.
-                </EmptyState>
-              ) : (
-                <ul className="schedule-list">
-                  {closures.map((item) => (
-                    <li key={item.id} className="schedule-row">
-                      <span className="schedule-row__main">
-                        <strong>{item.reason}</strong>
-                        <small>
-                          {formatDateRange(item.starts_at, item.ends_at, venue.timezone)}
-                        </small>
-                      </span>
-                      <button
-                        type="button"
-                        className="button button--small button--danger"
-                        onClick={() => {
-                          setActionError(null);
-                          setDeleteClosureTarget(item);
-                        }}
-                      >
-                        Remover
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              <form className="form form--inline" onSubmit={createClosure} noValidate>
-                <div className="form-row">
-                  <TextField
-                    id="closure-start"
-                    label="Início do fechamento"
-                    type="datetime-local"
-                    value={closureForm.start}
-                    onChange={(event) => {
-                      setClosureForm((current) => ({ ...current, start: event.target.value }));
-                      if (closureErrors.range)
-                        setClosureErrors((current) => ({ ...current, range: "" }));
-                    }}
-                    error={closureErrors.range}
-                    required
-                  />
-                  <TextField
-                    id="closure-end"
-                    label="Fim do fechamento"
-                    type="datetime-local"
-                    value={closureForm.end}
-                    onChange={(event) => {
-                      setClosureForm((current) => ({ ...current, end: event.target.value }));
-                      if (closureErrors.range)
-                        setClosureErrors((current) => ({ ...current, range: "" }));
-                    }}
-                    error={closureErrors.range}
-                    required
-                  />
-                </div>
-                <TextField
-                  id="closure-reason"
-                  label="Motivo"
-                  value={closureForm.reason}
-                  onChange={(event) => {
-                    setClosureForm((current) => ({ ...current, reason: event.target.value }));
-                    if (closureErrors.reason)
-                      setClosureErrors((current) => ({ ...current, reason: "" }));
-                  }}
-                  error={closureErrors.reason}
-                  maxLength={200}
-                  placeholder="Feriado, recesso, manutenção..."
-                  required
-                />
-                <button
-                  type="submit"
-                  className="button button--primary"
-                  disabled={closureMutation.isPending}
-                  aria-busy={closureMutation.isPending || undefined}
-                >
-                  {closureMutation.isPending ? "Adicionando..." : "Adicionar fechamento"}
-                </button>
-              </form>
-            </div>
-
-            <div className="card">
-              <SectionHeading
-                title="Bloqueios e reservas externas"
-                description="Registre horários vendidos fora do JOGA, manutenções e exceções para evitar conflito com reservas."
-              />
-              <InfoNotice>
-                <p>
-                  Um bloqueio aqui não cria reserva. Ele apenas remove o intervalo da
-                  disponibilidade desta quadra.
-                </p>
-              </InfoNotice>
-              {blackoutsQuery.error ? (
-                <ErrorNotice
-                  message={formatError(blackoutsQuery.error)}
-                  requestId={requestIdOf(blackoutsQuery.error)}
-                  onRetry={() => void blackoutsQuery.refetch()}
-                />
-              ) : blackoutsQuery.isPending ? (
-                <SkeletonList rows={2} label="Carregando bloqueios..." />
-              ) : blackouts.length === 0 ? (
-                <EmptyState title="Nenhum bloqueio" icon={<CalendarIcon size={26} />}>
-                  Feriados, manutenção ou horários vendidos fora do JOGA aparecem aqui.
-                </EmptyState>
-              ) : (
-                <ul className="schedule-list">
-                  {blackouts.map((item) => (
-                    <li key={item.id} className="schedule-row">
-                      <span className="schedule-row__main">
-                        <strong>{item.reason}</strong>
-                        <small>
-                          {formatDateRange(item.starts_at, item.ends_at, venue.timezone)}
-                          {item.external_reference ? ` · ${item.external_reference}` : ""}
-                        </small>
-                      </span>
-                      <button
-                        type="button"
-                        className="button button--small button--danger"
-                        onClick={() => {
-                          setActionError(null);
-                          setDeleteBlackoutTarget(item);
-                        }}
-                      >
-                        Remover
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              <form className="form form--inline" onSubmit={createBlackout} noValidate>
-                <h3>Novo bloqueio</h3>
-                <div className="form-row">
-                  <TextField
-                    id="blackout-start"
-                    label="Início"
-                    type="datetime-local"
-                    value={blackoutForm.start}
-                    onChange={(event) => {
-                      setBlackoutForm((current) => ({ ...current, start: event.target.value }));
-                      if (blackoutErrors.range)
-                        setBlackoutErrors((current) => ({ ...current, range: "" }));
-                    }}
-                    error={blackoutErrors.range}
-                    required
-                  />
-                  <TextField
-                    id="blackout-end"
-                    label="Fim"
-                    type="datetime-local"
-                    value={blackoutForm.end}
-                    onChange={(event) => {
-                      setBlackoutForm((current) => ({ ...current, end: event.target.value }));
-                      if (blackoutErrors.range)
-                        setBlackoutErrors((current) => ({ ...current, range: "" }));
-                    }}
-                    error={blackoutErrors.range}
-                    required
-                  />
-                </div>
-                <TextField
-                  id="blackout-reason"
-                  label="Motivo"
-                  value={blackoutForm.reason}
-                  onChange={(event) => {
-                    setBlackoutForm((current) => ({ ...current, reason: event.target.value }));
-                    if (blackoutErrors.reason)
-                      setBlackoutErrors((current) => ({ ...current, reason: "" }));
-                  }}
-                  error={blackoutErrors.reason}
-                  maxLength={200}
-                  placeholder="Feriado, manutenção, reserva externa..."
-                  required
-                />
-                <TextField
-                  id="blackout-reference"
-                  label="Referência externa (opcional)"
-                  value={blackoutForm.reference}
-                  onChange={(event) => {
-                    setBlackoutForm((current) => ({ ...current, reference: event.target.value }));
-                    if (blackoutErrors.reference) {
-                      setBlackoutErrors((current) => ({ ...current, reference: "" }));
-                    }
-                  }}
-                  error={blackoutErrors.reference}
-                  hint="Um identificador do controle externo, sem dados pessoais."
-                  maxLength={120}
-                />
-                <button
-                  type="submit"
-                  className="button button--primary"
-                  disabled={blackoutMutation.isPending}
-                  aria-busy={blackoutMutation.isPending || undefined}
-                >
-                  {blackoutMutation.isPending ? "Adicionando..." : "Adicionar bloqueio"}
-                </button>
-              </form>
-            </div>
           </>
         )}
+
+        <div
+          ref={hoursSectionRef}
+          id="venue-business-hours"
+          tabIndex={-1}
+          className={focusHours ? "card card--focused" : "card"}
+        >
+          <SectionHeading
+            title="Horário de funcionamento (expediente e fechamentos)"
+            description="É o horário exibido no app e usado na busca de partidas. Quando não há expediente cadastrado, vale a agenda semanal das quadras."
+          />
+          {businessHoursQuery.error ? (
+            <ErrorNotice
+              message={formatError(businessHoursQuery.error)}
+              requestId={requestIdOf(businessHoursQuery.error)}
+              onRetry={() => void businessHoursQuery.refetch()}
+            />
+          ) : businessHoursQuery.isPending ? (
+            <SkeletonList rows={2} label="Carregando expediente..." />
+          ) : businessHours.length === 0 ? (
+            <EmptyState title="Nenhum expediente" icon={<ClockIcon size={26} />}>
+              Cadastre os dias e horários em que o estabelecimento atende. Sem expediente, o horário
+              de funcionamento segue a agenda das quadras.
+            </EmptyState>
+          ) : (
+            <ul className="schedule-list">
+              {businessHours.map((item) => (
+                <li key={item.id} className="schedule-row">
+                  <span className="schedule-row__main">
+                    <strong>{weekdayLabel(item.weekday)}</strong>
+                    <small className="schedule-row__time tabular-nums">
+                      {clock(item.opens_at)}–{clock(item.closes_at)}
+                    </small>
+                  </span>
+                  <div className="schedule-row__actions">
+                    <button
+                      type="button"
+                      className="button button--small"
+                      onClick={() => openEditHour(item)}
+                      aria-label={`Editar expediente de ${weekdayLabel(item.weekday)} (${clock(
+                        item.opens_at,
+                      )}–${clock(item.closes_at)})`}
+                    >
+                      Editar
+                    </button>
+                    <button
+                      type="button"
+                      className="button button--small button--danger"
+                      onClick={() => {
+                        setActionError(null);
+                        setDeleteHourTarget(item);
+                      }}
+                    >
+                      Remover
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <form className="form form--inline" onSubmit={createHours} noValidate>
+            <h3>Novo expediente</h3>
+            <div className="form-row form-row--three">
+              <SelectField
+                id="hours-weekday"
+                label="Dia"
+                value={hoursForm.weekday}
+                onChange={(event) =>
+                  setHoursForm((current) => ({
+                    ...current,
+                    weekday: Number(event.target.value),
+                  }))
+                }
+              >
+                {WEEKDAYS.map((item) => (
+                  <option key={item.value} value={item.value}>
+                    {item.label}
+                  </option>
+                ))}
+              </SelectField>
+              <TextField
+                id="hours-open"
+                label="Abre"
+                type="time"
+                value={hoursForm.opensAt}
+                onChange={(event) => {
+                  setHoursForm((current) => ({ ...current, opensAt: event.target.value }));
+                  if (hoursErrors.time) setHoursErrors({});
+                }}
+                error={hoursErrors.time}
+                required
+              />
+              <TextField
+                id="hours-close"
+                label="Fecha"
+                type="time"
+                value={hoursForm.closesAt}
+                onChange={(event) => {
+                  setHoursForm((current) => ({ ...current, closesAt: event.target.value }));
+                  if (hoursErrors.time) setHoursErrors({});
+                }}
+                error={hoursErrors.time}
+                required
+              />
+            </div>
+            <button
+              type="submit"
+              className="button button--primary"
+              disabled={businessHourMutation.isPending}
+              aria-busy={businessHourMutation.isPending || undefined}
+            >
+              {businessHourMutation.isPending ? "Adicionando..." : "Adicionar expediente"}
+            </button>
+          </form>
+
+          <h3>Fechamentos e feriados</h3>
+          {closuresQuery.error ? (
+            <ErrorNotice
+              message={formatError(closuresQuery.error)}
+              requestId={requestIdOf(closuresQuery.error)}
+              onRetry={() => void closuresQuery.refetch()}
+            />
+          ) : closures.length === 0 ? (
+            <EmptyState title="Nenhum fechamento">
+              Feriados, recessos e exceções de funcionamento aparecem aqui.
+            </EmptyState>
+          ) : (
+            <ul className="schedule-list">
+              {closures.map((item) => (
+                <li key={item.id} className="schedule-row">
+                  <span className="schedule-row__main">
+                    <strong>{item.reason}</strong>
+                    <small>{formatDateRange(item.starts_at, item.ends_at, venue.timezone)}</small>
+                  </span>
+                  <button
+                    type="button"
+                    className="button button--small button--danger"
+                    onClick={() => {
+                      setActionError(null);
+                      setDeleteClosureTarget(item);
+                    }}
+                  >
+                    Remover
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <form className="form form--inline" onSubmit={createClosure} noValidate>
+            <div className="form-row">
+              <TextField
+                id="closure-start"
+                label="Início do fechamento"
+                type="datetime-local"
+                value={closureForm.start}
+                onChange={(event) => {
+                  setClosureForm((current) => ({ ...current, start: event.target.value }));
+                  if (closureErrors.range)
+                    setClosureErrors((current) => ({ ...current, range: "" }));
+                }}
+                error={closureErrors.range}
+                required
+              />
+              <TextField
+                id="closure-end"
+                label="Fim do fechamento"
+                type="datetime-local"
+                value={closureForm.end}
+                onChange={(event) => {
+                  setClosureForm((current) => ({ ...current, end: event.target.value }));
+                  if (closureErrors.range)
+                    setClosureErrors((current) => ({ ...current, range: "" }));
+                }}
+                error={closureErrors.range}
+                required
+              />
+            </div>
+            <TextField
+              id="closure-reason"
+              label="Motivo"
+              value={closureForm.reason}
+              onChange={(event) => {
+                setClosureForm((current) => ({ ...current, reason: event.target.value }));
+                if (closureErrors.reason)
+                  setClosureErrors((current) => ({ ...current, reason: "" }));
+              }}
+              error={closureErrors.reason}
+              maxLength={200}
+              placeholder="Feriado, recesso, manutenção..."
+              required
+            />
+            <button
+              type="submit"
+              className="button button--primary"
+              disabled={closureMutation.isPending}
+              aria-busy={closureMutation.isPending || undefined}
+            >
+              {closureMutation.isPending ? "Adicionando..." : "Adicionar fechamento"}
+            </button>
+          </form>
+
+          <details className="hours-help">
+            <summary>Como funciona</summary>
+            <div className="hours-help__body">
+              <p>
+                O expediente comercial tem prioridade sobre a agenda das quadras. Se o local fechar
+                antes, a quadra não fica disponível depois desse limite.
+              </p>
+              <p>
+                O prazo de resposta da primeira reserva conta somente dentro do expediente. Sem
+                expediente, conta em tempo corrido.
+              </p>
+            </div>
+          </details>
+        </div>
+
+        {selectedSpace ? (
+          <div className="card">
+            <SectionHeading
+              title="Bloqueios e reservas externas"
+              description="Registre horários vendidos fora do JOGA, manutenções e exceções para evitar conflito com reservas."
+            />
+            <InfoNotice>
+              <p>
+                Um bloqueio aqui não cria reserva. Ele apenas remove o intervalo da disponibilidade
+                desta quadra.
+              </p>
+            </InfoNotice>
+            {blackoutsQuery.error ? (
+              <ErrorNotice
+                message={formatError(blackoutsQuery.error)}
+                requestId={requestIdOf(blackoutsQuery.error)}
+                onRetry={() => void blackoutsQuery.refetch()}
+              />
+            ) : blackoutsQuery.isPending ? (
+              <SkeletonList rows={2} label="Carregando bloqueios..." />
+            ) : blackouts.length === 0 ? (
+              <EmptyState title="Nenhum bloqueio" icon={<CalendarIcon size={26} />}>
+                Feriados, manutenção ou horários vendidos fora do JOGA aparecem aqui.
+              </EmptyState>
+            ) : (
+              <ul className="schedule-list">
+                {blackouts.map((item) => (
+                  <li key={item.id} className="schedule-row">
+                    <span className="schedule-row__main">
+                      <strong>{item.reason}</strong>
+                      <small>
+                        {formatDateRange(item.starts_at, item.ends_at, venue.timezone)}
+                        {item.external_reference ? ` · ${item.external_reference}` : ""}
+                      </small>
+                    </span>
+                    <button
+                      type="button"
+                      className="button button--small button--danger"
+                      onClick={() => {
+                        setActionError(null);
+                        setDeleteBlackoutTarget(item);
+                      }}
+                    >
+                      Remover
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <form className="form form--inline" onSubmit={createBlackout} noValidate>
+              <h3>Novo bloqueio</h3>
+              <div className="form-row">
+                <TextField
+                  id="blackout-start"
+                  label="Início"
+                  type="datetime-local"
+                  value={blackoutForm.start}
+                  onChange={(event) => {
+                    setBlackoutForm((current) => ({ ...current, start: event.target.value }));
+                    if (blackoutErrors.range)
+                      setBlackoutErrors((current) => ({ ...current, range: "" }));
+                  }}
+                  error={blackoutErrors.range}
+                  required
+                />
+                <TextField
+                  id="blackout-end"
+                  label="Fim"
+                  type="datetime-local"
+                  value={blackoutForm.end}
+                  onChange={(event) => {
+                    setBlackoutForm((current) => ({ ...current, end: event.target.value }));
+                    if (blackoutErrors.range)
+                      setBlackoutErrors((current) => ({ ...current, range: "" }));
+                  }}
+                  error={blackoutErrors.range}
+                  required
+                />
+              </div>
+              <TextField
+                id="blackout-reason"
+                label="Motivo"
+                value={blackoutForm.reason}
+                onChange={(event) => {
+                  setBlackoutForm((current) => ({ ...current, reason: event.target.value }));
+                  if (blackoutErrors.reason)
+                    setBlackoutErrors((current) => ({ ...current, reason: "" }));
+                }}
+                error={blackoutErrors.reason}
+                maxLength={200}
+                placeholder="Feriado, manutenção, reserva externa..."
+                required
+              />
+              <TextField
+                id="blackout-reference"
+                label="Referência externa (opcional)"
+                value={blackoutForm.reference}
+                onChange={(event) => {
+                  setBlackoutForm((current) => ({ ...current, reference: event.target.value }));
+                  if (blackoutErrors.reference) {
+                    setBlackoutErrors((current) => ({ ...current, reference: "" }));
+                  }
+                }}
+                error={blackoutErrors.reference}
+                hint="Um identificador do controle externo, sem dados pessoais."
+                maxLength={120}
+              />
+              <button
+                type="submit"
+                className="button button--primary"
+                disabled={blackoutMutation.isPending}
+                aria-busy={blackoutMutation.isPending || undefined}
+              >
+                {blackoutMutation.isPending ? "Adicionando..." : "Adicionar bloqueio"}
+              </button>
+            </form>
+          </div>
+        ) : null}
       </div>
 
       <Modal
@@ -1700,7 +1744,7 @@ export function SpacesPanel({
       <Modal
         open={Boolean(editHourTarget)}
         title="Editar expediente"
-        description="Vale para os próximos prazos T2; reservas em andamento não são recalculadas."
+        description="Vale para os próximos horários; reservas em andamento não são recalculadas."
         onClose={() => {
           if (!editBusinessHourMutation.isPending) {
             setEditHourTarget(null);
@@ -1828,7 +1872,7 @@ export function SpacesPanel({
       <ConfirmDialog
         open={Boolean(deleteHourTarget)}
         title="Remover expediente?"
-        description="Sem expediente neste dia, o backend volta a considerar tempo corrido para o prazo T2."
+        description="O horário de funcionamento exibido no app será atualizado. A agenda das quadras não é alterada."
         tone="danger"
         confirmLabel="Remover expediente"
         busy={deleteBusinessHourMutation.isPending}

@@ -46,6 +46,59 @@ export function overallBadge(status: AutomationHealthStatus): AutomationBadge {
     : { label: "Precisa de atenção", tone: "warning" };
 }
 
+function elapsedLabel(fromIso: string, referenceIso: string): string {
+  const from = new Date(fromIso).getTime();
+  const reference = new Date(referenceIso).getTime();
+  if (Number.isNaN(from) || Number.isNaN(reference)) return "";
+  const seconds = Math.max(0, Math.round((reference - from) / 1000));
+  if (seconds < 60) return "agora";
+  if (seconds < 3600) return `há ${Math.round(seconds / 60)} min`;
+  if (seconds < 86_400) {
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.round((seconds % 3600) / 60);
+    return minutes > 0 ? `há ${hours} h ${minutes} min` : `há ${hours} h`;
+  }
+  const days = Math.floor(seconds / 86_400);
+  return days === 1 ? "há 1 dia" : `há ${days} dias`;
+}
+
+export interface AutomationCycleLead {
+  title: string;
+  detail: string;
+  tone: AutomationBadgeTone;
+}
+
+/**
+ * Manchete única do ciclo, exibida antes das tabelas de rotinas (Q-190).
+ * O estado vem do servidor; o texto só resume o ciclo e a última execução.
+ */
+export function cycleLead(health: AutomationHealthResponse): AutomationCycleLead {
+  const { cycle } = health;
+  const last = cycle.last_run_at ?? cycle.last_event_at;
+  if (cycle.status === "never" || !last) {
+    return {
+      title: "Sem execução recente",
+      detail: "O ciclo automático ainda não rodou.",
+      tone: "warning",
+    };
+  }
+  if (cycle.stale) {
+    return {
+      title: "Sem execução recente",
+      detail: `Último sinal em ${formatDate(last)}.`,
+      tone: "warning",
+    };
+  }
+  const elapsed = elapsedLabel(last, health.checked_at);
+  const detail = elapsed
+    ? `Última execução ${elapsed}.`
+    : `Última execução em ${formatDate(last)}.`;
+  if (health.status === "attention") {
+    return { title: "Atenção: rotina atrasada", detail, tone: "warning" };
+  }
+  return { title: "Ciclo em dia", detail, tone: "success" };
+}
+
 /** Badge da rotina: atraso em uma rotina concluída vira `Atrasada`. */
 export function routineBadge(routine: AutomationRoutineHealth): AutomationBadge {
   if (routine.status === "finished" && routine.stale) {

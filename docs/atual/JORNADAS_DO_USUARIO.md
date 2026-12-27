@@ -1,6 +1,6 @@
 # Jornadas do usuário
 
-**Revisado em:** 26/12/2026 · Aplicativo 1.0.5 no código (novo APK 1.0.6 ainda não gerado).
+**Revisado em:** 27/12/2026 · Aplicativo 1.0.5 no código (novo APK 1.0.6 ainda não gerado).
 “O que vê” descreve as telas/cópias presentes no código; quando uma tela contradiz o recurso, a limitação está explicitada. “Código mergeado; validação pendente” significa que falta validar em aparelho/Expo Go ou no beta.
 
 | Jornada | Caminho e o que a pessoa vê | Onde funciona / onde para |
@@ -22,6 +22,7 @@
 | Receber avisos | Abre a central de notificações para consultar e marcar avisos. O app também registra token Expo e usa deep link quando o push chega. | Central interna funciona. Push (Q-158, código mergeado) tem token/registro/revogação/deep links e worker dedicado, mas a entrega com app fechado depende de configuração do build/ambiente e validação em aparelho; **DESCONHECIDA** no beta. Avisos push obrigatórios decididos pelo dono: partida formada, prazo/check-in, resultado aberto/contestação e convite/pedido de lobby; configuração/provedor pendente. |
 | Amigos, clãs e segurança | Usa amizades, convites, chat, clãs, denúncia e consulta/contestação de medidas. | Ações existentes estão disponíveis conforme o estado/autorizações. Revisão da equipe depende do painel e da operação; disponibilidade do ambiente: **DESCONHECIDO**. |
 | Exportar/apagar dados | Usa as opções de privacidade/conta apresentadas pelo app. | Os caminhos estão implementados no código; execução no ambiente real não foi testada nesta tarefa. |
+| Operar o painel (gestão e rotinas) | Na visão geral da organização, o bloco “Hoje” mostra por estabelecimento “Aberto agora - fecha HH:MM”, “Fechado - abre ter. 06:00” ou “Sem expediente cadastrado - Definir” e a próxima reserva de hoje ou “Sem reservas hoje”; “Precisa da sua atenção” não repete as solicitações (só no KPI), “Próximas reservas” agrupa Hoje/Amanhã/Esta semana sem coluna Status e “Estabelecimentos” mostra o status de hoje com Ativo/Inativo secundário. Na página do estabelecimento, o cabeçalho mostra o horário de funcionamento efetivo e “Editar expediente” abre “Quadras e agenda” no bloco “Horário de funcionamento (expediente e fechamentos)”; em `/admin/automation`, o estado do ciclo aparece antes das rotinas. | Código nesta branch (Q-190/#426); disponibilidade do painel no beta: **DESCONHECIDO**. Os dados de hoje vêm do servidor (`schedule_source`, `effective_hours`, `open_now`, `closes_at`, `next_open_at`, `next_booking_today`), pela mesma regra de expediente/agenda do app (ADR 0097). O painel é autenticado e não tem site público nem link de APK; em telas estreitas os cartões/tabelas viram blocos e as abas rolam na horizontal. |
 
 ## Como o matchmaking escolhe
 

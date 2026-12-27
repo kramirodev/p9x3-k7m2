@@ -48,6 +48,22 @@ export interface MemberListResponse {
   members: Member[];
 }
 
+export type VenueScheduleSource = "business_hours" | "availability" | "none";
+
+export interface EffectiveVenueHour {
+  weekday: number;
+  start_time: string;
+  end_time: string;
+}
+
+export interface NextBookingToday {
+  id: string;
+  starts_at: string;
+  ends_at: string;
+  space_id: string;
+  space_name: string;
+}
+
 export interface Venue {
   id: string;
   organization_id: string;
@@ -64,6 +80,12 @@ export interface Venue {
   geocoded_at: string | null;
   timezone: string;
   status: "active" | "inactive";
+  schedule_source: VenueScheduleSource;
+  effective_hours: EffectiveVenueHour[];
+  open_now: boolean;
+  closes_at: string | null;
+  next_open_at: string | null;
+  next_booking_today: NextBookingToday | null;
   created_at: string;
   updated_at: string;
 }
