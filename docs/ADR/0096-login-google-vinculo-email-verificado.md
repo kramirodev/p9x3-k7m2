@@ -1,9 +1,9 @@
 # ADR 0096 — Login com Google no Android, no painel web e vínculo por e-mail verificado
 
-- **Status:** decisão do dono registrada na issue #390 (Q-170); implementação no código com testes de backend/mobile; credenciais OAuth do Google Cloud/Render configuradas em 27/12 (fora do repositório) e redirect nativo/assetlinks ajustados na #414 (Q-178); login/cadastro com Google no painel web (Q-192/#442) implementado no código com testes de backend/web, dependente da variável pública `JOGA_GOOGLE_WEB_CLIENT_ID` e do redirect URI do painel no Google Cloud; validação em build próprio Android e em navegador real pendente.
-- **Data:** 2026-12-26 (atualizada em 2026-12-27, Q-178/#414 e Q-192/#442)
+- **Status:** decisão do dono registrada na issue #390 (Q-170); implementação no código com testes de backend/mobile; credenciais OAuth do Google Cloud/Render configuradas em 27/12 (fora do repositório) e redirect nativo/assetlinks ajustados na #414 (Q-178); login/cadastro com Google no painel web (Q-192/#442) implementado no código com testes de backend/web, dependente da variável pública `JOGA_GOOGLE_WEB_CLIENT_ID` e do redirect URI do painel no Google Cloud; login do app só para conta existente e cadastro separado via Google (Q-197/#453) implementados no backend com testes, com a parte mobile na Q-198; validação em build próprio Android e em navegador real pendente.
+- **Data:** 2026-12-26 (atualizada em 2026-12-27, Q-178/#414, Q-192/#442 e Q-197/#453)
 - **Decisores:** responsável pelo produto e equipe técnica.
-- **Relaciona:** ADR 0050 (credencial de e-mail e senha), ADR 0059 (sessão mobile), issues #390, #414 e #442, `docs/atual/`, `docs/legal/`.
+- **Relaciona:** ADR 0050 (credencial de e-mail e senha), ADR 0059 (sessão mobile), issues #390, #414, #442 e #453, `docs/atual/`, `docs/legal/`.
 
 ## Contexto
 
@@ -22,6 +22,13 @@ segredos ou tokens do Google. Em 27/12/2026 o dono pediu que o cadastro/entrada
 com Google existisse também no painel web autenticado (issue #442), com a
 mesma regra de conta do app.
 
+Em 27/12/2026 o dono confirmou uma mudança de fluxo no app (issue #453,
+Q-197): o login com Google **não cria mais conta automaticamente**. Se o
+e-mail verificado ainda não tem conta JOGA, o login responde que o cadastro é
+necessário e o app segue para a criação de conta (Q-198), mantendo o e-mail já
+verificado e perguntando o nome de exibição normalmente; a criação de conta
+com Google vira um endpoint próprio.
+
 ## Decisão
 
 1. **Fluxo do app (Android):** o aplicativo obtém um ID token do Google por
@@ -34,11 +41,22 @@ mesma regra de conta do app.
    `com.jogaapp.mobile:/oauthredirect`, mantendo o deep link `joga://`; o
    `assetlinks.json` do painel usa o pacote `com.jogaapp.mobile` e o SHA-256
    da chave de assinatura própria.
-2. **Contrato:** `POST /api/v1/auth/google` recebe `id_token` e os mesmos dados
-   opcionais de dispositivo/instalação do login por e-mail, e responde o mesmo
-   `TokenResponse` (access/refresh
-   tokens emitidos pelo `SessionService` existente). O token Google não é
-   devolvido, persistido nem registrado em log.
+2. **Contrato (Q-197/#453):** `POST /api/v1/auth/google` recebe `id_token` e os
+   mesmos dados opcionais de dispositivo/instalação do login por e-mail e
+   **autentica somente conta existente**, respondendo o mesmo `TokenResponse`
+   (access/refresh tokens emitidos pelo `SessionService` existente). Sem conta
+   para o e-mail verificado: com cadastro aberto/permitido responde
+   `409` com `detail.code = "google_signup_required"` (mensagem em pt-BR) e
+   não cria usuário; com cadastro fechado/desabilitado mantém
+   `403 signup_closed`/`email_registration_disabled`; conta restrita mantém
+   `403 account_restricted`. O novo `POST /api/v1/auth/google/register` recebe
+   `id_token`, `display_name` obrigatório (mesma política de nome do cadastro
+   por e-mail: 3 a 60 caracteres, alfabeto permitido, normalizado), os mesmos
+   dados de dispositivo e `referral_code` opcional (mesmas regras de
+   indicação do cadastro por e-mail), cria a conta verificada sem senha com o
+   `display_name` enviado pelo app e responde o mesmo `TokenResponse`; se a
+   conta já existir (duplo toque/corrida) faz **login idempotente** na mesma
+   conta. O token Google não é devolvido, persistido nem registrado em log.
 3. **Validação no servidor:** o backend valida o JWS com JWKS do Google por
    HTTPS (cache em memória com TTL e proteção contra atualização repetida):
    algoritmo `RS256`, `kid`/assinatura RSA, emissor
@@ -52,19 +70,24 @@ mesma regra de conta do app.
 4. **Vínculo e criação de conta:** o e-mail é normalizado (trim/minúsculas,
    domínio punycode; sem remover pontos/sufixos `+`). Se houver credencial
    `UserEmail` ativa para esse e-mail, o login entra na mesma conta existente,
-   sujeito a restrições/instalação, sem exigir `UserPassword`. Se não houver e
-   o cadastro estiver aberto e permitido, cria `User` ativo, `UserEmail`
-   verificado e `UserProfile` inicial (nome Google quando for válido), sem
-   senha; o usuário pode definir senha depois pelo fluxo de redefinição. Se o
-   cadastro estiver fechado/desabilitado, responde `403 signup_closed` ou
-   `403 email_registration_disabled`; conta suspensa/restrita responde
-   `403 account_restricted`. App e painel web usam o mesmo serviço de vínculo
-   (`backend/app/modules/identity/google_accounts.py`), sem duplicar regra.
+   sujeito a restrições/instalação, sem exigir `UserPassword`. No app, o login
+   não cria conta (ver item 2); a criação acontece só em
+   `POST /auth/google/register`, com o `display_name` informado pelo usuário
+   (não o nome do Google), criando `User` ativo, `UserEmail` verificado e
+   `UserProfile` inicial, sem senha; o usuário pode definir senha depois pelo
+   fluxo de redefinição. No painel web (Q-192), o vínculo/criação automática
+   pelo login continua como decidido naquela entrega. App e painel web usam o
+   mesmo serviço de vínculo (`backend/app/modules/identity/google_accounts.py`),
+   sem duplicar regra. Se o cadastro estiver fechado/desabilitado, responde
+   `403 signup_closed` ou `403 email_registration_disabled`; conta
+   suspensa/restrita responde `403 account_restricted`.
 5. **Sessão e auditoria:** emite e persiste a mesma sessão/refresh rotativo do
    login atual, registra eventos de segurança sem token/e-mail/CPF e aplica
-   limite de tentativas por IP. Nome de exibição do perfil Google pode ser
-   usado apenas como sugestão inicial; nenhum outro dado da conta Google é
-   solicitado e o backend não envia dados pessoais ao Google nesse fluxo.
+   limite de tentativas por IP (no app, o cadastro também respeita o limite
+   diário de cadastro por IP e o limite de resgate de indicação). No app, o
+   nome de exibição vem do `display_name` enviado no cadastro, não do perfil
+   Google; nenhum outro dado da conta Google é solicitado e o backend não envia
+   dados pessoais ao Google nesse fluxo.
 6. **Legal e escopo:** sem CNPJ; os documentos legais identificam o
    responsável/controlador pelos dados fornecidos (nome, CPF, endereço, CEP,
    e-mail). A designação de encarregado (DPO) permanece pendente de decisão.
@@ -122,3 +145,10 @@ mesma regra de conta do app.
   validação de ponta a ponta em navegador real depende de configurar o client
   ID Web no Render e os redirect URIs `/login` no Google Cloud; sem isso o
   botão não aparece e o endpoint responde `google_auth_disabled`.
+- No app (Q-197/#453), a criação de conta Google virou um passo explícito
+  (`POST /auth/google/register`) com o nome informado pelo usuário e paridade
+  de e-mail verificado, perfil, boas-vindas, indicação, auditoria e limites
+  com o cadastro por e-mail; o login (`POST /auth/google`) só entra em conta
+  existente e devolve `409 google_signup_required` quando o cadastro está
+  aberto. A tela/roteamento do app que usa esse contrato e o seletor nativo de
+  contas ficam na Q-198 (mobile, fora desta entrega); o painel web não mudou.

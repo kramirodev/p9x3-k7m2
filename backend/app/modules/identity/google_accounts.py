@@ -1,10 +1,13 @@
 """Vínculo de identidade Google validada a uma conta JOGA (ADR 0096).
 
-Serviço compartilhado entre o app (`POST /api/v1/auth/google`) e o painel web
+Serviço compartilhado entre o app (`POST /api/v1/auth/google` e
+`POST /api/v1/auth/google/register`) e o painel web
 (`POST /api/v1/auth/web/google`): o e-mail verificado já existente resolve para
 a mesma conta; se não existir e o cadastro permitir, cria conta ativa com
-e-mail verificado e perfil inicial, sem senha. O token Google nunca passa por
-aqui: os endpoints o validam antes e entregam somente e-mail/nome verificados.
+e-mail verificado e perfil inicial, sem senha. O login do app chama com
+`allow_registration=False` (não cria conta); o cadastro do app e o painel web
+permitem a criação. O token Google nunca passa por aqui: os endpoints o validam
+antes e entregam somente e-mail/nome verificados.
 """
 
 from __future__ import annotations
