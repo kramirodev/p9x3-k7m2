@@ -260,10 +260,10 @@ def test_falls_back_to_next_court_when_nearest_is_blocked(db_session: Session) -
     assert lobby.scheduled_start_at.replace(tzinfo=UTC) == SLOT
 
 
-def test_court_schedule_must_cover_the_exact_slot(db_session: Session) -> None:
+def test_without_business_hours_falls_back_to_court_agenda(db_session: Session) -> None:
     _, sport_format = make_format(db_session, team_size=1)
-    # Quadra só abre às 19h locais; o primeiro horário comum (18h) não serve,
-    # mas o próximo horário livre dela (19h locais = 22h UTC) forma o lobby.
+    # Sem expediente, vale a agenda da quadra: ela só abre às 19h locais; o
+    # primeiro horário comum (18h) não serve, mas 19h locais (22h UTC) forma.
     add_court(
         db_session,
         sport_format,
@@ -353,7 +353,7 @@ def test_business_hours_skips_slots_before_venue_opens(db_session: Session) -> N
     assert lobby.scheduled_start_at.replace(tzinfo=UTC) == datetime(2026, 11, 3, 22, 0, tzinfo=UTC)
 
 
-def test_business_hours_still_respect_court_agenda(db_session: Session) -> None:
+def test_business_hours_override_court_agenda_window(db_session: Session) -> None:
     _, sport_format = make_format(db_session, team_size=1)
     venue, _ = add_court(
         db_session,
@@ -361,7 +361,8 @@ def test_business_hours_still_respect_court_agenda(db_session: Session) -> None:
         start_time=time(20, 0),
         end_time=time(22, 0),
     )
-    # Expediente mais largo que a agenda da quadra: o horário é a interseção.
+    # Expediente (19h–22h) manda na disponibilidade: aceita 19h locais mesmo
+    # a agenda da quadra só começando às 20h (horário do local, não interseção).
     add_business_hours(db_session, venue.id, opens_at=time(19, 0), closes_at=time(22, 0))
     users = [add_player(db_session, sport_format.id) for _ in range(2)]
     enqueue(db_session, sport_format.id, users)
@@ -371,7 +372,45 @@ def test_business_hours_still_respect_court_agenda(db_session: Session) -> None:
     assert result.lobbies_formed == 1
     lobby = db_session.scalar(select(Lobby))
     assert lobby is not None
-    assert lobby.scheduled_start_at.replace(tzinfo=UTC) == datetime(2026, 11, 3, 23, 0, tzinfo=UTC)
+    assert lobby.scheduled_start_at.replace(tzinfo=UTC) == datetime(2026, 11, 3, 22, 0, tzinfo=UTC)
+
+
+def test_business_hours_override_keeps_private_court_price(
+    api: TestClient,
+    db_session: Session,
+) -> None:
+    _, sport_format = make_format(db_session, team_size=1)
+    venue, space = add_court(
+        db_session,
+        sport_format,
+        is_public=False,
+        price_cents=12_000,
+        start_time=time(9, 0),
+        end_time=time(18, 0),
+    )
+    # Expediente 08h–22h aceita 18h locais (fora da agenda 09h–18h), mas o
+    # preço/faixa da quadra particular continua vindo da agenda do espaço.
+    add_business_hours(db_session, venue.id, opens_at=time(8, 0), closes_at=time(22, 0))
+    users = [add_player(db_session, sport_format.id, court="PRIVATE_ONLY") for _ in range(2)]
+    enqueue(db_session, sport_format.id, users)
+
+    assert MatchmakingService(db_session).run_once(NOW).lobbies_formed == 1
+    lobby = db_session.scalar(select(Lobby))
+    assert lobby is not None
+    assert lobby.organization_venue_id == venue.id
+    assert lobby.venue_space_id == space.id
+    assert lobby.scheduled_start_at.replace(tzinfo=UTC) == datetime(2026, 11, 3, 21, 0, tzinfo=UTC)
+
+    response = api.get(
+        "/api/v1/matchmaking/queue",
+        headers=bearer(make_token(db_session, users[0])),
+    )
+    assert response.status_code == 200, response.text
+    court = response.json()["matched"][0]["lobby"]["court"]
+    assert court["is_public"] is False
+    assert court["price_cents"] == 12_000
+    assert court["venue_id"] == str(venue.id)
+    assert court["space_id"] == str(space.id)
 
 
 def test_without_compatible_court_queue_continues_and_user_can_leave(

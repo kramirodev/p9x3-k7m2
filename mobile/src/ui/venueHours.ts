@@ -1,10 +1,11 @@
 /**
  * Horários de funcionamento exibidos na vitrine e no detalhe da quadra.
  *
- * O servidor já envia o horário efetivo em `hours`: expediente comercial do
- * local quando cadastrado; sem expediente, a agenda semanal da quadra. Aqui
- * só normalizamos, removemos duplicatas e formatamos sob o rótulo único
- * "Horário de funcionamento".
+ * O servidor já envia o horário efetivo em `hours`: quando o local tem
+ * expediente comercial cadastrado, ele substitui a agenda semanal da quadra
+ * para disponibilidade; sem expediente, a agenda semanal da quadra é o
+ * fallback (Q-169/Q-177). Aqui só normalizamos, removemos duplicatas e
+ * formatamos sob o rótulo único "Horário de funcionamento".
  */
 
 export const VENUE_HOURS_LABEL = 'Horário de funcionamento';

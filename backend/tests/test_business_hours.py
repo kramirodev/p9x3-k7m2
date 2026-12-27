@@ -15,9 +15,14 @@ from app.modules.venues.business_hours import (
     business_deadline,
     business_hours_cover,
     effective_weekly_hours,
-    intersect_day_windows,
+    select_availability_price_row,
 )
-from app.modules.venues.models import VenueBusinessHour, VenueClosure, VenueSport
+from app.modules.venues.models import (
+    VenueAvailability,
+    VenueBusinessHour,
+    VenueClosure,
+    VenueSport,
+)
 from tests.helpers_results import make_user
 from tests.test_ticket_settlement import bearer, setup_context
 
@@ -96,7 +101,7 @@ def test_effective_weekly_hours_prefers_business_hours_and_falls_back_to_agenda(
     assert effective_weekly_hours([], []) == ()
 
 
-def test_business_hours_cover_and_intersect_day_windows() -> None:
+def test_business_hours_cover_and_price_row_selection() -> None:
     business = [
         VenueBusinessHour(
             organization_venue_id=uuid.uuid4(),
@@ -112,14 +117,51 @@ def test_business_hours_cover_and_intersect_day_windows() -> None:
     assert business_hours_cover(business, 2, time(17, 30), time(18, 30)) is False
     assert business_hours_cover(business, 2, time(9, 0), time(10, 0)) is False
     assert business_hours_cover(business, 3, time(12, 0), time(13, 0)) is False
-    # Recorte da agenda da quadra pelo expediente.
-    assert intersect_day_windows(time(17, 0), time(23, 0), 2, business) == (
-        (time(17, 0), time(18, 0)),
+
+    space_id = uuid.uuid4()
+    morning = VenueAvailability(
+        venue_space_id=space_id,
+        weekday=2,
+        start_time=time(9, 0),
+        end_time=time(12, 0),
+        price_cents=10_000,
+        slot_minutes=60,
     )
-    assert intersect_day_windows(time(17, 0), time(23, 0), 2, []) == ((time(17, 0), time(23, 0)),)
-    assert intersect_day_windows(time(19, 0), time(23, 0), 2, business) == ()
-    assert intersect_day_windows(time(8, 0), time(12, 0), 2, business) == (
-        (time(10, 0), time(12, 0)),
+    evening = VenueAvailability(
+        venue_space_id=space_id,
+        weekday=2,
+        start_time=time(12, 0),
+        end_time=time(18, 0),
+        price_cents=15_000,
+        slot_minutes=60,
+    )
+    rows = [evening, morning]
+    # Sem expediente, a agenda precisa cobrir a janela inteira.
+    assert select_availability_price_row(rows, 2, time(10, 0), time(11, 0)) is morning
+    assert select_availability_price_row(rows, 2, time(17, 0), time(18, 0)) is evening
+    assert select_availability_price_row(rows, 2, time(17, 30), time(18, 30)) is None
+    assert select_availability_price_row(rows, 3, time(10, 0), time(11, 0)) is None
+    # Com expediente, a agenda serve só para preço/faixa: fora da agenda usa a
+    # faixa vigente no início ou a primeira faixa do dia.
+    assert (
+        select_availability_price_row(rows, 2, time(10, 0), time(11, 0), require_time_cover=False)
+        is morning
+    )
+    assert (
+        select_availability_price_row(rows, 2, time(19, 0), time(20, 0), require_time_cover=False)
+        is evening
+    )
+    assert (
+        select_availability_price_row(rows, 2, time(8, 0), time(9, 0), require_time_cover=False)
+        is morning
+    )
+    assert (
+        select_availability_price_row(rows, 2, time(13, 0), time(14, 0), require_time_cover=False)
+        is evening
+    )
+    assert (
+        select_availability_price_row(rows, 3, time(13, 0), time(14, 0), require_time_cover=False)
+        is None
     )
 
 
