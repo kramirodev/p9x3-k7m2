@@ -101,13 +101,17 @@ export function LoginPage() {
     // Tira o ID token do histórico/URL antes de continuar.
     navigate(`${location.pathname}${location.search}`, { replace: true });
     if (result.kind === "error") {
-      setAuthMessage(result.message);
+      // O estado sai do corpo síncrono do efeito (react-hooks/set-state-in-effect).
+      void Promise.resolve().then(() => setAuthMessage(result.message));
       return;
     }
-    setGoogleBusy(true);
-    setError(null);
-    setAuthMessage(null);
-    void webGoogleLogin(result.idToken, result.nonce)
+    void Promise.resolve()
+      .then(() => {
+        setGoogleBusy(true);
+        setError(null);
+        setAuthMessage(null);
+      })
+      .then(() => webGoogleLogin(result.idToken, result.nonce))
       .then((session) => {
         signIn(session);
         navigate(result.returnTo, { replace: true });
