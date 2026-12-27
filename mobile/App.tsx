@@ -68,6 +68,7 @@ import {
 } from './src/ui/navigationMotion';
 import { entranceScreens } from './src/screens/entrance';
 import { emailScreens } from './src/screens/email';
+import { googleScreens } from './src/screens/google';
 import { coreScreens } from './src/screens/core';
 import { exploreScreens } from './src/screens/explore';
 import { venueScreens } from './src/screens/venues';
@@ -153,6 +154,7 @@ function loadNotificationsModule(): Promise<NotificationsModule | null> {
 const ALL_SCREENS: ScreenDef[] = [
   ...entranceScreens,
   ...emailScreens,
+  ...googleScreens,
   ...coreScreens,
   ...exploreScreens,
   ...venueScreens,

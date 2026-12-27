@@ -550,6 +550,26 @@ export const api = {
         headers: await installationHeaders(),
       });
     },
+    async googleRegister(
+      idToken: string,
+      displayName: string,
+      device?: { name: string; platform: string },
+      referral?: { code?: string | null; installationId?: string | null },
+    ) {
+      const code = referral?.code?.trim();
+      const installationId = referral?.installationId?.trim();
+      return call<Tokens>('/auth/google/register', {
+        method: 'POST',
+        body: {
+          id_token: idToken,
+          display_name: displayName.trim(),
+          ...(device ? { device_name: device.name, platform: device.platform } : {}),
+          ...(code ? { referral_code: code } : {}),
+          ...(installationId ? { installation_id: installationId } : {}),
+        },
+        headers: await installationHeaders(),
+      });
+    },
     async passwordReset(challengeId: string, email: string, newPassword: string) {
       return call<{ status: string }>('/auth/email/password/reset', {
         method: 'POST',

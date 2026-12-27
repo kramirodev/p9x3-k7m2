@@ -16,6 +16,7 @@
         }
       ],
       "expo-font",
+      "@react-native-google-signin/google-signin",
       [
         "expo-media-library",
         {
