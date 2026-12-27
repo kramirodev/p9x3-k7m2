@@ -6,6 +6,7 @@ import type {
   Badge,
   BookableVenueDetail,
   BookableVenuePage,
+  VenueAvailability,
   Booking,
   BillingCatalog,
   BootstrapView,
@@ -789,6 +790,7 @@ export const api = {
         page?: number;
         pageSize?: number;
         city?: string | null;
+        q?: string | null;
         formatId?: string | null;
         sportId?: string | null;
         covered?: boolean | null;
@@ -800,6 +802,7 @@ export const api = {
           page: options.page ?? 1,
           page_size: options.pageSize ?? 20,
           ...(options.city ? { city: options.city } : {}),
+          ...(options.q ? { q: options.q } : {}),
           ...(options.formatId ? { format_id: options.formatId } : {}),
           ...(options.sportId ? { sport_id: options.sportId } : {}),
           ...(options.covered !== undefined && options.covered !== null
@@ -813,6 +816,15 @@ export const api = {
     bookableVenue(token: string, venueId: string) {
       return call<BookableVenueDetail>(
         `/discovery/bookable-venues/${encodeURIComponent(venueId)}`,
+        { token },
+      );
+    },
+    bookableVenueAvailability(token: string, venueId: string, from?: string, to?: string) {
+      return call<VenueAvailability>(
+        `/discovery/bookable-venues/${encodeURIComponent(venueId)}/availability${qs({
+          ...(from ? { from } : {}),
+          ...(to ? { to } : {}),
+        })}`,
         { token },
       );
     },

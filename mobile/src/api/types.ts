@@ -147,11 +147,12 @@ export type BookableVenue = {
   id: string;
   organization_id: string;
   name: string;
-  city: string;
-  state: string;
+  neighborhood: string | null;
+  city: string | null;
+  state: string | null;
   address_line: string | null;
-  latitude: number;
-  longitude: number;
+  latitude: number | null;
+  longitude: number | null;
   timezone: string;
   covered: boolean;
   is_public?: boolean;
@@ -165,6 +166,10 @@ export type BookableVenue = {
   photo_url: string | null;
   /** Horário efetivo: expediente do local quando existe; senão, agenda das quadras. */
   hours?: BookableVenueHour[];
+  /** Status real calculado no servidor no fuso da quadra. */
+  open_now: boolean;
+  closes_at: string | null;
+  next_open_at: string | null;
 };
 
 export type BookableVenuePage = {
@@ -201,7 +206,7 @@ export type BookableVenueNextSlot = {
   starts_at: string;
   ends_at: string;
   price_cents: number;
-  band_code: string;
+  band_code: string | null;
 };
 
 export type BookableVenueFormat = {
@@ -223,6 +228,7 @@ export type BookableVenueSport = {
 export type BookableVenueSpace = {
   id: string;
   name: string;
+  description?: string | null;
   is_covered: boolean;
   sports: BookableVenueSport[];
   availability: BookableVenueAvailability[];
@@ -233,12 +239,56 @@ export type BookableVenueDetail = {
   id: string;
   organization_id: string;
   name: string;
+  neighborhood: string | null;
+  city: string | null;
+  state: string | null;
+  address_line: string | null;
+  latitude: number | null;
+  longitude: number | null;
   timezone: string;
   is_public?: boolean;
   photos: BookableVenuePhoto[];
   spaces: BookableVenueSpace[];
   /** Horário efetivo: expediente do local quando existe; senão, agenda das quadras. */
   hours?: BookableVenueHour[];
+  /** Status real calculado no servidor no fuso da quadra. */
+  open_now: boolean;
+  closes_at: string | null;
+  next_open_at: string | null;
+};
+
+export type VenueAvailabilityWindow = {
+  start: string;
+  end: string;
+};
+
+export type VenueAvailabilitySlot = {
+  starts_at: string;
+  ends_at: string;
+  price_cents: number;
+  band_code: string | null;
+  available: boolean;
+};
+
+export type VenueAvailabilityDay = {
+  /** Data local da quadra no formato `YYYY-MM-DD`. */
+  date: string;
+  windows: VenueAvailabilityWindow[];
+  slots: VenueAvailabilitySlot[];
+};
+
+export type VenueSpaceAvailability = {
+  space_id: string;
+  name: string;
+  days: VenueAvailabilityDay[];
+};
+
+export type VenueAvailability = {
+  venue_id: string;
+  timezone: string;
+  from: string;
+  to: string;
+  spaces: VenueSpaceAvailability[];
 };
 
 export type QueueMode = 'casual' | 'ranked';
