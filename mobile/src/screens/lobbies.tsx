@@ -3,10 +3,8 @@ import { Pressable, View } from 'react-native';
 
 import { api, ApiError } from '../api/client';
 import type {
-  ClosedLobbyCourt,
   ClosedLobbyDetail,
   ClosedLobbyJoinRequest,
-  ClosedLobbyPoll,
   ClosedLobbySuggestion,
   ClosedLobbySummary,
   Sport,
@@ -53,16 +51,10 @@ import {
   pendingInvitesForLobby,
 } from '../state/lobbyInvites';
 import { playerHandle } from '../state/socialState';
-import {
-  chosenCourtFromLobbyCourt,
-  lobbyCourtCta,
-  lobbyCourtHint,
-  lobbyCourtStage,
-} from '../state/lobbyCourt';
+import { lobbyFormatLabel } from '../state/lobbyCourt';
 import { useScreenFocus } from '../state/useScreenFocus';
 import type { ScreenDef } from './types';
 import { shortDateTime } from '../ui/datetime';
-import { CourtInfoCard } from '../ui/CourtInfoCard';
 import { DateField } from '../ui/DateField';
 import { SectionTitle } from '../ui/editorial';
 import { SkeletonSwap } from '../ui/SkeletonTransition';
@@ -91,7 +83,7 @@ import {
 import { Text } from '../ui/text';
 import { displayFamily } from '../ui/theme';
 import { normalizeTime, TimeField } from '../ui/TimeField';
-import { LobbyCourtScreen } from './lobbyCourt';
+import { LobbyCourtBlock, LobbyCourtScreen } from './lobbyCourt';
 
 const PAGE_SIZE = LOBBY_PAGE_SIZE;
 
@@ -1219,11 +1211,9 @@ export function LobbiesScreen({
 export function LobbyViewScreen() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { session, invites, refreshLobbyKeys, matches, loadMatches } = useApp();
+  const { session, invites, refreshLobbyKeys } = useApp();
   const lobbyId = typeof nav.params.lobbyId === 'string' ? nav.params.lobbyId : '';
   const [detail, setDetail] = useState<ClosedLobbyDetail | null>(null);
-  const [poll, setPoll] = useState<ClosedLobbyPoll | null>(null);
-  const [court, setCourt] = useState<ClosedLobbyCourt | null>(null);
   const [requests, setRequests] = useState<ClosedLobbyJoinRequest[]>([]);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState<string | null>(null);
@@ -1245,11 +1235,9 @@ export function LobbyViewScreen() {
       }
       setError(null);
       try {
-        const [lobby, joinRequests, pollResult, courtResult] = await Promise.all([
+        const [lobby, joinRequests] = await Promise.all([
           api.closedLobbies.get(session.accessToken, lobbyId),
           api.closedLobbies.joinRequests(session.accessToken, lobbyId).catch(() => []),
-          api.closedLobbies.poll(session.accessToken, lobbyId).catch(() => null),
-          api.closedLobbies.court(session.accessToken, lobbyId).catch(() => null),
         ]);
         if (seq !== sequence.current) {
           return;
@@ -1260,8 +1248,6 @@ export function LobbyViewScreen() {
           forgetLobbyForUser(session.userId, lobby.id);
         }
         setDetail(lobby);
-        setPoll(pollResult);
-        setCourt(courtResult);
         setRequests(joinRequests);
         setStatus('ready');
       } catch (caught) {
@@ -1284,12 +1270,6 @@ export function LobbyViewScreen() {
   useScreenFocus('lobby-view', () => {
     void load(true);
   });
-
-  useEffect(() => {
-    if (court?.status === 'CONFIRMED' && session) {
-      void loadMatches({ force: true });
-    }
-  }, [court?.status, loadMatches, session]);
 
   const runAction = async (key: string, actionFn: () => Promise<unknown>, success: string) => {
     if (!session || action) {
@@ -1364,19 +1344,7 @@ export function LobbyViewScreen() {
   const showInviteSection =
     detail.queue_join_mode === 'CLOSED' && (canInviteFriends || lobbyInvites.length > 0);
   const canJoin = !isMember && detail.status === 'OPEN' && detail.spots_left > 0;
-  const tickets =
-    detail.court_type === 'PRIVATE'
-      ? detail.tickets_required_min != null
-        ? `${detail.tickets_required_min} ingressos (saldo verificado, não consumido)`
-        : 'Mínimo não informado'
-      : 'Quadra pública · sem ingressos';
-  const courtStage = lobbyCourtStage({ lobbyStatus: detail.status, poll, court });
-  const chosenCourt = chosenCourtFromLobbyCourt(court);
-  const confirmedMatch =
-    court?.status === 'CONFIRMED'
-      ? matches.find((item) => item.closed_lobby_id === detail.id)
-      : undefined;
-  const showCourtSection = (isOwner || isMember) && detail.status !== 'CANCELLED';
+  const showCourtSection = isOwner || isMember;
 
   return (
     <Page brandHeader title="Lobby">
@@ -1413,7 +1381,7 @@ export function LobbyViewScreen() {
               includeFontPadding: false,
             }}
           >
-            {`${detail.sport.name} ${detail.format.name}`}
+            {lobbyFormatLabel(detail.sport.name, detail.format.name)}
           </Text>
           <Txt variant="tiny">
             {`${shortDateTime(detail.scheduled_start_at)} · ${detail.duration_minutes} min · ${lobbySpotsLabel(
@@ -1423,59 +1391,18 @@ export function LobbyViewScreen() {
         </View>
 
         <Card tone="flat" padding={14}>
-          <Kv label="Quadra" value={lobbyCourtLabel(detail.court_type)} />
           <Kv label="Nível" value={lobbyLevelLabel(detail.level)} />
-          <Kv label="Jogadores" value={`${detail.participant_count} de ${detail.max_players}`} />
           <Kv label="Mínimo" value={`${detail.min_players} jogadores`} />
-          <Kv label="Dono" value={playerHandle(detail.owner.display_name, detail.owner.tag)} />
-          <Kv label="Ingressos" value={tickets} />
-          <Kv label="Fim" value={shortDateTime(detail.scheduled_end_at)} />
         </Card>
 
         {showCourtSection ? (
-          <View style={{ gap: 10 }}>
-            {chosenCourt ? (
-              <>
-                <CourtInfoCard
-                  court={chosenCourt}
-                  startsAt={detail.scheduled_start_at}
-                  endsAt={detail.scheduled_end_at}
-                  token={session.accessToken}
-                />
-                <Txt variant="tiny">{lobbyCourtHint(courtStage, isOwner)}</Txt>
-                {courtStage === 'confirmed' && confirmedMatch ? (
-                  <Btn
-                    tone="primary"
-                    onPress={() => nav.go('match-detail', { matchId: confirmedMatch.id })}
-                  >
-                    Ver partida
-                  </Btn>
-                ) : null}
-                <Btn tone="ghost" onPress={() => nav.go('lobby-court', { lobbyId: detail.id })}>
-                  {courtStage === 'confirmed' || courtStage === 'court_pending'
-                    ? 'Ver votação e quadra'
-                    : 'Ver detalhes da quadra'}
-                </Btn>
-              </>
-            ) : (
-              <>
-                <SectionTitle>Quadra do lobby</SectionTitle>
-                <Txt variant="sub">
-                  {courtStage === 'no_poll' && isOwner && detail.participant_count < 2
-                    ? 'Convide pelo menos mais 1 participante para abrir a votação.'
-                    : lobbyCourtHint(courtStage, isOwner)}
-                </Txt>
-                {courtStage === 'no_poll' && isOwner && detail.participant_count < 2 ? null : (
-                  <Btn
-                    tone={courtStage === 'no_poll' && !isOwner ? 'ghost' : 'primary'}
-                    onPress={() => nav.go('lobby-court', { lobbyId: detail.id })}
-                  >
-                    {lobbyCourtCta(courtStage, isOwner, poll?.viewer.can_vote ?? false)}
-                  </Btn>
-                )}
-              </>
-            )}
-          </View>
+          <LobbyCourtBlock
+            lobbyId={detail.id}
+            detail={detail}
+            onLobbyChange={() => {
+              void load(true);
+            }}
+          />
         ) : null}
 
         {isOwner && pendingRequests.length ? (
