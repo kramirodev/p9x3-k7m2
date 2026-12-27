@@ -150,7 +150,37 @@ def test_create_closed_lobby_is_free_without_pass(api: TestClient, db_session: S
 
     assert response.status_code == 201, response.text
     assert response.json()["queue_join_mode"] == "CLOSED"
+    assert response.json()["duration_minutes"] == 60
+    start = datetime.fromisoformat(str(response.json()["scheduled_start_at"]))
+    end = datetime.fromisoformat(str(response.json()["scheduled_end_at"]))
+    assert end - start == timedelta(minutes=60)
     assert db_session.scalar(select(func.count()).select_from(ClosedLobby)) == 1
+
+
+def test_closed_lobby_duration_is_fixed_at_60(api: TestClient, db_session: Session) -> None:
+    _, sport_format = make_format(db_session)
+    _, token = make_user(db_session)
+
+    for minutes in (30, 61, 90, 120):
+        refused = api.post(
+            "/api/v1/closed-lobbies",
+            headers=bearer(token),
+            json=create_body(sport_format, duration_minutes=minutes),
+        )
+        assert refused.status_code == 422, refused.text
+        assert error_code(refused) == "invalid_duration"
+    assert db_session.scalar(select(func.count()).select_from(ClosedLobby)) == 0
+
+    accepted = api.post(
+        "/api/v1/closed-lobbies",
+        headers=bearer(token),
+        json=create_body(sport_format, duration_minutes=60),
+    )
+    assert accepted.status_code == 201, accepted.text
+    assert accepted.json()["duration_minutes"] == 60
+    start = datetime.fromisoformat(str(accepted.json()["scheduled_start_at"]))
+    end = datetime.fromisoformat(str(accepted.json()["scheduled_end_at"]))
+    assert end - start == timedelta(minutes=60)
 
 
 def test_expired_pass_does_not_block_closed_lobby(api: TestClient, db_session: Session) -> None:

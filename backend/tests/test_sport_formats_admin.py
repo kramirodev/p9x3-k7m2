@@ -100,7 +100,7 @@ def test_edit_format_allowed_fields_and_audit(client: TestClient, db_session: Se
         headers=headers,
         json={
             "name": "Futsal adulto",
-            "duration_minutes": 50,
+            "duration_minutes": 60,
             "period_count": 2,
             "score_model": "goals",
             "positions": ["goleiro", "ala", "pivo"],
@@ -110,7 +110,10 @@ def test_edit_format_allowed_fields_and_audit(client: TestClient, db_session: Se
     assert updated.status_code == 200, updated.text
     body = updated.json()
     assert body["name"] == "Futsal adulto"
-    assert body["duration_minutes"] == 50
+    assert body["duration_minutes"] == 60
+    stored = db_session.get(SportFormat, UUID(str(format_id)))
+    assert stored is not None
+    assert (stored.play_minutes, stored.break_minutes, stored.duration_minutes) == (60, 0, 60)
     assert body["period_count"] == 2
     assert body["score_model"] == "goals"
     assert body["positions"] == ["goleiro", "ala", "pivo"]
@@ -237,7 +240,7 @@ def test_add_format_with_price_appears_in_public_catalog(
             "slug": "futsal-4x4",
             "name": "Futsal 4x4",
             "team_size": 4,
-            "duration_minutes": 50,
+            "duration_minutes": 60,
             "period_count": 1,
             "score_model": "goals",
             "positions": ["goleiro", "fixo", "ala", "pivo"],
@@ -365,7 +368,7 @@ def test_adding_format_publishes_inactive_sport(
             "slug": "futsal-4x4",
             "name": "Futsal 4x4",
             "team_size": 4,
-            "duration_minutes": 50,
+            "duration_minutes": 60,
             "period_count": 1,
             "score_model": "goals",
             "positions": ["goleiro", "fixo", "ala", "pivo"],
@@ -436,3 +439,62 @@ def test_deactivated_sport_stays_hidden_with_active_formats(
     assert deactivated.json()["formats"][0]["active"] is True
     public = api.get("/api/v1/catalog/sports").json()["sports"]
     assert public == []
+
+
+def test_format_duration_is_fixed_at_60(client: TestClient, db_session: Session) -> None:
+    admin_id, headers = admin_setup(db_session)
+    api = api_client(client, db_session, admin_id=admin_id)
+    sport = create_sport(api, headers)
+    format_id = sport["formats"][0]["id"]
+    assert sport["formats"][0]["duration_minutes"] == 60
+    stored = db_session.get(SportFormat, UUID(str(format_id)))
+    assert stored is not None
+    assert (stored.play_minutes, stored.break_minutes, stored.duration_minutes) == (60, 0, 60)
+
+    refused_create = api.post(
+        "/api/v1/admin/sports",
+        headers=headers,
+        json={
+            "slug": "futevolei",
+            "name": "Futevôlei",
+            "icon_key": "icon-sport-futevolei-3x3",
+            "sort_order": 20,
+            "formats": [
+                {
+                    "slug": "futevolei-3x3",
+                    "name": "Futevôlei 3x3",
+                    "team_size": 3,
+                    "duration_minutes": 45,
+                    "period_count": 1,
+                    "score_model": "sets_points",
+                    "positions": [],
+                }
+            ],
+            "reason": "duração fora da regra",
+        },
+    )
+    assert refused_create.status_code == 422
+
+    refused_patch = api.patch(
+        f"/api/v1/admin/sports/futsal/formats/{format_id}",
+        headers=headers,
+        json={"duration_minutes": 90, "reason": "duração fora da regra"},
+    )
+    assert refused_patch.status_code == 422
+
+    added = api.post(
+        "/api/v1/admin/sports/futsal/formats",
+        headers=headers,
+        json={
+            "slug": "futsal-4x4",
+            "name": "Futsal 4x4",
+            "team_size": 4,
+            "duration_minutes": 60,
+            "period_count": 1,
+            "score_model": "goals",
+            "positions": [],
+            "reason": "formato 60 min",
+        },
+    )
+    assert added.status_code == 422  # preço ainda não configurado para 4x4
+    assert added.json() == {"detail": {"code": "pricing_not_configured"}}

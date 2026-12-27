@@ -27,6 +27,8 @@ from app.modules.visual.models import VisualCatalogItem
 
 SPORT_SLUG_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 SCORE_MODELS = ("sets_points", "goals")
+# Duração única de toda sessão no JOGA (Q-193/#444): 60 minutos fixos.
+FORMAT_DURATION_MINUTES = 60
 
 
 class SportError(Exception):
@@ -113,7 +115,7 @@ def _build_format(sport_id: uuid.UUID, spec: FormatInput) -> SportFormat:
         raise InvalidSport
     if spec.team_size <= 0 or spec.team_size > 20:
         raise InvalidSport
-    if spec.duration_minutes <= 0 or spec.duration_minutes > 240:
+    if spec.duration_minutes != FORMAT_DURATION_MINUTES:
         raise InvalidSport
     if spec.period_count <= 0 or spec.period_count > 20:
         raise InvalidSport
@@ -133,9 +135,9 @@ def _build_format(sport_id: uuid.UUID, spec: FormatInput) -> SportFormat:
         team_size=spec.team_size,
         players_per_team=players,
         total_participants=spec.team_size * 2,
-        play_minutes=spec.duration_minutes,
+        play_minutes=FORMAT_DURATION_MINUTES,
         break_minutes=0,
-        duration_minutes=spec.duration_minutes,
+        duration_minutes=FORMAT_DURATION_MINUTES,
         period_count=spec.period_count,
         score_model=spec.score_model,
         positions=[position.strip() for position in spec.positions],
@@ -331,15 +333,15 @@ def update_format(
             row.name = clean
 
     if duration_minutes is not None:
-        if duration_minutes <= 0 or duration_minutes > 240:
+        if duration_minutes != FORMAT_DURATION_MINUTES:
             raise InvalidFormat
-        if duration_minutes != row.duration_minutes:
+        if row.duration_minutes != FORMAT_DURATION_MINUTES:
             changed["duration_minutes"] = {
                 "before": row.duration_minutes,
-                "after": duration_minutes,
+                "after": FORMAT_DURATION_MINUTES,
             }
-            row.duration_minutes = duration_minutes
-            row.play_minutes = duration_minutes
+            row.duration_minutes = FORMAT_DURATION_MINUTES
+            row.play_minutes = FORMAT_DURATION_MINUTES
             row.break_minutes = 0
 
     if period_count is not None:

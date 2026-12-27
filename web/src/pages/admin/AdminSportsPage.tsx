@@ -46,7 +46,6 @@ interface FormatDraft {
   name: string;
   slug: string;
   team_size: string;
-  duration_minutes: string;
   periods: string;
   score_model: string;
   positions: string;
@@ -54,6 +53,9 @@ interface FormatDraft {
   existing: boolean;
   in_use: boolean;
 }
+
+/** Duração única de toda sessão (Q-193/#444): 60 minutos fixos. */
+const SESSION_DURATION_MINUTES = 60;
 
 interface SportDraft {
   name: string;
@@ -121,7 +123,6 @@ function makeFormatDraft(teamSize = "5"): FormatDraft {
     name: "",
     slug: "",
     team_size: teamSize,
-    duration_minutes: "60",
     periods: "1",
     score_model: "sets_points",
     positions: "",
@@ -151,7 +152,6 @@ function toFormatDraft(format: AdminSportFormat): FormatDraft {
     name: format.name,
     slug: format.slug,
     team_size: String(format.team_size),
-    duration_minutes: String(format.duration_minutes),
     periods: String(format.period_count),
     score_model: format.score_model,
     positions: format.positions.join(", "),
@@ -255,14 +255,6 @@ function validateSportDraft(
     const teamSizeError = positiveIntegerError(teamSize, 1, 20, "o número de jogadores por equipe");
     if (teamSizeError) errors[`${prefix}-team-size`] = teamSizeError;
 
-    const durationError = positiveIntegerError(
-      Number(format.duration_minutes),
-      5,
-      240,
-      "a duração",
-    );
-    if (durationError) errors[`${prefix}-duration`] = durationError;
-
     const periodsError = positiveIntegerError(
       Number(format.periods),
       1,
@@ -301,7 +293,7 @@ function validateSportDraft(
         slug: format.slug.trim().toLowerCase(),
         team_size: Number(format.team_size),
         players_per_team: Number(format.team_size),
-        duration_minutes: Number(format.duration_minutes),
+        duration_minutes: SESSION_DURATION_MINUTES,
         period_count: Number(format.periods),
         score_model: format.score_model,
         positions: parsePositions(format.positions),
@@ -1118,16 +1110,9 @@ export function AdminSportsPage() {
                         <TextField
                           id={`sport-format-${index}-duration`}
                           label="Duração (min)"
-                          type="number"
-                          min={5}
-                          max={240}
-                          value={format.duration_minutes}
-                          onChange={(event) =>
-                            updateFormat(index, { duration_minutes: event.target.value })
-                          }
-                          error={errors[`sport-format-${index}-duration`]}
-                          disabled={formMode === "edit"}
-                          required
+                          value={String(SESSION_DURATION_MINUTES)}
+                          readOnly
+                          hint="Fixa em 60 minutos."
                         />
                         <TextField
                           id={`sport-format-${index}-periods`}
@@ -1268,7 +1253,6 @@ export function AdminSportsPage() {
             </div>
             {draft.formats.map((format, index) => {
               const team = Number(format.team_size);
-              const duration = Number(format.duration_minutes);
               const periods = Number(format.periods);
               const positions = parsePositions(format.positions);
               return (
@@ -1287,7 +1271,7 @@ export function AdminSportsPage() {
                     ) : (
                       "Equipe a definir"
                     )}
-                    {Number.isFinite(duration) && duration > 0 ? ` · ${duration} min` : ""}
+                    {` · ${SESSION_DURATION_MINUTES} min`}
                     {Number.isFinite(periods) && periods > 0 ? ` · ${periods} período(s)` : ""}
                   </small>
                   {positions.length > 0 ? (

@@ -103,7 +103,7 @@ class AvailabilityCreate(BaseModel):
     start_time: time
     end_time: time
     price_cents: int = Field(ge=0, le=100_000_000)
-    slot_minutes: int = Field(default=60, ge=15, le=240)
+    slot_minutes: int = Field(default=60, ge=60, le=60)
 
 
 class AvailabilityUpdate(BaseModel):
@@ -111,7 +111,7 @@ class AvailabilityUpdate(BaseModel):
     start_time: time | None = None
     end_time: time | None = None
     price_cents: int | None = Field(default=None, ge=0, le=100_000_000)
-    slot_minutes: int | None = Field(default=None, ge=15, le=240)
+    slot_minutes: int | None = Field(default=None, ge=60, le=60)
 
 
 class AvailabilityView(BaseModel):

@@ -23,7 +23,6 @@ import {
   moneyInputFromCents,
   moneyToCents,
   normalizeWhitespace,
-  positiveIntegerError,
   textError,
   timeRangeError,
 } from "../../lib/validation";
@@ -58,12 +57,14 @@ const INITIAL_SPACE = {
   status: "active" as "active" | "inactive",
 };
 
+/** Duração única de toda sessão (Q-193/#444): 60 minutos fixos. */
+const SESSION_DURATION_MINUTES = 60;
+
 const INITIAL_WINDOW = {
   weekday: 1,
   startTime: "08:00",
   endTime: "22:00",
   price: "",
-  slotMinutes: "60",
 };
 
 const INITIAL_HOURS = { weekday: 1, opensAt: "06:00", closesAt: "23:00" };
@@ -387,7 +388,6 @@ export function AdminVenueDetailPage() {
       startTime: clock(item.start_time),
       endTime: clock(item.end_time),
       price: moneyInputFromCents(item.price_cents),
-      slotMinutes: String(item.slot_minutes),
     });
     setWindowReason("");
     setWindowErrors({});
@@ -414,13 +414,6 @@ export function AdminVenueDetailPage() {
       });
       if (priceError) next.price = priceError;
     }
-    const slotError = positiveIntegerError(
-      Number(windowDraft.slotMinutes),
-      15,
-      240,
-      "a duração da vaga",
-    );
-    if (slotError) next.slot = slotError;
     const reasonError = textError(windowReason, { label: "o motivo", min: 3, max: 500 });
     if (reasonError) next.reason = reasonError;
     if (Object.keys(next).length > 0) {
@@ -429,9 +422,7 @@ export function AdminVenueDetailPage() {
         ? "admin-window-start"
         : next.price
           ? "admin-window-price"
-          : next.slot
-            ? "admin-window-slot"
-            : "admin-window-reason";
+          : "admin-window-reason";
       document.getElementById(first)?.focus();
       return;
     }
@@ -442,7 +433,7 @@ export function AdminVenueDetailPage() {
       start_time: `${windowDraft.startTime}:00`,
       end_time: `${windowDraft.endTime}:00`,
       price_cents: isPublicVenue ? 0 : (moneyToCents(windowDraft.price) ?? 0),
-      slot_minutes: Number(windowDraft.slotMinutes),
+      slot_minutes: SESSION_DURATION_MINUTES,
       reason: windowReason.trim(),
     });
   }
@@ -1049,19 +1040,9 @@ export function AdminVenueDetailPage() {
                       <TextField
                         id="admin-window-slot"
                         label="Duração da vaga (min)"
-                        type="number"
-                        min={15}
-                        max={240}
-                        step={5}
-                        value={windowDraft.slotMinutes}
-                        onChange={(event) =>
-                          setWindowDraft((current) => ({
-                            ...current,
-                            slotMinutes: event.target.value,
-                          }))
-                        }
-                        error={windowErrors.slot}
-                        required
+                        value={String(SESSION_DURATION_MINUTES)}
+                        readOnly
+                        hint="Fixa em 60 minutos."
                       />
                     </div>
                     <div className="form-row">

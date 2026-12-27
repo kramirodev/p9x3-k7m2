@@ -59,13 +59,12 @@ import {
   trailSummary,
 } from '../state/trailSummary';
 import {
-  LOBBY_DURATION_CHIPS,
+  LOBBY_DURATION_MINUTES,
   LOBBY_ENTRY_OPTIONS,
   LOBBY_NARROW_WIDTH_DP,
   LOBBY_TIME_ROUND_MINUTES,
   lobbyCreateCtaLabel,
   lobbyCreateSummary,
-  lobbyEffectiveDurationMinutes,
   lobbyEntryCostLabel,
   lobbyEntryLocked,
   lobbyFormatSummary,
@@ -2016,8 +2015,6 @@ function LobbyCreate() {
   const [formatId, setFormatId] = useState('');
   const [date, setDate] = useState(initialSlot.date);
   const [time, setTime] = useState(initialSlot.time);
-  const [durationChoice, setDurationChoice] = useState<number | 'custom' | null>(null);
-  const [customDuration, setCustomDuration] = useState('');
   const [level, setLevel] = useState<LobbyLevelChoice>('');
   const [entry, setEntry] = useState<LobbyEntryMode>('invited');
   const [busy, setBusy] = useState(false);
@@ -2074,18 +2071,12 @@ function LobbyCreate() {
   // vira "sem chaves": o servidor responde com lobby_key_required se precisar.
   // Com o Passe de Elite ativo, os modos de fila não consomem chave.
   const keyLocked = keyBalanceKnown && !hasKeys && !passCoversLobby;
-  const durationMinutes = lobbyEffectiveDurationMinutes({
-    choice: durationChoice,
-    customMinutes: customDuration,
-    formatDefaultMinutes: activeFormat?.duration_minutes,
-  });
-  const scheduleLabel = lobbyScheduleLabel(time, durationMinutes);
+  const scheduleLabel = lobbyScheduleLabel(time);
   const summary = lobbyCreateSummary({
     sportName: activeSport?.name,
     formatName: activeFormat?.name,
     dateKey: date,
     time,
-    durationMinutes,
     entry,
   });
 
@@ -2153,10 +2144,6 @@ function LobbyCreate() {
       });
       return;
     }
-    if (durationMinutes === null) {
-      setFailure(lobbyCreateFailure('invalid_duration'));
-      return;
-    }
     const chosenLevel =
       level ||
       (profileLevel === 'beginner' || profileLevel === 'intermediate' || profileLevel === 'advanced'
@@ -2171,7 +2158,7 @@ function LobbyCreate() {
         court_type: 'PUBLIC',
         ...(chosenLevel ? { level: chosenLevel } : {}),
         scheduled_start_at: startsAt.toISOString(),
-        duration_minutes: durationMinutes,
+        duration_minutes: LOBBY_DURATION_MINUTES,
         queue_join_mode: entry === 'direct' ? 'AUTO' : entry === 'approval' ? 'APPROVAL' : 'CLOSED',
       });
       rememberLobbyForUser(session.userId, created.id);
@@ -2250,8 +2237,6 @@ function LobbyCreate() {
                 on={activeFormatId === format.id}
                 onPress={() => {
                   setFormatId(format.id);
-                  setDurationChoice(null);
-                  setCustomDuration('');
                 }}
               >
                 {format.name}
@@ -2276,43 +2261,7 @@ function LobbyCreate() {
         </View>
         <Txt variant="tiny">{scheduleLabel ?? 'Informe um horário válido.'}</Txt>
         <Field label="Duração">
-          <ChipRow>
-            {LOBBY_DURATION_CHIPS.map((minutes) => (
-              <Chip
-                key={minutes}
-                on={durationChoice !== 'custom' && durationMinutes === minutes}
-                onPress={() => {
-                  setDurationChoice(minutes);
-                  setCustomDuration('');
-                }}
-              >
-                {`${minutes} min`}
-              </Chip>
-            ))}
-            <Chip
-              on={durationChoice === 'custom'}
-              onPress={() => {
-                setDurationChoice('custom');
-                setCustomDuration(
-                  (current) => current || (durationMinutes !== null ? String(durationMinutes) : ''),
-                );
-              }}
-            >
-              Outro
-            </Chip>
-          </ChipRow>
-          {durationChoice === 'custom' ? (
-            <Input
-              value={customDuration}
-              onChangeText={(value) => setCustomDuration(value.replace(/\D/g, '').slice(0, 3))}
-              keyboardType="number-pad"
-              inputMode="numeric"
-              maxLength={3}
-              placeholder="Minutos (ex.: 75)"
-              accessibilityLabel="Outra duração em minutos"
-              style={{ marginTop: 10 }}
-            />
-          ) : null}
+          <Txt>{`${LOBBY_DURATION_MINUTES} min`}</Txt>
         </Field>
         <Field label="Nível">
           <ChipRow>

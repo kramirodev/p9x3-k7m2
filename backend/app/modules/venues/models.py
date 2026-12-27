@@ -107,7 +107,7 @@ class VenueAvailability(Base):
         CheckConstraint("weekday BETWEEN 1 AND 7", name="weekday_valid"),
         CheckConstraint("start_time < end_time", name="time_order_valid"),
         CheckConstraint("price_cents >= 0", name="price_non_negative"),
-        CheckConstraint("slot_minutes BETWEEN 15 AND 240", name="slot_minutes_valid"),
+        CheckConstraint("slot_minutes = 60", name="slot_minutes_valid"),
         UniqueConstraint(
             "venue_space_id",
             "weekday",

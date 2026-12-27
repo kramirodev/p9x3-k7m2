@@ -555,7 +555,7 @@ def test_availability_endpoint_lists_multiple_spaces_and_zero_price(
             weekday=weekday,
             start=time(8, 0),
             end=time(10, 0),
-            slot_minutes=30,
+            slot_minutes=60,
         )
     db_session.commit()
     token = context["tokens"][0]
@@ -568,7 +568,7 @@ def test_availability_endpoint_lists_multiple_spaces_and_zero_price(
     assert all(slot["price_cents"] == 0 for slot in first["days"][0]["slots"])
     assert all(slot["band_code"] is None for slot in first["days"][0]["slots"])
     assert second_body["days"][0]["windows"] == [{"start": "08:00:00", "end": "10:00:00"}]
-    assert len(second_body["days"][0]["slots"]) == 4
+    assert len(second_body["days"][0]["slots"]) == 2
 
 
 def test_q_validation_and_combined_filters(

@@ -32,7 +32,7 @@ def add_court(
     weekdays: Iterable[int] = range(1, 8),
     start_time: time = time(0, 0),
     end_time: time = time(23, 59),
-    slot_minutes: int = 30,
+    slot_minutes: int = 60,
     with_photo: bool = False,
 ) -> tuple[OrganizationVenue, VenueSpace]:
     """Cria organização/estabelecimento/quadra+agenda compatíveis com o formato."""

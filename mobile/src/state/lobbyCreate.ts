@@ -8,8 +8,8 @@ import { lobbyLevelLabel } from './lobbies.ts';
 export type LobbyEntryMode = 'invited' | 'direct' | 'approval';
 export type LobbyLevelChoice = '' | 'beginner' | 'intermediate' | 'advanced';
 
-export const LOBBY_DURATION_CHIPS = [60, 90, 120] as const;
-export const LOBBY_MAX_DURATION_MINUTES = 240;
+/** Duração única de toda sessão no JOGA (Q-193/#444): 60 minutos fixos. */
+export const LOBBY_DURATION_MINUTES = 60;
 export const LOBBY_TIME_ROUND_MINUTES = 30;
 export const LOBBY_NARROW_WIDTH_DP = 340;
 
@@ -61,31 +61,6 @@ export function lobbyProfileLevelLabel(profileLevel: string | null | undefined):
   return valid ? `Do meu perfil (${lobbyLevelLabel(profileLevel)})` : 'Do meu perfil';
 }
 
-/**
- * Duração efetiva em minutos: chip escolhido, valor de "Outro" ou padrão do
- * formato. `null` quando o valor não serve (vazio, zero, não numérico ou > 240).
- */
-export function lobbyEffectiveDurationMinutes(input: {
-  choice: number | 'custom' | null;
-  customMinutes: string;
-  formatDefaultMinutes: number | null | undefined;
-}): number | null {
-  const raw =
-    input.choice === 'custom'
-      ? input.customMinutes
-      : (input.choice ?? input.formatDefaultMinutes ?? 60);
-  const minutes = typeof raw === 'number' ? raw : Number(String(raw).trim());
-  if (
-    !Number.isFinite(minutes) ||
-    minutes <= 0 ||
-    minutes > LOBBY_MAX_DURATION_MINUTES ||
-    !Number.isInteger(minutes)
-  ) {
-    return null;
-  }
-  return minutes;
-}
-
 export type LobbyScheduleRange = {
   /** Horário já arredondado para cima (o mesmo enviado ao servidor). */
   start: string;
@@ -93,25 +68,22 @@ export type LobbyScheduleRange = {
 };
 
 /** Faixa ao vivo do lobby; o início sobe para o próximo múltiplo de 30 min. */
-export function lobbyScheduleRange(
-  time: string,
-  durationMinutes: number | null,
-): LobbyScheduleRange | null {
+export function lobbyScheduleRange(time: string): LobbyScheduleRange | null {
   const start = roundUpTimeSlot(time, LOBBY_TIME_ROUND_MINUTES);
-  if (!start || durationMinutes === null || durationMinutes <= 0) {
+  if (!start) {
     return null;
   }
   const [hours, minutes] = start.split(':').map(Number);
-  const endTotal = (hours * 60 + minutes + durationMinutes) % (24 * 60);
+  const endTotal = (hours * 60 + minutes + LOBBY_DURATION_MINUTES) % (24 * 60);
   const end = `${String(Math.floor(endTotal / 60)).padStart(2, '0')}:${String(
     endTotal % 60,
   ).padStart(2, '0')}`;
   return { start, end };
 }
 
-/** Linha viva abaixo de Data/Horário: `Começa 19:30 - termina 21:00`. */
-export function lobbyScheduleLabel(time: string, durationMinutes: number | null): string | null {
-  const range = lobbyScheduleRange(time, durationMinutes);
+/** Linha viva abaixo de Data/Horário: `Começa 19:30 - termina 20:30`. */
+export function lobbyScheduleLabel(time: string): string | null {
+  const range = lobbyScheduleRange(time);
   return range ? `Começa ${range.start} - termina ${range.end}` : null;
 }
 
@@ -126,17 +98,16 @@ export function lobbyDateLabel(dateKey: string): string {
   ).padStart(2, '0')}`;
 }
 
-/** Resumo único do rodapé: `Futebol 5x5 - Sex 25/12 - 19:30-21:00 - Só convidados`. */
+/** Resumo único do rodapé: `Futebol 5x5 - Sex 25/12 - 19:30-20:30 - Só convidados`. */
 export function lobbyCreateSummary(input: {
   sportName: string | null | undefined;
   formatName: string | null | undefined;
   dateKey: string;
   time: string;
-  durationMinutes: number | null;
   entry: LobbyEntryMode;
 }): string {
   const format = lobbyFormatLabel(input.sportName, input.formatName);
-  const range = lobbyScheduleRange(input.time, input.durationMinutes);
+  const range = lobbyScheduleRange(input.time);
   const timeRange = range ? `${range.start}-${range.end}` : input.time || '--:--';
   return [format, lobbyDateLabel(input.dateKey), timeRange, ENTRY_LABELS[input.entry]]
     .filter(Boolean)

@@ -247,7 +247,7 @@ class AdminAvailabilityCreate(BaseModel):
     start_time: time
     end_time: time
     price_cents: int = Field(ge=0, le=100_000_000)
-    slot_minutes: int = Field(default=60, ge=15, le=240)
+    slot_minutes: int = Field(default=60, ge=60, le=60)
     reason: FreeText = Field(min_length=1, max_length=500)
 
 
@@ -257,7 +257,7 @@ class AdminAvailabilityUpdate(BaseModel):
     start_time: time | None = None
     end_time: time | None = None
     price_cents: int | None = Field(default=None, ge=0, le=100_000_000)
-    slot_minutes: int | None = Field(default=None, ge=15, le=240)
+    slot_minutes: int | None = Field(default=None, ge=60, le=60)
     reason: FreeText = Field(min_length=1, max_length=500)
 
 

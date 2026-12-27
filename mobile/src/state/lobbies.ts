@@ -691,7 +691,7 @@ export type LobbyCreateFailure = {
 const LOBBY_CREATE_UNAVAILABLE =
   'Criar lobby não está disponível nesta versão. Tente de novo mais tarde.';
 const LOBBY_CREATE_NETWORK = 'Sem conexão com o serviço agora. Verifique a rede e tente de novo.';
-const LOBBY_CREATE_VALIDATION = 'Revise data, horário, duração e formato e tente de novo.';
+const LOBBY_CREATE_VALIDATION = 'Revise data, horário e formato e tente de novo.';
 const LOBBY_CREATE_UNKNOWN = 'Não foi possível criar o lobby. Tente de novo em instantes.';
 
 const LOBBY_CREATE_ERRORS: Record<
@@ -718,8 +718,8 @@ const LOBBY_CREATE_ERRORS: Record<
   },
   invalid_duration: {
     kind: 'validation',
-    message: 'A duração precisa ficar entre 1 e 240 minutos.',
-    retry: true,
+    message: 'A duração do lobby é fixa em 60 minutos.',
+    retry: false,
   },
   insufficient_tickets: {
     kind: 'conflict',
