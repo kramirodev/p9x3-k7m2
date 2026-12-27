@@ -112,6 +112,21 @@ describe("format", () => {
     );
   });
 
+  it("traduz os erros do login com Google no painel", () => {
+    expect(formatError(new ApiError(401, "invalid_google_token"))).toBe(
+      "Não foi possível confirmar sua conta Google. Tente novamente.",
+    );
+    expect(formatError(new ApiError(503, "google_auth_disabled"))).toBe(
+      "O acesso com Google está indisponível no momento. Use e-mail e senha.",
+    );
+    expect(formatError(new ApiError(503, "google_auth_unavailable"))).toBe(
+      "O acesso com Google está indisponível no momento. Use e-mail e senha.",
+    );
+    expect(formatError(new ApiError(403, "account_restricted"))).toBe(
+      "Sua conta tem uma restrição ativa. Fale com o suporte.",
+    );
+  });
+
   it("informa o tempo exato de espera em rate_limited", () => {
     expect(formatError(new ApiError(429, "rate_limited", undefined, null, [], 45))).toBe(
       "Muitas tentativas. Tente novamente em 45 segundos.",

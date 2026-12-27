@@ -13,6 +13,11 @@ export interface WebSessionPayload {
   capabilities: string[];
 }
 
+export interface WebGoogleConfig {
+  enabled: boolean;
+  client_id: string | null;
+}
+
 export type VerificationStatus = "pending" | "verified" | "invalid" | string;
 
 export interface Organization {

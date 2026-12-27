@@ -115,11 +115,15 @@ class Settings(BaseSettings):
     phone_required_for_booking: bool = False
     signup_mode: str = Field(default="open", pattern="^(open|closed)$")
 
-    # Login com Google no Android (Q-170). Desligado por padrão e sem client
-    # IDs reais no repositório. A lista aceita o client ID Web e os client IDs
-    # Android como audiências válidas do ID token.
+    # Login com Google no Android (Q-170) e no painel web (Q-192). Desligado
+    # por padrão e sem client IDs reais no repositório. A lista aceita o client
+    # ID Web e os client IDs Android como audiências válidas do ID token.
     google_auth_enabled: bool = False
     google_client_ids: str = ""
+    # Client ID OAuth Web público exibido ao painel (Q-192). Vazio mantém o
+    # botão do painel desligado sem afetar o app; quando definido, precisa
+    # constar em JOGA_GOOGLE_CLIENT_IDS.
+    google_web_client_id: str = ""
     google_jwks_url: str = Field(
         default="https://www.googleapis.com/oauth2/v3/certs",
         min_length=1,
@@ -611,6 +615,16 @@ class Settings(BaseSettings):
             )
         )
 
+    @property
+    def google_web_login_configured(self) -> bool:
+        """Login Google do painel web habilitado e com audiência coerente."""
+        web_client_id = self.google_web_client_id.strip()
+        return bool(
+            self.google_auth_enabled
+            and web_client_id
+            and web_client_id in self.google_client_id_list
+        )
+
     @model_validator(mode="after")
     def validate_matchmaking_trust_bands(self) -> Self:
         """Faixas precisam ser ordenadas e a janela de alargamento coerente."""
@@ -794,6 +808,12 @@ class Settings(BaseSettings):
                 raise ValueError("JOGA_GOOGLE_AUTH_ENABLED=true exige JOGA_GOOGLE_CLIENT_IDS")
             if not self.google_jwks_url.startswith("https://"):
                 raise ValueError("JOGA_GOOGLE_JWKS_URL deve usar https://")
+
+        web_client_id = self.google_web_client_id.strip()
+        if web_client_id and web_client_id not in self.google_client_id_list:
+            raise ValueError(
+                "JOGA_GOOGLE_WEB_CLIENT_ID precisa estar incluído em JOGA_GOOGLE_CLIENT_IDS"
+            )
 
         if not self.auth_phone_enabled:
             if self.allow_phone_registration:

@@ -96,6 +96,7 @@ import type {
   VenueSpaceListResponse,
   VerifyResponse,
   VisualCatalogResponse,
+  WebGoogleConfig,
   WebSessionPayload,
 } from "../types";
 
@@ -392,6 +393,22 @@ async function webEmailSession(
 
 export function webEmailLogin(email: string, password: string): Promise<WebSessionPayload> {
   return webEmailSession("/auth/web/email/login", { email, password });
+}
+
+export function webGoogleConfig(): Promise<WebGoogleConfig> {
+  return publicRequest<WebGoogleConfig>("/auth/web/google/config");
+}
+
+export async function webGoogleLogin(idToken: string, nonce: string): Promise<WebSessionPayload> {
+  const payload = await publicRequest<WebSessionPayload>("/auth/web/google", {
+    method: "POST",
+    body: JSON.stringify({ id_token: idToken, nonce, device_name: "Painel" }),
+  });
+  setAuthTokens({
+    accessToken: payload.access_token,
+    csrfToken: payload.csrf_token,
+  });
+  return payload;
 }
 
 export function webEmailRegistration(

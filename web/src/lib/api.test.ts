@@ -12,6 +12,8 @@ import {
   setAuthTokens,
   webEmailLogin,
   webEmailRegistration,
+  webGoogleConfig,
+  webGoogleLogin,
 } from "./api";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -770,5 +772,40 @@ describe("cliente HTTP do painel", () => {
     expect(init.method).toBe("PATCH");
     expect(JSON.parse(String(init.body))).toEqual({ opens_at: "10:00:00" });
     expect((init.headers as Headers).get("X-CSRF-Token")).toBe("csrf-1");
+  });
+
+  it("lê a configuração pública do Google e troca o ID token pela sessão do painel", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          enabled: true,
+          client_id: "web-client.apps.googleusercontent.com",
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse(sessionPayload("access-google", "csrf-google")));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(webGoogleConfig()).resolves.toEqual({
+      enabled: true,
+      client_id: "web-client.apps.googleusercontent.com",
+    });
+    const [configUrl, configInit] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(configUrl).toBe("/api/v1/auth/web/google/config");
+    expect(configInit.credentials).toBe("same-origin");
+
+    const session = await webGoogleLogin("id-token-1", "nonce-1");
+    expect(session.access_token).toBe("access-google");
+    expect(session.csrf_token).toBe("csrf-google");
+    const [loginUrl, loginInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(loginUrl).toBe("/api/v1/auth/web/google");
+    expect(loginInit.method).toBe("POST");
+    expect(loginInit.credentials).toBe("same-origin");
+    expect(JSON.parse(String(loginInit.body))).toEqual({
+      id_token: "id-token-1",
+      nonce: "nonce-1",
+      device_name: "Painel",
+    });
+    expect((loginInit.headers as Headers).get("Content-Type")).toBe("application/json");
   });
 });
