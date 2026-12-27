@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Image, Pressable, View } from 'react-native';
 
-import { api, ApiError } from '../api/client';
+import { api, apiAssetUrl, ApiError } from '../api/client';
 import type {
   ClosedLobbyCourt,
+  ClosedLobbyCourtCandidate,
   ClosedLobbyCourtList,
   ClosedLobbyDetail,
   ClosedLobbyPoll,
@@ -11,33 +12,36 @@ import type {
   ClosedLobbyPollWhoDecides,
 } from '../api/types';
 import { useApp } from '../state/app';
-import { useNav, useTheme } from '../state/context';
+import { BETA_LOBBY_POLL_COURT_NOTICE, betaLobbyPollOptionBlocked } from '../state/betaCourt';
+import { ScreenActiveContext, useNav, useTheme } from '../state/context';
 import {
   canOpenLobbyPoll,
   chosenCourtFromLobbyCourt,
   courtCandidateCostLabel,
   courtCandidateDistanceLabel,
+  courtCandidateScheduleLabel,
   LOBBY_COURT_SYNC_MS,
+  lobbyCourtContextLabel,
   lobbyCourtHint,
-  lobbyCourtPerSeatLabel,
   lobbyCourtStage,
+  lobbyCourtStageBadge,
   MIN_LOBBY_POLL_PARTICIPANTS,
   myPollVote,
   pollCategoryVotes,
+  pollCountdownLabel,
   pollOptionCostLabel,
-  pollOptionLabel,
   pollOutcomeDetail,
   pollOutcomeTitle,
-  pollStatusLabel,
   pollWhoDecidesVotes,
 } from '../state/lobbyCourt';
 import { lobbyErrorCopy } from '../state/lobbies';
 import { useActiveInterval } from '../state/useActiveInterval';
 import { useScreenFocus } from '../state/useScreenFocus';
-import { CourtInfoCard } from '../ui/CourtInfoCard';
-import { shortDateTime } from '../ui/datetime';
-import { SectionTitle } from '../ui/editorial';
 import { Appear } from '../ui/Appear';
+import { BottomSheetFrame, useSheetClose } from '../ui/BottomSheetFrame';
+import { CourtInfoCard } from '../ui/CourtInfoCard';
+import { SectionTitle } from '../ui/editorial';
+import { Icon } from '../ui/icons';
 import {
   Badge,
   Btn,
@@ -60,8 +64,11 @@ function errorCopy(error: unknown): string {
   return lobbyErrorCopy(error instanceof ApiError ? error.code : '');
 }
 
-function nowMs(): number {
-  return Date.now();
+function photoSource(url: string, token: string | null) {
+  return {
+    uri: apiAssetUrl(url),
+    ...(token ? { headers: { Authorization: `Bearer ${token}` } } : null),
+  };
 }
 
 function PollTallies({ poll }: { poll: ClosedLobbyPoll }) {
@@ -110,22 +117,25 @@ function PollOutcome({ poll }: { poll: ClosedLobbyPoll }) {
 function PollOptionRow({
   option,
   selected,
-  votes,
   disabled,
+  blocked,
   onPress,
 }: {
   option: ClosedLobbyPollOption;
   selected: boolean;
-  votes: number;
   disabled: boolean;
+  blocked: boolean;
   onPress: () => void;
 }) {
   const { palette } = useTheme();
-  const canSelect = option.is_eligible && !disabled;
+  const canSelect = option.is_eligible && !blocked && !disabled;
   return (
     <Pressable
       disabled={!canSelect}
       accessibilityRole="radio"
+      accessibilityLabel={`${option.label}, ${pollOptionCostLabel(option)}${
+        blocked || !option.is_eligible ? '. Indisponível nesta versão' : ''
+      }`}
       accessibilityState={{ checked: selected, disabled: !canSelect }}
       onPress={onPress}
       style={({ pressed }) => ({
@@ -135,7 +145,7 @@ function PollOptionRow({
         paddingHorizontal: 14,
         paddingVertical: 12,
         backgroundColor: selected ? palette.surface3 : 'transparent',
-        opacity: option.is_eligible ? (pressed ? 0.86 : 1) : 0.55,
+        opacity: canSelect ? (pressed ? 0.86 : 1) : 0.55,
       })}
     >
       <View
@@ -166,35 +176,119 @@ function PollOptionRow({
         </Text>
         <Txt variant="tiny">{pollOptionCostLabel(option)}</Txt>
       </View>
-      <View style={{ alignItems: 'flex-end', gap: 2 }}>
-        {!option.is_eligible ? (
-          <Txt variant="tiny" color="red">
-            Saldo insuficiente
-          </Txt>
-        ) : null}
-        {votes > 0 ? (
-          <Txt variant="tiny">{`${votes} ${votes === 1 ? 'voto' : 'votos'}`}</Txt>
-        ) : null}
-      </View>
+      {blocked || !option.is_eligible ? <Icon name="lock" size={16} color={palette.muted} /> : null}
     </Pressable>
   );
 }
 
+function CourtChoiceCloseButton({ busy, onConfirm }: { busy: boolean; onConfirm: () => void }) {
+  const close = useSheetClose();
+  return (
+    <View style={{ gap: 8 }}>
+      <Btn
+        tone="primary"
+        busy={busy}
+        disabled={busy}
+        onPress={() => {
+          if (!busy) {
+            close(onConfirm);
+          }
+        }}
+      >
+        {busy ? 'Escolhendo…' : 'Confirmar escolha'}
+      </Btn>
+      <Btn tone="ghost" disabled={busy} onPress={() => close()}>
+        Cancelar
+      </Btn>
+    </View>
+  );
+}
+
+function CourtChoiceSheet({
+  candidate,
+  busy,
+  token,
+  onClose,
+  onConfirm,
+}: {
+  candidate: ClosedLobbyCourtCandidate | null;
+  busy: boolean;
+  token: string | null;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  const { palette } = useTheme();
+  const schedule = candidate ? courtCandidateScheduleLabel(candidate) : null;
+  const distance = candidate ? courtCandidateDistanceLabel(candidate.distance_km) : null;
+  const place = candidate
+    ? [
+        candidate.space_name && candidate.space_name !== candidate.venue_name
+          ? candidate.space_name
+          : null,
+        candidate.city,
+        distance,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
+  return (
+    <BottomSheetFrame
+      visible={!!candidate}
+      onClose={onClose}
+      title="Escolher esta quadra?"
+      subtitle={candidate ? `${candidate.venue_name} · ${candidate.space_name}` : undefined}
+      accessibilityLabel="Confirmar escolha da quadra"
+      footer={candidate ? <CourtChoiceCloseButton busy={busy} onConfirm={onConfirm} /> : undefined}
+    >
+      {candidate ? (
+        <View style={{ gap: 10 }}>
+          {candidate.photo_url ? (
+            <Image
+              source={photoSource(candidate.photo_url, token)}
+              style={{
+                width: '100%',
+                height: 150,
+                borderRadius: 14,
+                backgroundColor: palette.surface2,
+              }}
+              resizeMode="cover"
+              accessibilityRole="image"
+              accessibilityLabel={`Foto de ${candidate.venue_name}`}
+            />
+          ) : null}
+          <Txt variant="sub">{courtCandidateCostLabel(candidate)}</Txt>
+          {schedule ? <Txt variant="tiny">{schedule}</Txt> : null}
+          {place ? <Txt variant="tiny">{place}</Txt> : null}
+        </View>
+      ) : null}
+    </BottomSheetFrame>
+  );
+}
+
 /**
- * Votação de categoria e escolha da quadra do lobby fechado (Q-162).
+ * Bloco único "Quadra do lobby" (Q-185): votação de categoria/quem decide,
+ * escolha da quadra e estado final. Vive dentro da tela do lobby e também é
+ * renderizado pela rota `lobby-court` quando aberta por deep link/notificação.
  *
  * Toda decisão (cédula, elegibilidade, quórum, apuração, candidatos, escolha,
- * reserva e partida) vem do servidor; a tela só envia intenção e relê o estado.
- * Pagamento/rateio continuam fora desta tela: quando a categoria privada cria
- * a reserva pendente, o lobby para em "aguardando rateio" sem ação de cobrança.
+ * reserva e partida) vem do servidor; o bloco só envia intenção e relê o estado.
+ * Pagamento/rateio continuam fora daqui: quando a categoria privada cria a
+ * reserva pendente, o bloco mostra "Aguardando rateio" sem ação de cobrança.
  */
-export function LobbyCourtScreen() {
+export function LobbyCourtBlock({
+  lobbyId,
+  detail,
+  onLobbyChange,
+}: {
+  lobbyId: string;
+  detail: ClosedLobbyDetail;
+  onLobbyChange?: () => void;
+}) {
   const nav = useNav();
   const { palette } = useTheme();
   const { session, loadMatches } = useApp();
-  const lobbyId = typeof nav.params.lobbyId === 'string' ? nav.params.lobbyId : '';
+  const screenActive = useContext(ScreenActiveContext);
 
-  const [detail, setDetail] = useState<ClosedLobbyDetail | null>(null);
   const [poll, setPoll] = useState<ClosedLobbyPoll | null>(null);
   const [court, setCourt] = useState<ClosedLobbyCourt | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -211,9 +305,13 @@ export function LobbyCourtScreen() {
   } | null>(null);
   const [candidatesKey, setCandidatesKey] = useState(0);
   const [matchId, setMatchId] = useState<string | null>(null);
+  const [pendingChoice, setPendingChoice] = useState<ClosedLobbyCourtCandidate | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const sequence = useRef(0);
   const loadedRef = useRef(false);
   const lastSyncRef = useRef(0);
+  const expiredPollRef = useRef<string | null>(null);
+  const wasActiveRef = useRef(screenActive);
 
   const load = useCallback(
     async (quiet: boolean) => {
@@ -227,36 +325,24 @@ export function LobbyCourtScreen() {
         setStatus('loading');
       }
       try {
-        const lobby = await api.closedLobbies.get(session.accessToken, lobbyId);
+        const [nextPoll, nextCourt] = await Promise.all([
+          api.closedLobbies.poll(session.accessToken, lobbyId).catch((caught) => {
+            if (caught instanceof ApiError && caught.code === 'poll_not_found') {
+              return null;
+            }
+            throw caught;
+          }),
+          api.closedLobbies.court(session.accessToken, lobbyId),
+        ]);
         if (seq !== sequence.current) {
           return;
         }
-        const member = lobby.viewer.is_owner || lobby.viewer.is_member;
-        let nextPoll: ClosedLobbyPoll | null = null;
-        let nextCourt: ClosedLobbyCourt | null = null;
-        if (member) {
-          const [pollResult, courtResult] = await Promise.all([
-            api.closedLobbies.poll(session.accessToken, lobbyId).catch((caught) => {
-              if (caught instanceof ApiError && caught.code === 'poll_not_found') {
-                return null;
-              }
-              throw caught;
-            }),
-            api.closedLobbies.court(session.accessToken, lobbyId),
-          ]);
-          if (seq !== sequence.current) {
-            return;
-          }
-          nextPoll = pollResult;
-          nextCourt = courtResult;
-        }
-        setDetail(lobby);
         setPoll(nextPoll);
         setCourt(nextCourt);
         setError(null);
         setStatus('ready');
         loadedRef.current = true;
-        lastSyncRef.current = nowMs();
+        lastSyncRef.current = Date.now();
       } catch (caught) {
         if (seq !== sequence.current) {
           return;
@@ -277,22 +363,21 @@ export function LobbyCourtScreen() {
     void load(false);
   }, [load, retry]);
 
-  useScreenFocus('lobby-court', () => {
-    void load(true);
-  });
+  useEffect(() => {
+    if (screenActive && !wasActiveRef.current && loadedRef.current) {
+      void load(true);
+    }
+    wasActiveRef.current = screenActive;
+  }, [load, screenActive]);
 
   const syncRemote = useCallback(async () => {
     if (!session || !lobbyId || !loadedRef.current) {
       return;
     }
-    if (nowMs() - lastSyncRef.current < LOBBY_COURT_SYNC_MS / 2) {
+    if (Date.now() - lastSyncRef.current < LOBBY_COURT_SYNC_MS / 2) {
       return;
     }
     try {
-      const lobby = await api.closedLobbies.get(session.accessToken, lobbyId);
-      if (!lobby.viewer.is_owner && !lobby.viewer.is_member) {
-        return;
-      }
       const [nextPoll, nextCourt] = await Promise.all([
         api.closedLobbies.poll(session.accessToken, lobbyId).catch((caught) => {
           if (caught instanceof ApiError && caught.code === 'poll_not_found') {
@@ -302,10 +387,9 @@ export function LobbyCourtScreen() {
         }),
         api.closedLobbies.court(session.accessToken, lobbyId),
       ]);
-      setDetail(lobby);
       setPoll(nextPoll);
       setCourt(nextCourt);
-      lastSyncRef.current = nowMs();
+      lastSyncRef.current = Date.now();
     } catch {
       // Releitura silenciosa: mantém a última leitura do servidor na tela.
     }
@@ -316,13 +400,10 @@ export function LobbyCourtScreen() {
       void syncRemote();
     },
     LOBBY_COURT_SYNC_MS,
-    status === 'ready' && !!session,
+    status === 'ready' && !!session && screenActive,
   );
 
-  const stage =
-    detail && (detail.viewer.is_owner || detail.viewer.is_member)
-      ? lobbyCourtStage({ lobbyStatus: detail.status, poll, court })
-      : null;
+  const stage = lobbyCourtStage({ lobbyStatus: detail.status, poll, court });
   const needsCandidates = stage === 'choose_users';
   const courtsKey = needsCandidates ? `${lobbyId}:${poll?.id ?? ''}:${candidatesKey}` : null;
 
@@ -369,6 +450,25 @@ export function LobbyCourtScreen() {
     };
   }, [lobbyId, loadMatches, matchId, session, stage]);
 
+  useActiveInterval(
+    () => setNow(Date.now()),
+    1000,
+    stage === 'poll_open' && poll?.status === 'OPEN',
+  );
+
+  const pollExpired =
+    stage === 'poll_open' && poll?.status === 'OPEN'
+      ? new Date(poll.closes_at).getTime() <= now
+      : false;
+
+  useEffect(() => {
+    if (!pollExpired || !poll || expiredPollRef.current === poll.id) {
+      return;
+    }
+    expiredPollRef.current = poll.id;
+    void load(true);
+  }, [load, poll, pollExpired]);
+
   const runPollAction = async (
     key: string,
     actionFn: () => Promise<ClosedLobbyPoll>,
@@ -411,7 +511,9 @@ export function LobbyCourtScreen() {
       return;
     }
     const ownVote = myPollVote(poll, session.userId);
-    const options = poll.options.filter((option) => option.is_eligible);
+    const options = poll.options.filter(
+      (option) => option.is_eligible && !betaLobbyPollOptionBlocked(option),
+    );
     const category =
       selectedCategory && options.some((option) => option.code === selectedCategory)
         ? selectedCategory
@@ -448,17 +550,16 @@ export function LobbyCourtScreen() {
         spaceId ?? null,
       );
       setCourt(result);
-      const [lobby, nextPoll] = await Promise.all([
-        api.closedLobbies.get(session.accessToken, lobbyId),
-        api.closedLobbies.poll(session.accessToken, lobbyId).catch((caught) => {
+      const nextPoll = await api.closedLobbies
+        .poll(session.accessToken, lobbyId)
+        .catch((caught) => {
           if (caught instanceof ApiError && caught.code === 'poll_not_found') {
             return null;
           }
           throw caught;
-        }),
-      ]);
-      setDetail(lobby);
+        });
       setPoll(nextPoll);
+      onLobbyChange?.();
       if (result.status === 'CONFIRMED') {
         const matches = await loadMatches({ force: true }).catch(() => []);
         const match = matches.find((item) => item.closed_lobby_id === lobbyId);
@@ -467,7 +568,7 @@ export function LobbyCourtScreen() {
       } else {
         nav.toast('Quadra reservada.');
       }
-      lastSyncRef.current = nowMs();
+      lastSyncRef.current = Date.now();
     } catch (caught) {
       setActionError(errorCopy(caught));
       if (spaceId) {
@@ -502,91 +603,17 @@ export function LobbyCourtScreen() {
     }
   };
 
-  if (!session) {
-    return (
-      <Page brandHeader title="Quadra do lobby">
-        <StateScreen
-          icon="lock"
-          title="Entre para ver a quadra do lobby"
-          text="A votação e a escolha da quadra ficam com os participantes do lobby."
-        />
-      </Page>
-    );
-  }
-
-  if (status === 'loading') {
-    return (
-      <Page brandHeader title="Quadra do lobby">
-        <SkeletonSwap
-          loading
-          skeleton={<LoadingState label="Carregando a votação da quadra." variant="list" />}
-        >
-          {null}
-        </SkeletonSwap>
-      </Page>
-    );
-  }
-
-  if (status === 'error' || !detail) {
-    return (
-      <Page brandHeader title="Quadra do lobby">
-        <StateScreen
-          icon="wifi-off"
-          title="Não foi possível abrir a quadra do lobby"
-          text={error ?? 'Tente de novo em instantes.'}
-          actions={
-            <>
-              <Btn tone="primary" onPress={() => setRetry((value) => value + 1)}>
-                Tentar de novo
-              </Btn>
-              <Btn tone="ghost" back>
-                Voltar
-              </Btn>
-            </>
-          }
-        />
-      </Page>
-    );
-  }
-
-  if (!detail.viewer.is_owner && !detail.viewer.is_member) {
-    return (
-      <Page brandHeader title="Quadra do lobby">
-        <StateScreen
-          icon="lock"
-          title="Você não participa deste lobby"
-          text="A votação e a escolha da quadra ficam com os participantes."
-          actions={
-            <Btn tone="ghost" back>
-              Voltar
-            </Btn>
-          }
-        />
-      </Page>
-    );
-  }
-
-  if (stage === 'cancelled') {
-    return (
-      <Page brandHeader title="Quadra do lobby">
-        <StateScreen
-          icon="lock"
-          title="Lobby cancelado"
-          text="A votação e a escolha da quadra não continuam neste lobby."
-          actions={
-            <Btn tone="ghost" back>
-              Voltar
-            </Btn>
-          }
-        />
-      </Page>
-    );
-  }
-
   const isOwner = detail.viewer.is_owner;
-  const canVote = !!poll?.viewer.can_vote;
-  const ownVote = poll ? myPollVote(poll, session.userId) : null;
-  const eligibleOptions = poll?.options.filter((option) => option.is_eligible) ?? [];
+  const canOpen = canOpenLobbyPoll({
+    isOwner,
+    lobbyStatus: detail.status,
+    participantCount: detail.participant_count,
+    poll,
+  });
+  const ownVote = poll ? myPollVote(poll, session?.userId ?? '') : null;
+  const eligibleOptions =
+    poll?.options.filter((option) => option.is_eligible && !betaLobbyPollOptionBlocked(option)) ??
+    [];
   const effectiveCategory =
     selectedCategory && eligibleOptions.some((option) => option.code === selectedCategory)
       ? selectedCategory
@@ -600,19 +627,14 @@ export function LobbyCourtScreen() {
       : null);
   const voteChanged =
     !ownVote || ownVote.category !== effectiveCategory || ownVote.who_decides !== effectiveWho;
-  const categoryVotes = poll ? pollCategoryVotes(poll) : {};
-  const whoVotes = poll ? pollWhoDecidesVotes(poll) : { SYSTEM: 0, USERS: 0 };
-  const canOpen =
-    isOwner &&
-    canOpenLobbyPoll({
-      isOwner,
-      lobbyStatus: detail.status,
-      participantCount: detail.participant_count,
-      poll,
-    });
-  const winnerLabel = poll?.result?.category ? pollOptionLabel(poll, poll.result.category) : null;
+  const badge = lobbyCourtStageBadge(stage);
+  const contextLabel = lobbyCourtContextLabel({
+    sportName: detail.sport.name,
+    formatName: detail.format.name,
+    startsAt: detail.scheduled_start_at,
+    endsAt: detail.scheduled_end_at,
+  });
   const chosenCourt = chosenCourtFromLobbyCourt(court);
-  const perSeatLabel = lobbyCourtPerSeatLabel(court);
   const candidates =
     needsCandidates && courtsKey && candidatesState?.key === courtsKey
       ? candidatesState.data
@@ -623,48 +645,42 @@ export function LobbyCourtScreen() {
       : null;
   const candidatesLoading = needsCandidates && !candidates && !candidatesError;
 
-  let content: ReactNode;
+  let content: ReactNode = null;
   if (stage === 'poll_open' && poll) {
+    const canVote = !!poll.viewer.can_vote;
+    const countdown = pollCountdownLabel(poll.closes_at, now);
     content = (
       <>
-        <View style={{ gap: 6 }}>
-          <SectionTitle right={<Badge tone="lime">{pollStatusLabel(poll.status)}</Badge>}>
-            Votação de categoria
-          </SectionTitle>
-          <Txt variant="tiny">
-            {`Encerra ${shortDateTime(poll.closes_at)} · ${
-              poll.quorum.quorum_met
-                ? 'quórum atingido'
-                : `${poll.quorum.category_votes} de ${poll.quorum.category_quorum} votos para decidir`
-            }`}
-          </Txt>
-        </View>
-
+        <Txt variant="sub">{`Votação aberta - encerra em ${countdown}`}</Txt>
         {canVote ? (
           <>
-            <Card tone="flat" padding={0}>
-              {poll.options.map((option, index) => (
-                <View
-                  key={option.code}
-                  style={{
-                    borderBottomWidth: index === poll.options.length - 1 ? 0 : 1,
-                    borderBottomColor: palette.line,
-                  }}
-                >
-                  <PollOptionRow
-                    option={option}
-                    selected={effectiveCategory === option.code}
-                    votes={categoryVotes[option.code] ?? 0}
-                    disabled={!!action}
-                    onPress={() => {
-                      setSelectedCategory(option.code);
-                      setActionError(null);
+            <Field label="Categoria da quadra">
+              <Card tone="flat" padding={0}>
+                {poll.options.map((option, index) => (
+                  <View
+                    key={option.code}
+                    style={{
+                      borderBottomWidth: index === poll.options.length - 1 ? 0 : 1,
+                      borderBottomColor: palette.line,
                     }}
-                  />
-                </View>
-              ))}
-            </Card>
-
+                  >
+                    <PollOptionRow
+                      option={option}
+                      selected={effectiveCategory === option.code}
+                      disabled={!!action}
+                      blocked={betaLobbyPollOptionBlocked(option)}
+                      onPress={() => {
+                        setSelectedCategory(option.code);
+                        setActionError(null);
+                      }}
+                    />
+                  </View>
+                ))}
+              </Card>
+            </Field>
+            <Notice tone="blue" icon="lock">
+              {BETA_LOBBY_POLL_COURT_NOTICE}
+            </Notice>
             <Field label="Quem escolhe a quadra">
               <Seg>
                 <SegBtn
@@ -687,10 +703,7 @@ export function LobbyCourtScreen() {
                 </SegBtn>
               </Seg>
             </Field>
-            <Txt variant="tiny">
-              {`Votos para quem decide — Sistema: ${whoVotes.SYSTEM} · Participantes: ${whoVotes.USERS}`}
-            </Txt>
-
+            <PollTallies poll={poll} />
             <Btn
               tone="primary"
               busy={action === 'vote'}
@@ -699,7 +712,6 @@ export function LobbyCourtScreen() {
             >
               {ownVote ? (voteChanged ? 'Alterar voto' : 'Voto registrado') : 'Confirmar voto'}
             </Btn>
-            <Txt variant="tiny">Você pode alterar o voto enquanto a votação estiver aberta.</Txt>
           </>
         ) : (
           <Notice tone="blue" icon="info">
@@ -708,17 +720,10 @@ export function LobbyCourtScreen() {
         )}
       </>
     );
-  } else if (stage === 'poll_closed' && poll) {
+  } else if (stage === 'poll_closed') {
     content = (
       <>
-        <View style={{ gap: 6 }}>
-          <SectionTitle right={<Badge tone="orange">{pollStatusLabel(poll.status)}</Badge>}>
-            Votação de categoria
-          </SectionTitle>
-          <Txt variant="sub">
-            {`A janela terminou em ${shortDateTime(poll.closes_at)}. Apure para saber a categoria vencedora e quem escolhe a quadra.`}
-          </Txt>
-        </View>
+        <Txt variant="sub">Votação encerrada - aguardando apuração</Txt>
         <Btn
           tone="primary"
           busy={action === 'execute'}
@@ -734,35 +739,24 @@ export function LobbyCourtScreen() {
       <>
         <PollOutcome poll={poll} />
         {canOpen ? (
-          <>
-            <Btn
-              tone="primary"
-              busy={action === 'open'}
-              disabled={!!action}
-              onPress={() => void openPoll()}
-            >
-              Abrir nova votação
-            </Btn>
-            <Txt variant="tiny">A nova votação fica aberta por 10 min.</Txt>
-          </>
-        ) : (
-          <Txt variant="sub">
-            {isOwner
-              ? 'Não é possível abrir outra votação neste estado do lobby.'
-              : 'Aguarde o dono abrir uma nova votação.'}
-          </Txt>
-        )}
+          <Btn
+            tone="primary"
+            busy={action === 'open'}
+            disabled={!!action}
+            onPress={() => void openPoll()}
+          >
+            Abrir nova votação
+          </Btn>
+        ) : !isOwner ? (
+          <Txt variant="sub">{lobbyCourtHint('poll_undecided', false)}</Txt>
+        ) : null}
       </>
     );
-  } else if (stage === 'choose_system' && poll) {
+  } else if (stage === 'choose_system') {
     content = (
       <>
-        <PollOutcome poll={poll} />
-        <Txt variant="sub">
-          {isOwner
-            ? 'O sistema escolhe a melhor quadra disponível nesta categoria e reserva para o horário do lobby.'
-            : 'Aguardando o dono confirmar a quadra escolhida pelo sistema.'}
-        </Txt>
+        {poll ? <PollOutcome poll={poll} /> : null}
+        <Txt variant="sub">{lobbyCourtHint('choose_system', isOwner)}</Txt>
         {isOwner ? (
           <Btn
             tone="primary"
@@ -775,24 +769,19 @@ export function LobbyCourtScreen() {
         ) : null}
       </>
     );
-  } else if (stage === 'choose_users' && poll) {
+  } else if (stage === 'choose_users') {
     content = (
       <>
-        <PollOutcome poll={poll} />
-        <View style={{ gap: 8 }}>
-          <SectionTitle
-            right={
-              candidates ? (
-                <Badge>{`${candidates.total} ${candidates.total === 1 ? 'opção' : 'opções'}`}</Badge>
-              ) : undefined
-            }
-          >
-            Quadras disponíveis
-          </SectionTitle>
-          <Txt variant="sub">
-            {`Escolha uma quadra da categoria ${winnerLabel ?? 'vencedora'} para o horário do lobby.`}
-          </Txt>
-        </View>
+        {poll ? <PollOutcome poll={poll} /> : null}
+        <SectionTitle
+          right={
+            candidates ? (
+              <Badge>{`${candidates.total} ${candidates.total === 1 ? 'opção' : 'opções'}`}</Badge>
+            ) : undefined
+          }
+        >
+          Quadras disponíveis
+        </SectionTitle>
         {candidatesLoading ? (
           <LoadingState label="Buscando quadras disponíveis." variant="list" />
         ) : candidatesError ? (
@@ -813,45 +802,73 @@ export function LobbyCourtScreen() {
           <Card tone="flat" padding={0}>
             {candidates.items.map((item, index) => {
               const distance = courtCandidateDistanceLabel(item.distance_km);
+              const schedule = courtCandidateScheduleLabel(item);
               const busy = action === `court:${item.space_id}`;
-              const place = [item.space_name, item.city, distance].filter(Boolean).join(' · ');
+              const place = [
+                item.space_name && item.space_name !== item.venue_name ? item.space_name : null,
+                item.city,
+                distance,
+              ]
+                .filter(Boolean)
+                .join(' · ');
               return (
                 <View
                   key={item.space_id}
                   style={{
-                    gap: 8,
-                    paddingHorizontal: 14,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 10,
+                    paddingHorizontal: 12,
                     paddingVertical: 12,
                     borderBottomWidth: index === candidates.items.length - 1 ? 0 : 1,
                     borderBottomColor: palette.line,
                   }}
                 >
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <Text
+                  {item.photo_url ? (
+                    <Image
+                      source={photoSource(item.photo_url, session?.accessToken ?? null)}
                       style={{
-                        flex: 1,
-                        fontSize: 14,
-                        lineHeight: 19,
-                        fontWeight: '800',
-                        color: palette.ink,
+                        width: 72,
+                        height: 72,
+                        borderRadius: 12,
+                        backgroundColor: palette.surface2,
                       }}
-                    >
-                      {item.venue_name}
-                    </Text>
-                    <Badge tone={item.is_public ? 'blue' : 'orange'}>
-                      {item.is_public ? 'Pública' : 'Privada'}
-                    </Badge>
+                      resizeMode="cover"
+                      accessibilityRole="image"
+                      accessibilityLabel={`Foto de ${item.venue_name}`}
+                    />
+                  ) : null}
+                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Text
+                        numberOfLines={1}
+                        style={{
+                          flex: 1,
+                          fontSize: 14,
+                          lineHeight: 19,
+                          fontWeight: '800',
+                          color: palette.ink,
+                        }}
+                      >
+                        {item.venue_name}
+                      </Text>
+                      <Badge tone={item.is_public ? 'blue' : 'orange'}>
+                        {item.is_public ? 'Pública' : 'Privada'}
+                      </Badge>
+                    </View>
+                    {place ? <Txt variant="tiny">{place}</Txt> : null}
+                    <Txt variant="tiny">{courtCandidateCostLabel(item)}</Txt>
+                    {schedule ? <Txt variant="tiny">{schedule}</Txt> : null}
                   </View>
-                  <Txt variant="tiny">{place}</Txt>
-                  <Txt variant="tiny">{courtCandidateCostLabel(item)}</Txt>
                   <Btn
                     small
+                    block={false}
                     tone="primary"
                     busy={busy}
                     disabled={!!action}
-                    onPress={() => void selectCourt(item.space_id)}
+                    onPress={() => setPendingChoice(item)}
                   >
-                    Escolher quadra
+                    Escolher
                   </Btn>
                 </View>
               );
@@ -860,7 +877,7 @@ export function LobbyCourtScreen() {
         )}
       </>
     );
-  } else if (stage === 'court_pending' || stage === 'confirmed') {
+  } else if (stage === 'court_pending') {
     content = (
       <>
         {chosenCourt ? (
@@ -868,38 +885,49 @@ export function LobbyCourtScreen() {
             court={chosenCourt}
             startsAt={detail.scheduled_start_at}
             endsAt={detail.scheduled_end_at}
-            token={session.accessToken}
+            token={session?.accessToken}
           />
         ) : (
           <Card tone="flat" padding={14}>
             <Txt variant="sub">A quadra escolhida ainda não foi carregada.</Txt>
           </Card>
         )}
-        {perSeatLabel ? <Txt variant="tiny">{perSeatLabel}</Txt> : null}
-        <Txt variant="tiny">{lobbyCourtHint(stage, isOwner)}</Txt>
-        {stage === 'confirmed' ? (
-          <Btn
-            tone="primary"
-            busy={action === 'match'}
-            disabled={!!action}
-            onPress={() => void openMatch()}
-          >
-            Ver partida
-          </Btn>
-        ) : null}
+        <Txt variant="sub">O pagamento em grupo ainda não está disponível no app.</Txt>
+      </>
+    );
+  } else if (stage === 'confirmed') {
+    content = (
+      <>
+        {chosenCourt ? (
+          <CourtInfoCard
+            court={chosenCourt}
+            startsAt={detail.scheduled_start_at}
+            endsAt={detail.scheduled_end_at}
+            token={session?.accessToken}
+          />
+        ) : (
+          <Card tone="flat" padding={14}>
+            <Txt variant="sub">A quadra escolhida ainda não foi carregada.</Txt>
+          </Card>
+        )}
+        <Btn
+          tone="primary"
+          busy={action === 'match'}
+          disabled={!!action}
+          onPress={() => void openMatch()}
+        >
+          Ver partida
+        </Btn>
       </>
     );
   } else if (stage === 'no_poll') {
     content = (
       <>
-        <View style={{ gap: 6 }}>
-          <SectionTitle>Votação de categoria</SectionTitle>
-          <Txt variant="sub">
-            {isOwner && detail.participant_count < MIN_LOBBY_POLL_PARTICIPANTS
-              ? 'Convide pelo menos mais 1 participante para abrir a votação.'
-              : lobbyCourtHint('no_poll', isOwner)}
-          </Txt>
-        </View>
+        <Txt variant="sub">
+          {isOwner && detail.participant_count < MIN_LOBBY_POLL_PARTICIPANTS
+            ? 'Convide mais 1 pessoa para abrir a votação.'
+            : lobbyCourtHint('no_poll', isOwner)}
+        </Txt>
         {canOpen ? (
           <>
             <Btn
@@ -910,44 +938,172 @@ export function LobbyCourtScreen() {
             >
               Abrir votação
             </Btn>
-            <Txt variant="tiny">
-              A votação fica aberta por 10 min e vale para quem já está no lobby.
-            </Txt>
+            <Txt variant="tiny">10 min - vale para quem já está no lobby</Txt>
           </>
         ) : null}
-      </>
-    );
-  } else {
-    content = (
-      <>
-        <View style={{ gap: 6 }}>
-          <SectionTitle>Quadra do lobby</SectionTitle>
-          <Txt variant="sub">{lobbyCourtHint(stage ?? 'no_poll', isOwner)}</Txt>
-        </View>
       </>
     );
   }
 
   return (
-    <Page brandHeader title="Quadra do lobby">
-      <SkeletonSwap
-        loading={false}
-        skeleton={<LoadingState label="Carregando a votação da quadra." variant="list" />}
-      >
-        {actionError ? (
-          <Notice tone="orange" icon="alert">
-            {actionError}
+    <View style={{ gap: 10 }}>
+      <View style={{ gap: 4 }}>
+        <SectionTitle right={badge ? <Badge tone={badge.tone}>{badge.label}</Badge> : undefined}>
+          Quadra do lobby
+        </SectionTitle>
+        <Txt variant="tiny">{contextLabel}</Txt>
+      </View>
+      {actionError ? (
+        <Notice tone="orange" icon="alert">
+          {actionError}
+        </Notice>
+      ) : null}
+      {status === 'loading' ? (
+        <LoadingState label="Carregando a quadra do lobby." variant="list" />
+      ) : status === 'error' ? (
+        <>
+          <Notice tone="orange" icon="wifi-off">
+            {error ?? 'Não foi possível carregar a quadra do lobby.'}
           </Notice>
-        ) : null}
-
-        <Txt variant="tiny">
-          {`${detail.sport.name} · ${detail.format.name} · ${shortDateTime(detail.scheduled_start_at)}`}
-        </Txt>
-
-        <Appear trigger={`${stage}:${poll?.id ?? ''}`} style={{ gap: 16 }}>
+          <Btn tone="ghost" onPress={() => setRetry((value) => value + 1)}>
+            Tentar de novo
+          </Btn>
+        </>
+      ) : (
+        <Appear trigger={`${stage}:${poll?.id ?? ''}`} style={{ gap: 12 }}>
           {content}
         </Appear>
-      </SkeletonSwap>
+      )}
+      <CourtChoiceSheet
+        candidate={pendingChoice}
+        busy={pendingChoice ? action === `court:${pendingChoice.space_id}` : false}
+        token={session?.accessToken ?? null}
+        onClose={() => setPendingChoice(null)}
+        onConfirm={() => {
+          const chosen = pendingChoice;
+          if (!chosen) {
+            return;
+          }
+          void selectCourt(chosen.space_id);
+        }}
+      />
+    </View>
+  );
+}
+
+/**
+ * Rota `lobby-court`: usada apenas por deep link/notificação. Renderiza o
+ * mesmo bloco `LobbyCourtBlock` dentro do lobby, sem duplicar a experiência.
+ */
+export function LobbyCourtScreen() {
+  const nav = useNav();
+  const { session } = useApp();
+  const lobbyId = typeof nav.params.lobbyId === 'string' ? nav.params.lobbyId : '';
+  const [detail, setDetail] = useState<ClosedLobbyDetail | null>(null);
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+
+  const load = useCallback(
+    async (quiet: boolean) => {
+      if (!session || !lobbyId) {
+        setStatus('error');
+        setError('Lobby não informado.');
+        return;
+      }
+      if (!quiet) {
+        setStatus('loading');
+      }
+      try {
+        const lobby = await api.closedLobbies.get(session.accessToken, lobbyId);
+        setDetail(lobby);
+        setError(null);
+        setStatus('ready');
+      } catch (caught) {
+        setStatus('error');
+        setError(errorCopy(caught));
+      }
+    },
+    [lobbyId, session],
+  );
+
+  useEffect(() => {
+    // Carga inicial; o estado é atualizado no callback da chamada.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load(false);
+  }, [load, retry]);
+
+  useScreenFocus('lobby-court', () => {
+    void load(true);
+  });
+
+  if (!session) {
+    return (
+      <Page brandHeader title="Lobby">
+        <StateScreen
+          icon="lock"
+          title="Entre para ver a quadra do lobby"
+          text="A votação e a escolha da quadra ficam com os participantes do lobby."
+        />
+      </Page>
+    );
+  }
+
+  if (status === 'loading') {
+    return (
+      <Page brandHeader title="Lobby">
+        <SkeletonSwap
+          loading
+          skeleton={<LoadingState label="Carregando o lobby." variant="list" />}
+        >
+          {null}
+        </SkeletonSwap>
+      </Page>
+    );
+  }
+
+  if (status === 'error' || !detail) {
+    return (
+      <Page brandHeader title="Lobby">
+        <StateScreen
+          icon="wifi-off"
+          title="Não foi possível abrir o lobby"
+          text={error ?? 'Tente de novo em instantes.'}
+          actions={
+            <>
+              <Btn tone="primary" onPress={() => setRetry((value) => value + 1)}>
+                Tentar de novo
+              </Btn>
+              <Btn tone="ghost" back>
+                Voltar
+              </Btn>
+            </>
+          }
+        />
+      </Page>
+    );
+  }
+
+  if (!detail.viewer.is_owner && !detail.viewer.is_member) {
+    return (
+      <Page brandHeader title="Lobby">
+        <StateScreen
+          icon="lock"
+          title="Você não participa deste lobby"
+          text="A votação e a escolha da quadra ficam com os participantes."
+          actions={
+            <Btn tone="ghost" back>
+              Voltar
+            </Btn>
+          }
+        />
+      </Page>
+    );
+  }
+
+  return (
+    <Page brandHeader title="Lobby">
+      <LobbyCourtBlock lobbyId={detail.id} detail={detail} onLobbyChange={() => void load(true)} />
     </Page>
   );
 }
