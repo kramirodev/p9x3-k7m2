@@ -3695,6 +3695,42 @@ dl.dialog-summary dd.dialog-summary__amount {
   min-height: 2.75rem;
 }
 
+.login-google {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.login-google__button {
+  justify-content: center;
+  gap: 0.55rem;
+  background: var(--surface);
+  font-weight: 650;
+}
+
+.login-google__button svg {
+  flex: 0 0 auto;
+}
+
+.login-google__divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--ink-muted);
+  font-size: 0.7rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.login-google__divider::before,
+.login-google__divider::after {
+  flex: 1;
+  height: 1px;
+  background: var(--divider);
+  content: "";
+}
+
 .otp-target {
   display: grid;
   gap: 0.2rem;

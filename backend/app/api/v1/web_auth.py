@@ -26,10 +26,12 @@ from app.api.v1.auth_guards import (
     require_phone_registration_allowed,
 )
 from app.api.v1.email_auth import (
+    LOGIN_WINDOW_SECONDS,
     enforce_login_limits,
     get_email_account_service,
     get_email_delivery_service,
 )
+from app.api.v1.google_auth import get_google_token_verifier, registration_denied_code
 from app.core.config import Settings, get_settings
 from app.core.text import OptionalDisplayName, OptionalFreeText
 from app.infrastructure.database.dependency import get_session
@@ -50,6 +52,7 @@ from app.modules.identity.email_accounts import (
     EmailAlreadyRegistered,
     InvalidCredentials,
     InvalidEmailReceipt,
+    VerifiedEmailRegistrationNotAllowed,
 )
 from app.modules.identity.events import (
     AUTH_LOGIN_COMPLETED,
@@ -62,7 +65,16 @@ from app.modules.identity.events import (
     EMAIL_LOGIN_FAILED,
     EMAIL_RATE_LIMITED,
     EMAIL_REGISTRATION_COMPLETED,
+    GOOGLE_LOGIN_COMPLETED,
+    GOOGLE_LOGIN_FAILED,
+    GOOGLE_REGISTRATION_COMPLETED,
     record_security_event,
+)
+from app.modules.identity.google_accounts import resolve_google_account
+from app.modules.identity.google_tokens import (
+    GoogleKeysUnavailable,
+    GoogleTokenError,
+    GoogleTokenVerifier,
 )
 from app.modules.identity.models import User
 from app.modules.identity.passwords import PasswordInput, PasswordPolicyError
@@ -76,7 +88,7 @@ from app.modules.identity.sessions import (
 )
 from app.modules.moderation.service import ModerationService
 from app.modules.privacy.service import AccountRestricted
-from app.modules.ratelimit.service import RateLimitExceeded
+from app.modules.ratelimit.service import RateLimitExceeded, enforce
 
 router = APIRouter(prefix="/auth/web", tags=["web-auth"])
 
@@ -101,6 +113,19 @@ class WebEmailLoginRequest(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     password: PasswordInput = Field(min_length=1, max_length=256)
     device_name: OptionalFreeText = Field(default=None, max_length=80)
+
+
+class WebGoogleLoginRequest(BaseModel):
+    # Sem validações que ecoem o token em resposta 422; o tamanho é conferido
+    # pelo verificador e os campos não aparecem em repr.
+    id_token: str = Field(repr=False)
+    nonce: str = Field(repr=False, min_length=1, max_length=256)
+    device_name: OptionalFreeText = Field(default=None, max_length=80)
+
+
+class WebGoogleConfigResponse(BaseModel):
+    enabled: bool
+    client_id: str | None
 
 
 class WebSessionResponse(BaseModel):
@@ -132,6 +157,13 @@ def _issue_session(
     if device_name:
         device_id = devices.register(user_id, device_name, "web").id
     return sessions.issue(user_id, device_id=device_id)
+
+
+def require_web_google_auth_enabled(
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> None:
+    if not settings.google_web_login_configured:
+        raise _error(status.HTTP_503_SERVICE_UNAVAILABLE, "google_auth_disabled")
 
 
 def _require_csrf(cookie: str | None, header: str | None) -> None:
@@ -472,6 +504,196 @@ def web_login_email(
     session.commit()
 
     record = session.get(User, account.id)
+    if record is None:
+        raise _error(status.HTTP_401_UNAUTHORIZED, "invalid_token")
+    return _session_response(
+        response,
+        tokens,
+        record,
+        settings,
+        _capabilities(session, record.id, settings),
+    )
+
+
+@router.get("/google/config", response_model=WebGoogleConfigResponse)
+def web_google_config(
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> WebGoogleConfigResponse:
+    """Config pública do botão Google no painel; nunca expõe segredo."""
+    if not settings.google_web_login_configured:
+        return WebGoogleConfigResponse(enabled=False, client_id=None)
+    return WebGoogleConfigResponse(
+        enabled=True,
+        client_id=settings.google_web_client_id.strip(),
+    )
+
+
+@router.post(
+    "/google",
+    response_model=WebSessionResponse,
+    dependencies=[Depends(require_web_google_auth_enabled)],
+)
+def web_login_google(
+    payload: WebGoogleLoginRequest,
+    request: Request,
+    response: Response,
+    session: Annotated[Session, Depends(get_session)],
+    accounts: Annotated[EmailAccountService, Depends(get_email_account_service)],
+    deliveries: Annotated[EmailDeliveryService, Depends(get_email_delivery_service)],
+    sessions: Annotated[SessionService, Depends(get_session_service)],
+    devices: Annotated[DeviceService, Depends(get_device_service)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    verifier: Annotated[GoogleTokenVerifier, Depends(get_google_token_verifier)],
+) -> WebSessionResponse:
+    """Valida o ID token do Google e entrega a sessão do painel em cookies."""
+    request_ip = request.client.host if request.client else None
+    ip_hash = (
+        hash_ip(request_ip, settings.phone_hash_secret.get_secret_value()) if request_ip else None
+    )
+    try:
+        enforce(
+            session,
+            scope="google_login_ip",
+            key=ip_hash or "unknown",
+            limit=settings.google_login_max_per_ip,
+            window_seconds=LOGIN_WINDOW_SECONDS,
+        )
+    except RateLimitExceeded as error:
+        record_security_event(
+            session,
+            GOOGLE_LOGIN_FAILED,
+            ip_hash=ip_hash,
+            details={"reason": "rate_limit", "surface": "web"},
+        )
+        session.commit()
+        raise _error(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "rate_limited",
+            retry_after_seconds=error.retry_after_seconds,
+        ) from None
+
+    try:
+        identity = verifier.verify(payload.id_token, expected_nonce=payload.nonce)
+    except GoogleKeysUnavailable:
+        record_security_event(
+            session,
+            GOOGLE_LOGIN_FAILED,
+            ip_hash=ip_hash,
+            details={"reason": "keys_unavailable", "surface": "web"},
+        )
+        session.commit()
+        raise _error(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "google_auth_unavailable",
+        ) from None
+    except GoogleTokenError:
+        record_security_event(
+            session,
+            GOOGLE_LOGIN_FAILED,
+            ip_hash=ip_hash,
+            details={"reason": "invalid_token", "surface": "web"},
+        )
+        session.commit()
+        raise _error(status.HTTP_401_UNAUTHORIZED, "invalid_google_token") from None
+
+    if identity.audience != settings.google_web_client_id.strip():
+        record_security_event(
+            session,
+            GOOGLE_LOGIN_FAILED,
+            ip_hash=ip_hash,
+            details={"reason": "invalid_audience", "surface": "web"},
+        )
+        session.commit()
+        raise _error(status.HTTP_401_UNAUTHORIZED, "invalid_google_token")
+
+    allow_registration = settings.signup_mode == "open" and settings.allow_email_registration
+    try:
+        link = resolve_google_account(
+            session,
+            accounts,
+            email=identity.email,
+            display_name=identity.name,
+            installation_hash=None,
+            allow_registration=allow_registration,
+        )
+    except VerifiedEmailRegistrationNotAllowed:
+        session.rollback()
+        raise _error(
+            status.HTTP_403_FORBIDDEN,
+            registration_denied_code(settings),
+        ) from None
+    except AccountRestricted:
+        record_security_event(
+            session,
+            GOOGLE_LOGIN_FAILED,
+            ip_hash=ip_hash,
+            details={"reason": "account_restricted", "surface": "web"},
+        )
+        session.commit()
+        raise _error(status.HTTP_403_FORBIDDEN, "account_restricted") from None
+    except InvalidEmail:
+        record_security_event(
+            session,
+            GOOGLE_LOGIN_FAILED,
+            ip_hash=ip_hash,
+            details={"reason": "invalid_email", "surface": "web"},
+        )
+        session.commit()
+        raise _error(status.HTTP_401_UNAUTHORIZED, "invalid_google_token") from None
+    except InvalidCredentials:
+        record_security_event(
+            session,
+            GOOGLE_LOGIN_FAILED,
+            ip_hash=ip_hash,
+            details={"reason": "account_inconsistent", "surface": "web"},
+        )
+        session.commit()
+        raise _error(status.HTTP_401_UNAUTHORIZED, "invalid_google_token") from None
+
+    new_device = bool(payload.device_name) and not devices.has_named_device(
+        link.user_id, payload.device_name or ""
+    )
+    tokens = _issue_session(
+        sessions,
+        devices,
+        link.user_id,
+        device_name=payload.device_name,
+    )
+    if new_device:
+        queue_security_alert(
+            session,
+            deliveries,
+            user_id=link.user_id,
+            reference=f"web-google-login:{uuid.uuid4()}",
+            device_label=payload.device_name,
+        )
+    if link.created:
+        try:
+            deliveries.enqueue(
+                "welcome",
+                to=link.normalized_email,
+                user_id=link.user_id,
+                reference=str(link.user_id),
+                context={"display_name": identity.name},
+            )
+        except EmailBudgetExhausted:
+            pass
+        record_security_event(
+            session,
+            GOOGLE_REGISTRATION_COMPLETED,
+            user_id=link.user_id,
+            details={"surface": "web"},
+        )
+    else:
+        record_security_event(
+            session,
+            GOOGLE_LOGIN_COMPLETED,
+            user_id=link.user_id,
+            details={"surface": "web"},
+        )
+    session.commit()
+
+    record = session.get(User, link.user_id)
     if record is None:
         raise _error(status.HTTP_401_UNAUTHORIZED, "invalid_token")
     return _session_response(

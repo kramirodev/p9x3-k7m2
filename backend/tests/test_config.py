@@ -47,6 +47,34 @@ def test_identity_settings_have_local_defaults() -> None:
     assert settings.phone_hash_secret.get_secret_value() == DEFAULT_PHONE_HASH_SECRET
 
 
+def test_google_web_client_id_must_be_in_client_id_list() -> None:
+    web = "web-client.apps.googleusercontent.com"
+    android = "android-client.apps.googleusercontent.com"
+
+    with pytest.raises(ValidationError, match="JOGA_GOOGLE_WEB_CLIENT_ID"):
+        Settings(
+            _env_file=None,
+            google_auth_enabled=True,
+            google_client_ids=f"{web},{android}",
+            google_web_client_id="outro-client.apps.googleusercontent.com",
+        )
+
+    settings = Settings(
+        _env_file=None,
+        google_auth_enabled=True,
+        google_client_ids=f"{web},{android}",
+        google_web_client_id=web,
+    )
+    assert settings.google_web_login_configured is True
+
+    empty_web = Settings(
+        _env_file=None,
+        google_auth_enabled=True,
+        google_client_ids=f"{web},{android}",
+    )
+    assert empty_web.google_web_login_configured is False
+
+
 def test_session_ttl_defaults_keep_the_app_logged_in(monkeypatch) -> None:
     """ADR 0059: inatividade de 30 dias e vida absoluta de 180 dias."""
     for name in (

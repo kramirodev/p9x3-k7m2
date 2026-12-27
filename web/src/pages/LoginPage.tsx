@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 
 import { ErrorNotice } from "../components/Feedback";
@@ -10,12 +10,16 @@ import {
   verifyEmailChallenge,
   webEmailLogin,
   webEmailRegistration,
+  webGoogleConfig,
+  webGoogleLogin,
   ApiError,
   type EmailCodePurpose,
 } from "../lib/api";
 import { useAuth } from "../lib/auth-context";
 import { formatError, requestIdOf } from "../lib/format";
+import { readGoogleCallback, startGoogleRedirect } from "../lib/googleAuth";
 import { safeReturnPath } from "../lib/redirect";
+import type { WebGoogleConfig } from "../types";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import {
   emailError,
@@ -60,7 +64,11 @@ export function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [resending, setResending] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [authMessage, setAuthMessage] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  const [googleConfig, setGoogleConfig] = useState<WebGoogleConfig | null>(null);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const googleCallbackHandled = useRef(false);
 
   const cleanEmail = email.trim();
   const resendSeconds = Math.max(0, Math.ceil((resendAt - now) / 1000));
@@ -71,12 +79,58 @@ export function LoginPage() {
     return () => window.clearInterval(timer);
   }, [resendSeconds]);
 
+  useEffect(() => {
+    let cancelled = false;
+    void webGoogleConfig()
+      .then((config) => {
+        if (!cancelled) setGoogleConfig(config);
+      })
+      .catch(() => {
+        if (!cancelled) setGoogleConfig({ enabled: false, client_id: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!location.hash || googleCallbackHandled.current) return;
+    const result = readGoogleCallback(location.hash);
+    if (!result) return;
+    googleCallbackHandled.current = true;
+    // Tira o ID token do histórico/URL antes de continuar.
+    navigate(`${location.pathname}${location.search}`, { replace: true });
+    if (result.kind === "error") {
+      // O estado sai do corpo síncrono do efeito (react-hooks/set-state-in-effect).
+      void Promise.resolve().then(() => setAuthMessage(result.message));
+      return;
+    }
+    void Promise.resolve()
+      .then(() => {
+        setGoogleBusy(true);
+        setError(null);
+        setAuthMessage(null);
+      })
+      .then(() => webGoogleLogin(result.idToken, result.nonce))
+      .then((session) => {
+        signIn(session);
+        navigate(result.returnTo, { replace: true });
+      })
+      .catch((caught: unknown) => {
+        setError(caught);
+      })
+      .finally(() => {
+        setGoogleBusy(false);
+      });
+  }, [location.hash, location.pathname, location.search, navigate, signIn]);
+
   if (user) {
     return <Navigate to={returnTo} replace />;
   }
 
-  const title =
-    step === "credentials"
+  const title = googleBusy
+    ? "Entrando com Google"
+    : step === "credentials"
       ? "Entrar no painel"
       : step === "code"
         ? "Confirmar código"
@@ -88,8 +142,9 @@ export function LoginPage() {
             ? "Criar conta"
             : "Recuperar acesso";
 
-  const description =
-    step === "credentials"
+  const description = googleBusy
+    ? "Aguardando a confirmação segura da sua conta Google."
+    : step === "credentials"
       ? "Acesse sua organização, arena ou conta administrativa do JOGA."
       : step === "code"
         ? "Digite o código de seis dígitos enviado por e-mail."
@@ -100,6 +155,11 @@ export function LoginPage() {
           : mode === "register"
             ? "Informe o e-mail que será verificado para criar a conta."
             : "Informe o e-mail da sua conta para receber um código de recuperação.";
+
+  const googleReady = Boolean(googleConfig?.enabled && googleConfig.client_id);
+  const showGoogleButton =
+    googleReady &&
+    ((mode === "login" && step === "credentials") || (mode === "register" && step === "email"));
 
   function switchMode(next: Mode) {
     setMode(next);
@@ -112,8 +172,23 @@ export function LoginPage() {
     setPasswordFieldError(null);
     setConfirmFieldError(null);
     setError(null);
+    setAuthMessage(null);
     setInfo(null);
     setEmailFieldError(null);
+  }
+
+  function startGoogle() {
+    if (!googleConfig?.client_id || busy || googleBusy) return;
+    setError(null);
+    setAuthMessage(null);
+    try {
+      startGoogleRedirect({
+        clientId: googleConfig.client_id,
+        returnTo,
+      });
+    } catch {
+      setAuthMessage("Não foi possível iniciar a entrada com Google. Tente novamente.");
+    }
   }
 
   /** Setas/Home/End no tablist, com ativação automática como no `Tabs`. */
@@ -419,16 +494,41 @@ export function LoginPage() {
               Sua sessão expirou. Entre novamente para continuar de onde parou.
             </div>
           ) : null}
-          {error ? (
-            <ErrorNotice message={formatError(error)} requestId={requestIdOf(error)} />
+          {error || authMessage ? (
+            <ErrorNotice
+              message={authMessage ?? formatError(error)}
+              requestId={requestIdOf(error)}
+            />
           ) : null}
           {info ? (
             <div className="notice notice--success" role="status" aria-live="polite">
               {info}
             </div>
           ) : null}
+          {googleBusy ? (
+            <div className="notice notice--info" role="status" aria-live="polite">
+              Validando sua conta Google...
+            </div>
+          ) : null}
 
-          {step === "credentials" ? (
+          {showGoogleButton ? (
+            <div className="login-google">
+              <button
+                type="button"
+                className="button button--ghost button--block login-google__button"
+                onClick={startGoogle}
+                disabled={busy || googleBusy}
+              >
+                <GoogleIcon />
+                {mode === "register" ? "Criar conta com Google" : "Entrar com Google"}
+              </button>
+              <div className="login-google__divider" aria-hidden="true">
+                <span>ou use e-mail</span>
+              </div>
+            </div>
+          ) : null}
+
+          {step === "credentials" && !googleBusy ? (
             <form className="form" onSubmit={submitLogin} noValidate aria-busy={busy || undefined}>
               <TextField
                 id="login-email"
@@ -488,7 +588,7 @@ export function LoginPage() {
             </form>
           ) : null}
 
-          {step === "email" ? (
+          {step === "email" && !googleBusy ? (
             <form
               className="form"
               onSubmit={startChallenge}
@@ -674,5 +774,28 @@ export function LoginPage() {
         </div>
       </section>
     </main>
+  );
+}
+
+function GoogleIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+      <path
+        fill="#EA4335"
+        d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+      />
+      <path
+        fill="#4285F4"
+        d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+      />
+      <path
+        fill="#34A853"
+        d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+      />
+    </svg>
   );
 }
