@@ -7,8 +7,9 @@ operacionais públicos para o aplicativo, nunca payout, financeiro ou auditoria.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, or_, select
@@ -28,7 +29,9 @@ from app.modules.profile.models import Sport, SportFormat, UserRegion
 from app.modules.venue_trust.aggregation import is_discoverable
 from app.modules.venue_trust.service import VenueTrustService
 from app.modules.venues.business_hours import (
+    OpenStatus,
     effective_weekly_hours,
+    open_status_for_week,
     select_availability_price_row,
 )
 from app.modules.venues.models import (
@@ -45,6 +48,8 @@ from app.modules.venues.storage import PhotoStorage, PhotoStorageError
 MAX_PAGE_SIZE = 50
 LOOKAHEAD_DAYS = 7
 MAX_SLOTS_PER_SPACE = 5
+DEFAULT_AVAILABILITY_DAYS = 7
+MAX_AVAILABILITY_DAYS = 31
 
 
 class DiscoveryError(Exception):
@@ -111,6 +116,53 @@ class HourOption:
 
 
 @dataclass(frozen=True)
+class DayWindowOption:
+    start: time
+    end: time
+
+
+@dataclass(frozen=True)
+class DaySlotOption:
+    starts_at: datetime
+    ends_at: datetime
+    price_cents: int
+    band_code: str | None
+    available: bool
+
+
+@dataclass(frozen=True)
+class AvailabilityDayOption:
+    date: date
+    windows: tuple[DayWindowOption, ...]
+    slots: tuple[DaySlotOption, ...]
+
+
+@dataclass(frozen=True)
+class SpaceAvailabilityOption:
+    space_id: uuid.UUID
+    name: str
+    days: tuple[AvailabilityDayOption, ...]
+
+
+@dataclass(frozen=True)
+class VenueAvailabilityCalendar:
+    venue_id: uuid.UUID
+    timezone: str
+    date_from: date
+    date_to: date
+    spaces: tuple[SpaceAvailabilityOption, ...]
+
+
+@dataclass(frozen=True)
+class _SlotCandidate:
+    starts_at: datetime
+    ends_at: datetime
+    price_cents: int
+    band_code: str | None
+    available: bool
+
+
+@dataclass(frozen=True)
 class PhotoOption:
     id: uuid.UUID
     caption: str | None
@@ -162,6 +214,10 @@ class VenueCard:
     distance_km: float | None
     photo_id: uuid.UUID | None
     hours: tuple[HourOption, ...] = ()
+    neighborhood: str | None = None
+    open_now: bool = False
+    closes_at: datetime | None = None
+    next_open_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -199,6 +255,10 @@ class VenueDetail:
     photos: tuple[PhotoOption, ...]
     spaces: tuple[SpaceOption, ...]
     hours: tuple[HourOption, ...] = ()
+    neighborhood: str | None = None
+    open_now: bool = False
+    closes_at: datetime | None = None
+    next_open_at: datetime | None = None
 
 
 class VenueDiscoveryService:
@@ -215,6 +275,7 @@ class VenueDiscoveryService:
         page: int = 1,
         page_size: int = 20,
         city: str | None = None,
+        q: str | None = None,
         format_id: uuid.UUID | None = None,
         sport_id: uuid.UUID | None = None,
         covered: bool | None = None,
@@ -224,10 +285,13 @@ class VenueDiscoveryService:
     ) -> VenueCardPage:
         """Vitrine filtrada **no servidor**, antes da paginação.
 
-        ``format_id``, ``sport_id``, ``covered`` e ``max_distance_km`` entram na
-        consulta de candidatos (ou no cálculo de distância sobre os candidatos),
-        nunca sobre a página já cortada. Assim ``total`` e as páginas seguintes
-        refletem o filtro inteiro.
+        ``q`` busca, sem diferenciar maiúsculas/minúsculas, por nome, cidade ou
+        endereço do estabelecimento; como o modelo não guarda bairro separado,
+        o bairro só entra quando aparece no endereço. ``format_id``,
+        ``sport_id``, ``covered`` e ``max_distance_km`` entram na consulta de
+        candidatos (ou no cálculo de distância sobre os candidatos), nunca sobre
+        a página já cortada. Assim ``total`` e as páginas seguintes refletem o
+        filtro inteiro.
 
         ``max_distance_km`` exige região gravada do usuário: sem ela, responder
         ``422 region_required`` é mais honesto do que devolver uma lista sem
@@ -249,6 +313,7 @@ class VenueDiscoveryService:
         if max_distance_km is not None and not 1 <= max_distance_km <= 100:
             raise DiscoveryInvalid("max_distance_invalid")
         clean_city = city.strip() if city else None
+        clean_q = q.strip() if q else None
 
         sport_format = self._filter_format(format_id, sport_id)
         region = self.session.get(UserRegion, user_id)
@@ -326,6 +391,15 @@ class VenueDiscoveryService:
         if clean_city:
             statement = statement.where(
                 func.lower(OrganizationVenue.city).contains(clean_city.lower(), autoescape=True)
+            )
+        if clean_q:
+            needle = clean_q.lower()
+            statement = statement.where(
+                or_(
+                    func.lower(OrganizationVenue.name).contains(needle, autoescape=True),
+                    func.lower(OrganizationVenue.city).contains(needle, autoescape=True),
+                    func.lower(OrganizationVenue.address_line).contains(needle, autoescape=True),
+                )
             )
 
         candidates: list[tuple[OrganizationVenue, bool, float | None]] = []
@@ -583,6 +657,8 @@ class VenueDiscoveryService:
                         name=sport_format.name,
                     ),
                 )
+        hours = self._hours_for(venue.id, spaces, details)
+        status = self._open_status(hours, venue.timezone)
         return VenueCard(
             id=venue.id,
             organization_id=venue.organization_id,
@@ -606,7 +682,21 @@ class VenueDiscoveryService:
             min_tickets=min_tickets,
             distance_km=round(raw_distance, 2) if raw_distance is not None else None,
             photo_id=details.first_photo.get(venue.id),
-            hours=self._hours_for(venue.id, spaces, details),
+            # O modelo não possui campo de bairro; o contrato fica preparado,
+            # mas o valor só existirá quando houver fonte real no cadastro.
+            neighborhood=None,
+            open_now=status.open_now,
+            closes_at=status.closes_at,
+            next_open_at=status.next_open_at,
+            hours=hours,
+        )
+
+    @staticmethod
+    def _open_status(hours: Sequence[HourOption], timezone: str) -> OpenStatus:
+        return open_status_for_week(
+            ((item.weekday, item.start_time, item.end_time) for item in hours),
+            timezone=timezone,
+            now=utcnow(),
         )
 
     @staticmethod
@@ -709,6 +799,11 @@ class VenueDiscoveryService:
             )
 
         effective_hours = effective_weekly_hours(business_hours, hour_keys)
+        hours = tuple(
+            HourOption(weekday=weekday, start_time=start_time, end_time=end_time)
+            for weekday, start_time, end_time in effective_hours
+        )
+        status = self._open_status(hours, venue.timezone)
         return VenueDetail(
             id=venue.id,
             organization_id=venue.organization_id,
@@ -722,10 +817,11 @@ class VenueDiscoveryService:
             is_public=is_public,
             photos=tuple(self._photos(venue.id)),
             spaces=tuple(space_options),
-            hours=tuple(
-                HourOption(weekday=weekday, start_time=start_time, end_time=end_time)
-                for weekday, start_time, end_time in effective_hours
-            ),
+            hours=hours,
+            neighborhood=None,
+            open_now=status.open_now,
+            closes_at=status.closes_at,
+            next_open_at=status.next_open_at,
         )
 
     def photo_content(self, venue_id: uuid.UUID, photo_id: uuid.UUID) -> tuple[bytes, str]:
@@ -884,6 +980,299 @@ class VenueDiscoveryService:
             for row in rows
         ]
 
+    def get_availability(
+        self,
+        venue_id: uuid.UUID,
+        *,
+        date_from: date | None = None,
+        date_to: date | None = None,
+    ) -> VenueAvailabilityCalendar:
+        """Disponibilidade por dia e espaço, derivada do horário efetivo.
+
+        As janelas seguem a mesma regra da vitrine/matchmaking: expediente
+        comercial do local quando existir; senão a agenda semanal do espaço.
+        Cada horário recebe preço/faixa pela regra existente e ``available``
+        reflete a antecedência mínima e a ausência de bloqueio, hold ou reserva.
+        """
+
+        venue = self._active_venue(venue_id)
+        spaces = self._active_spaces(venue.id)
+        if not spaces:
+            raise DiscoveryNotFound
+        now = utcnow()
+        business_hours = list(
+            self.session.scalars(
+                select(VenueBusinessHour)
+                .where(VenueBusinessHour.organization_venue_id == venue.id)
+                .order_by(
+                    VenueBusinessHour.weekday,
+                    VenueBusinessHour.opens_at,
+                    VenueBusinessHour.id,
+                )
+            )
+        )
+        try:
+            zone: ZoneInfo | None = ZoneInfo(venue.timezone)
+        except Exception:  # noqa: BLE001 - fuso inválido não derruba a disponibilidade
+            zone = None
+        local_today = now.astimezone(zone).date() if zone is not None else now.date()
+        start_date = date_from or local_today
+        end_date = date_to or (start_date + timedelta(days=DEFAULT_AVAILABILITY_DAYS - 1))
+        if end_date < start_date:
+            raise DiscoveryInvalid("invalid_date_range")
+        if (end_date - start_date).days >= MAX_AVAILABILITY_DAYS:
+            raise DiscoveryInvalid("date_range_too_large")
+        earliest = self._earliest_slot(now)
+        range_start: datetime | None = None
+        range_end: datetime | None = None
+        if zone is not None:
+            range_start = datetime.combine(start_date, time.min, tzinfo=zone).astimezone(UTC)
+            range_end = datetime.combine(
+                end_date + timedelta(days=1), time.min, tzinfo=zone
+            ).astimezone(UTC)
+
+        space_options: list[SpaceAvailabilityOption] = []
+        for space in spaces:
+            availability = self._availability(space.id)
+            bands = self._bands_for(availability)
+            occupied: tuple[list[VenueBlackout], list[BookingHold], list[Booking]] = (
+                [],
+                [],
+                [],
+            )
+            if availability and range_start is not None and range_end is not None:
+                occupied = self._occupied(space.id, range_start, range_end)
+            days: list[AvailabilityDayOption] = []
+            local_day = start_date
+            while local_day <= end_date:
+                weekday = local_day.isoweekday()
+                windows = (
+                    self._effective_windows(availability, business_hours, weekday)
+                    if zone is not None
+                    else ()
+                )
+                candidates = (
+                    self._day_slot_candidates(
+                        space=space,
+                        availability=availability,
+                        business_hours=business_hours,
+                        local_day=local_day,
+                        zone=zone,
+                        earliest=earliest,
+                        occupied=occupied,
+                        bands=bands,
+                    )
+                    if zone is not None
+                    else []
+                )
+                days.append(
+                    AvailabilityDayOption(
+                        date=local_day,
+                        windows=tuple(
+                            DayWindowOption(start=start, end=end) for start, end in windows
+                        ),
+                        slots=tuple(
+                            DaySlotOption(
+                                starts_at=item.starts_at,
+                                ends_at=item.ends_at,
+                                price_cents=item.price_cents,
+                                band_code=item.band_code,
+                                available=item.available,
+                            )
+                            for item in candidates
+                        ),
+                    )
+                )
+                local_day += timedelta(days=1)
+            space_options.append(
+                SpaceAvailabilityOption(
+                    space_id=space.id,
+                    name=space.name,
+                    days=tuple(days),
+                )
+            )
+        return VenueAvailabilityCalendar(
+            venue_id=venue.id,
+            timezone=venue.timezone,
+            date_from=start_date,
+            date_to=end_date,
+            spaces=tuple(space_options),
+        )
+
+    @staticmethod
+    def _earliest_slot(now: datetime) -> datetime:
+        settings = get_settings()
+        lead_minutes = max(
+            settings.matchmaking_min_lead_minutes,
+            settings.booking_t1_minutes
+            + settings.booking_t2_minutes
+            + settings.booking_t3_minutes
+            + settings.booking_payment_buffer_minutes,
+        )
+        return now + timedelta(minutes=lead_minutes)
+
+    def _occupied(
+        self,
+        space_id: uuid.UUID,
+        range_start: datetime,
+        range_end: datetime,
+    ) -> tuple[list[VenueBlackout], list[BookingHold], list[Booking]]:
+        blackouts = list(
+            self.session.scalars(
+                select(VenueBlackout).where(
+                    VenueBlackout.venue_space_id == space_id,
+                    VenueBlackout.ends_at > range_start,
+                    VenueBlackout.starts_at < range_end,
+                )
+            ).all()
+        )
+        holds = list(
+            self.session.scalars(
+                select(BookingHold).where(
+                    BookingHold.venue_space_id == space_id,
+                    BookingHold.status == "ACTIVE",
+                    BookingHold.ends_at > range_start,
+                    BookingHold.starts_at < range_end,
+                )
+            ).all()
+        )
+        bookings = list(
+            self.session.scalars(
+                select(Booking).where(
+                    Booking.venue_space_id == space_id,
+                    Booking.status.in_(SPACE_BLOCKING_STATUSES),
+                    Booking.ends_at > range_start,
+                    Booking.starts_at < range_end,
+                )
+            ).all()
+        )
+        return blackouts, holds, bookings
+
+    def _bands_for(
+        self, availability: list[VenueAvailability]
+    ) -> dict[uuid.UUID, PricingBand | None]:
+        return {
+            band_id: self.session.get(PricingBand, band_id)
+            for band_id in {row.band_id for row in availability if row.band_id is not None}
+        }
+
+    @staticmethod
+    def _rows_for_weekday(
+        availability: list[VenueAvailability], weekday: int
+    ) -> list[VenueAvailability]:
+        return sorted(
+            (row for row in availability if row.weekday == weekday),
+            key=lambda row: (row.start_time, str(row.id)),
+        )
+
+    @staticmethod
+    def _effective_windows(
+        availability: list[VenueAvailability],
+        business_hours: list[VenueBusinessHour],
+        weekday: int,
+    ) -> tuple[tuple[time, time], ...]:
+        if business_hours:
+            return tuple(
+                sorted(
+                    {
+                        (item.opens_at, item.closes_at)
+                        for item in business_hours
+                        if item.weekday == weekday
+                    }
+                )
+            )
+        return tuple(
+            sorted(
+                {(row.start_time, row.end_time) for row in availability if row.weekday == weekday}
+            )
+        )
+
+    def _day_slot_candidates(
+        self,
+        *,
+        space: VenueSpace,
+        availability: list[VenueAvailability],
+        business_hours: list[VenueBusinessHour],
+        local_day: date,
+        zone: ZoneInfo,
+        earliest: datetime,
+        occupied: tuple[list[VenueBlackout], list[BookingHold], list[Booking]],
+        bands: dict[uuid.UUID, PricingBand | None],
+    ) -> list[_SlotCandidate]:
+        weekday = local_day.isoweekday()
+        windows = self._effective_windows(availability, business_hours, weekday)
+        if not availability or not windows:
+            return []
+        blackouts, holds, bookings = occupied
+        candidates: list[_SlotCandidate] = []
+
+        def add_slot(
+            cursor: datetime,
+            duration_minutes: int,
+            price_cents: int | None,
+            band_code: str | None,
+        ) -> None:
+            if price_cents is None:
+                return
+            start = cursor.astimezone(UTC)
+            end = start + timedelta(minutes=duration_minutes)
+            candidates.append(
+                _SlotCandidate(
+                    starts_at=start,
+                    ends_at=end,
+                    price_cents=price_cents,
+                    band_code=band_code,
+                    available=(
+                        start >= earliest
+                        and not self._overlaps(start, end, blackouts, holds, bookings)
+                    ),
+                )
+            )
+
+        if business_hours:
+            # Expediente comercial substitui a agenda da quadra para
+            # disponibilidade; a agenda/preço do espaço ainda define o preço
+            # e a faixa de cada horário quando existir.
+            day_rows = self._rows_for_weekday(availability, weekday)
+            duration = day_rows[0].slot_minutes if day_rows else availability[0].slot_minutes
+            for start_time, end_time in windows:
+                cursor = datetime.combine(local_day, start_time, tzinfo=zone)
+                window_end = datetime.combine(local_day, end_time, tzinfo=zone)
+                while cursor + timedelta(minutes=duration) <= window_end:
+                    slot_end = cursor + timedelta(minutes=duration)
+                    price_row = select_availability_price_row(
+                        availability,
+                        weekday,
+                        cursor.time(),
+                        slot_end.time(),
+                        require_time_cover=False,
+                    )
+                    price_cents: int | None
+                    band_code: str | None
+                    if price_row is not None:
+                        price_cents = price_row.price_cents
+                        band = (
+                            bands.get(price_row.band_id) if price_row.band_id is not None else None
+                        )
+                        band_code = band.code if band is not None else None
+                    else:
+                        price_cents = space.price_cents
+                        band_code = None
+                    add_slot(cursor, duration, price_cents, band_code)
+                    cursor = slot_end
+            return candidates
+
+        for row in self._rows_for_weekday(availability, weekday):
+            band = bands.get(row.band_id) if row.band_id is not None else None
+            band_code = band.code if band is not None else None
+            cursor = datetime.combine(local_day, row.start_time, tzinfo=zone)
+            window_end = datetime.combine(local_day, row.end_time, tzinfo=zone)
+            while cursor + timedelta(minutes=row.slot_minutes) <= window_end:
+                slot_end = cursor + timedelta(minutes=row.slot_minutes)
+                add_slot(cursor, row.slot_minutes, row.price_cents, band_code)
+                cursor = slot_end
+        return candidates
+
     def _next_slots(
         self,
         space: VenueSpace,
@@ -900,127 +1289,37 @@ class VenueDiscoveryService:
             return []
 
         now = utcnow()
-        settings = get_settings()
-        lead_minutes = max(
-            settings.matchmaking_min_lead_minutes,
-            settings.booking_t1_minutes
-            + settings.booking_t2_minutes
-            + settings.booking_t3_minutes
-            + settings.booking_payment_buffer_minutes,
-        )
-        earliest = now + timedelta(minutes=lead_minutes)
+        earliest = self._earliest_slot(now)
         horizon = now + timedelta(days=LOOKAHEAD_DAYS + 1)
-        blackouts = list(
-            self.session.scalars(
-                select(VenueBlackout).where(
-                    VenueBlackout.venue_space_id == space.id,
-                    VenueBlackout.ends_at > now,
-                    VenueBlackout.starts_at < horizon,
-                )
-            ).all()
-        )
-        holds = list(
-            self.session.scalars(
-                select(BookingHold).where(
-                    BookingHold.venue_space_id == space.id,
-                    BookingHold.status == "ACTIVE",
-                    BookingHold.ends_at > now,
-                    BookingHold.starts_at < horizon,
-                )
-            ).all()
-        )
-        bookings = list(
-            self.session.scalars(
-                select(Booking).where(
-                    Booking.venue_space_id == space.id,
-                    Booking.status.in_(SPACE_BLOCKING_STATUSES),
-                    Booking.ends_at > now,
-                    Booking.starts_at < horizon,
-                )
-            ).all()
-        )
-
+        occupied = self._occupied(space.id, now, horizon)
+        bands = self._bands_for(availability)
         slots: list[SlotOption] = []
-
-        def append_slot(
-            slot_start_local: datetime,
-            duration_minutes: int,
-            price_row: VenueAvailability | None,
-        ) -> bool:
-            start = slot_start_local.astimezone(UTC)
-            end = start + timedelta(minutes=duration_minutes)
-            if start < earliest or self._overlaps(start, end, blackouts, holds, bookings):
-                return False
-            if price_row is not None:
-                price_cents = price_row.price_cents
-                band = (
-                    self.session.get(PricingBand, price_row.band_id)
-                    if price_row.band_id is not None
-                    else None
-                )
-                band_code = band.code if band is not None else None
-            elif space.price_cents is not None:
-                price_cents = space.price_cents
-                band_code = None
-            else:
-                return False
-            slots.append(
-                SlotOption(
-                    starts_at=start,
-                    ends_at=end,
-                    price_cents=price_cents,
-                    band_code=band_code,
-                )
-            )
-            return len(slots) >= MAX_SLOTS_PER_SPACE
-
         today = now.astimezone(zone).date()
         for offset in range(LOOKAHEAD_DAYS + 1):
             local_day = today + timedelta(days=offset)
-            weekday = local_day.isoweekday()
-            if business_hours:
-                # Expediente comercial substitui a agenda da quadra para
-                # disponibilidade; a agenda/preço do espaço ainda define o preço
-                # e a faixa de cada horário quando existir.
-                windows = sorted(
-                    {
-                        (item.opens_at, item.closes_at)
-                        for item in business_hours
-                        if item.weekday == weekday
-                    }
+            for candidate in self._day_slot_candidates(
+                space=space,
+                availability=availability,
+                business_hours=business_hours,
+                local_day=local_day,
+                zone=zone,
+                earliest=earliest,
+                occupied=occupied,
+                bands=bands,
+            ):
+                if not candidate.available:
+                    continue
+                slots.append(
+                    SlotOption(
+                        starts_at=candidate.starts_at,
+                        ends_at=candidate.ends_at,
+                        price_cents=candidate.price_cents,
+                        band_code=candidate.band_code,
+                    )
                 )
-                if not windows:
-                    continue
-                day_rows = [row for row in availability if row.weekday == weekday]
-                duration = day_rows[0].slot_minutes if day_rows else availability[0].slot_minutes
-                for start_time, end_time in windows:
-                    cursor = datetime.combine(local_day, start_time, tzinfo=zone)
-                    window_end = datetime.combine(local_day, end_time, tzinfo=zone)
-                    while cursor + timedelta(minutes=duration) <= window_end:
-                        slot_end_local = cursor + timedelta(minutes=duration)
-                        price_row = select_availability_price_row(
-                            availability,
-                            weekday,
-                            cursor.time(),
-                            slot_end_local.time(),
-                            require_time_cover=False,
-                        )
-                        if append_slot(cursor, duration, price_row):
-                            return sorted(slots, key=lambda item: item.starts_at)
-                        cursor = slot_end_local
-                continue
-            for row in availability:
-                if row.weekday != weekday:
-                    continue
-                window_start = datetime.combine(local_day, row.start_time, tzinfo=zone)
-                window_end = datetime.combine(local_day, row.end_time, tzinfo=zone)
-                cursor = window_start
-                while cursor + timedelta(minutes=row.slot_minutes) <= window_end:
-                    slot_end_local = cursor + timedelta(minutes=row.slot_minutes)
-                    if append_slot(cursor, row.slot_minutes, row):
-                        return sorted(slots, key=lambda item: item.starts_at)
-                    cursor = slot_end_local
-        return sorted(slots, key=lambda item: item.starts_at)
+                if len(slots) >= MAX_SLOTS_PER_SPACE:
+                    return slots
+        return slots
 
     @staticmethod
     def _overlaps(
@@ -1078,7 +1377,10 @@ def _interval_overlaps(
 
 
 __all__ = [
+    "AvailabilityDayOption",
     "BandOption",
+    "DaySlotOption",
+    "DayWindowOption",
     "DiscoveryError",
     "DiscoveryInvalid",
     "DiscoveryNotFound",
@@ -1086,8 +1388,10 @@ __all__ = [
     "HourOption",
     "PhotoOption",
     "SlotOption",
+    "SpaceAvailabilityOption",
     "SpaceOption",
     "SportOption",
+    "VenueAvailabilityCalendar",
     "VenueCard",
     "VenueCardPage",
     "VenueDetail",
