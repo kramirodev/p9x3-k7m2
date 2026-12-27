@@ -159,6 +159,73 @@ export function tutorialCardLayout(input: {
   return { top, placement, visibleHole, arrowX };
 }
 
+/** Alvo baixo (botão, chip, tab, ícone) ganha raio de pill/círculo. */
+export const TUTORIAL_HOLE_PILL_MAX_HEIGHT = 64;
+/** Cards e blocos altos usam o raio dos cards do app. */
+export const TUTORIAL_HOLE_CARD_RADIUS = 16;
+
+/**
+ * Raio do buraco arredondado: metade da altura para alvos em forma de pill
+ * (botões, segmentos, ícones) e o raio de card para blocos altos, sempre
+ * limitado à metade do menor lado para não deformar furos estreitos.
+ */
+export function tutorialHoleRadius(hole: TutorialHole): number {
+  const width = Math.max(0, hole.right - hole.left);
+  const height = Math.max(0, hole.bottom - hole.top);
+  const radius = height <= TUTORIAL_HOLE_PILL_MAX_HEIGHT ? height / 2 : TUTORIAL_HOLE_CARD_RADIUS;
+  return clamp(radius, 0, Math.min(width, height) / 2);
+}
+
+function pathNumber(value: number): string {
+  const rounded = Math.round(value * 100) / 100;
+  return Object.is(rounded, -0) ? '0' : String(rounded);
+}
+
+/**
+ * Caminho SVG estático (regra `evenodd`) do escurecimento: o retângulo da tela
+ * menos o buraco arredondado do alvo. Não depende de React Native nem anima
+ * geometria — é recalculado só quando o furo muda.
+ */
+export function tutorialHolePath(
+  hole: TutorialHole,
+  overlayWidth: number,
+  overlayHeight: number,
+  radius: number,
+): string {
+  const width = Math.max(0, overlayWidth);
+  const height = Math.max(0, overlayHeight);
+  const screen = `M0 0 H${pathNumber(width)} V${pathNumber(height)} H0 Z`;
+  const left = clamp(hole.left, 0, width);
+  const right = clamp(hole.right, 0, width);
+  const top = clamp(hole.top, 0, height);
+  const bottom = clamp(hole.bottom, 0, height);
+  const holeWidth = Math.max(0, right - left);
+  const holeHeight = Math.max(0, bottom - top);
+  if (holeWidth <= 0 || holeHeight <= 0) {
+    return screen;
+  }
+  const r = clamp(radius, 0, Math.min(holeWidth, holeHeight) / 2);
+  if (r <= 0) {
+    return `${screen} M${pathNumber(left)} ${pathNumber(top)} H${pathNumber(right)} V${pathNumber(
+      bottom,
+    )} H${pathNumber(left)} Z`;
+  }
+  const n = pathNumber;
+  const holePath = [
+    `M${n(left + r)} ${n(top)}`,
+    `H${n(right - r)}`,
+    `A${n(r)} ${n(r)} 0 0 1 ${n(right)} ${n(top + r)}`,
+    `V${n(bottom - r)}`,
+    `A${n(r)} ${n(r)} 0 0 1 ${n(right - r)} ${n(bottom)}`,
+    `H${n(left + r)}`,
+    `A${n(r)} ${n(r)} 0 0 1 ${n(left)} ${n(bottom - r)}`,
+    `V${n(top + r)}`,
+    `A${n(r)} ${n(r)} 0 0 1 ${n(left + r)} ${n(top)}`,
+    'Z',
+  ].join(' ');
+  return `${screen} ${holePath}`;
+}
+
 export function tutorialHoleRect(
   overlay: TutorialRect,
   anchor: TutorialRect,

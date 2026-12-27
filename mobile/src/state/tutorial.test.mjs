@@ -13,9 +13,12 @@ import {
   writeTutorialSeen,
 } from './tutorial.ts';
 import {
+  TUTORIAL_HOLE_CARD_RADIUS,
   tutorialAnchorInUsableArea,
   tutorialAnchorScrollDelta,
   tutorialCardLayout,
+  tutorialHolePath,
+  tutorialHoleRadius,
   tutorialHoleRect,
 } from '../ui/tutorialGeometry.ts';
 import {
@@ -446,20 +449,62 @@ test('coach-mark compacto senta abaixo ou acima do alvo com seta apontando', () 
   assert.equal(tall.visibleHole?.top, 100);
 });
 
-test('overlay do tutorial não usa SVG/blur nem mistura drivers (Q-189/Q-191)', () => {
+test('recorte arredondado do tutorial é um caminho estático evenodd (Q-196)', () => {
+  // Alvo em forma de pill (botão): raio = metade da altura.
+  const buttonHole = { left: 40, top: 80, right: 240, bottom: 132 };
+  assert.equal(tutorialHoleRadius(buttonHole), 26);
+  const pillPath = tutorialHolePath(buttonHole, 360, 800, tutorialHoleRadius(buttonHole));
+  // Retângulo da tela + subcaminho do furo fechado, com 4 curvas de canto.
+  assert.ok(pillPath.startsWith('M0 0 H360 V800 H0 Z '));
+  assert.equal((pillPath.match(/ A/g) ?? []).length, 4);
+  assert.match(pillPath, /A26 26 0 0 1 240 106/);
+  assert.match(pillPath, /Z$/);
+  assert.doesNotMatch(pillPath, /NaN|Infinity/);
+
+  // Card alto: raio de card do app; furo estreito limita o raio à metade do menor lado.
+  const cardHole = { left: 20, top: 100, right: 320, bottom: 400 };
+  assert.equal(tutorialHoleRadius(cardHole), TUTORIAL_HOLE_CARD_RADIUS);
+  const narrow = { left: 10, top: 10, right: 18, bottom: 80 };
+  assert.equal(tutorialHoleRadius(narrow), 4);
+  assert.match(tutorialHolePath(narrow, 360, 800, tutorialHoleRadius(narrow)), /A4 4 0 0 1/);
+
+  // Sem furo válido: só o retângulo da tela (sem buraco).
+  assert.equal(
+    tutorialHolePath({ left: 0, top: 0, right: 0, bottom: 0 }, 360, 800, 12),
+    'M0 0 H360 V800 H0 Z',
+  );
+});
+
+test('overlay do tutorial tem furo arredondado estático, sem linha e sem misturar drivers (Q-196/Q-191)', () => {
   const source = readFileSync(new URL('../ui/TutorialOverlay.tsx', import.meta.url), 'utf8');
-  // Sem SVG/Mask/blur/geometria animada em JS: máscara simples de 4 Views.
-  assert.doesNotMatch(source, /react-native-svg/);
+  // Só Path estático com evenodd: sem Mask/Filter/blur/SvgRect nem SVG animado.
+  assert.match(source, /from 'react-native-svg'/);
+  assert.match(
+    source,
+    /<Path\s+d=\{dimPath\}\s+fill=\{DIM_RGB\}\s+fillOpacity=\{dimOpacity\}\s+fillRule="evenodd"\s*\/>/,
+  );
+  assert.match(source, /tutorialHolePath\(/);
+  assert.match(source, /tutorialHoleRadius\(/);
   assert.doesNotMatch(source, /FeGaussianBlur|SvgRect|createAnimatedComponent|<Mask|<Filter/);
+  assert.doesNotMatch(source, /AnimatedPath|Animated\.createAnimatedComponent\(Path\)/);
+  // A linha vermelha/realce e sua animação foram removidos de vez.
+  assert.doesNotMatch(source, /styles\.highlight|ringOpacity/);
+  assert.doesNotMatch(source, /HOLE_RADIUS/);
+  assert.doesNotMatch(source, /borderColor:\s*palette\.lime/);
   // Q-191: um único driver por Animated.View; aqui só opacidade/transform nativos.
   const drivers = [...source.matchAll(/useNativeDriver:\s*(true|false)/g)].map((match) => match[1]);
-  assert.ok(drivers.length >= 3);
+  assert.ok(drivers.length >= 2);
   assert.deepEqual([...new Set(drivers)], ['true']);
   assert.doesNotMatch(source, /useNativeDriver:\s*false/);
-  assert.match(source, /styles\.dim/);
-  assert.match(source, /styles\.highlight/);
   assert.match(source, /tutorialCardLayout/);
   assert.match(source, /styles\.arrow/);
+});
+
+test('anchor do passo 1 (home-search) abraça só os botões, sem esticar (Q-196)', () => {
+  const core = readFileSync(new URL('../screens/core.tsx', import.meta.url), 'utf8');
+  const anchor = core.match(/<TutorialAnchor\s+id="home-search"[\s\S]*?>/);
+  assert.ok(anchor, 'anchor home-search presente');
+  assert.match(anchor[0], /alignSelf: 'flex-start'/);
 });
 
 test('overlay rola até âncora fora da dobra e mantém passo, progresso, Pular e CTA visíveis', () => {

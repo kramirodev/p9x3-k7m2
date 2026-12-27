@@ -7,6 +7,7 @@ import {
   View,
   type LayoutChangeEvent,
 } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 
 import { useTheme } from '../state/context';
 import type { TutorialStep } from '../state/tutorial';
@@ -17,6 +18,8 @@ import { shadowColor, space } from './theme';
 import {
   tutorialAnchorInUsableArea,
   tutorialCardLayout,
+  tutorialHolePath,
+  tutorialHoleRadius,
   tutorialHoleRect,
   type TutorialHole,
 } from './tutorialGeometry';
@@ -42,8 +45,6 @@ import {
 
 /** Respiro entre o alvo e o furo do spotlight. */
 const SPOTLIGHT_PAD = 6;
-/** Raio do realce, na forma dos cards e botões do app. */
-const HOLE_RADIUS = 12;
 /** Gutter único do app (20 dp). */
 const CARD_EDGE = space.screenX;
 /** Distância entre o cartão e o alvo. */
@@ -54,6 +55,7 @@ const ARROW_SIZE = 12;
 /** Tema claro: como sempre foi. Tema escuro: mais escuro para focar o alvo. */
 const DIM_OPACITY = 0.55;
 const DIM_OPACITY_DARK = 0.68;
+const DIM_RGB = '#17191B';
 
 type StepGateState = {
   stepId: string;
@@ -62,15 +64,8 @@ type StepGateState = {
   hole: TutorialHole | null;
 };
 
-function holeKey(hole: TutorialHole | null): string | null {
-  if (!hole) {
-    return null;
-  }
-  return `${hole.left.toFixed(2)}:${hole.top.toFixed(2)}:${hole.right.toFixed(2)}:${hole.bottom.toFixed(2)}`;
-}
-
 /**
- * Overlay do tutorial guiado (Q-171, Q-189 e Q-191).
+ * Overlay do tutorial guiado (Q-171, Q-189, Q-191 e Q-196).
  *
  * Não é `Modal`: fica no nível do `Shell`, cobre a tela e absorve os toques
  * (a única saída é o botão do cartão).
@@ -87,10 +82,13 @@ function holeKey(hole: TutorialHole | null): string | null {
  * alvo com uma seta apontando para ele, "Passo N de 9", progresso discreto,
  * CTA principal e "Pular tutorial" discreto.
  *
- * Performance: sem SVG/blur/geometria animada em JS. O escurecimento é uma
- * máscara simples de 4 Views ao redor do alvo; as únicas animações são
- * opacidade/transform (curtas), todas com driver nativo e sem misturar drivers
- * no mesmo `Animated.View` (Q-191).
+ * Recorte arredondado (Q-196): o escurecimento é um único `Svg`/`Path` estático
+ * com `fillRule="evenodd"` (retângulo da tela menos o furo arredondado do
+ * alvo), sem linha/contorno por cima. O caminho não é animado: só é recalculado
+ * quando o furo muda (passo/layout), então não há custo por frame, blur nem
+ * geometria animada em JS; o SVG não participa de nenhum `Animated.View`.
+ * As únicas animações continuam sendo opacidade/transform do cartão, curtas,
+ * com driver nativo e sem misturar drivers no mesmo `Animated.View` (Q-191).
  */
 export function TutorialOverlay({
   step,
@@ -135,7 +133,6 @@ export function TutorialOverlay({
   // Só opacidade/transform: driver nativo em cada Animated.View (Q-191).
   const [cardShift] = useState(() => new Animated.Value(0));
   const [cardOpacity] = useState(() => new Animated.Value(0));
-  const [ringOpacity] = useState(() => new Animated.Value(0));
   const lastCardTopRef = useRef<number | null>(null);
 
   const stabilityRef = useRef<TutorialStability>(EMPTY_STABILITY);
@@ -174,7 +171,6 @@ export function TutorialOverlay({
   // segurança; o gate só libera o furo depois de 2 frames, quando o cartão já
   // mediu. O cartão sem furo usa a posição inferior padrão.
   const displayHole = cardHeight > 0 ? cardLayout.visibleHole : null;
-  const displayHoleKey = holeKey(displayHole);
   const cardTopTarget = cardLayout.top;
   const cardPositioned = cardHeight > 0 && overlayHeight > 0;
 
@@ -414,31 +410,12 @@ export function TutorialOverlay({
     return () => animation.stop();
   }, [cardPositioned, cardShift, cardTopTarget, reduceMotion]);
 
-  // Realce estático; só a opacidade entra em crossfade curto ao aparecer/trocar.
-  useEffect(() => {
-    ringOpacity.stopAnimation();
-    if (!displayHoleKey) {
-      ringOpacity.setValue(0);
-      return;
-    }
-    ringOpacity.setValue(0);
-    const animation = Animated.timing(ringOpacity, {
-      toValue: 1,
-      duration: motionDuration(duration.fast, reduceMotion),
-      easing: easing.enter,
-      useNativeDriver: true,
-    });
-    animation.start();
-    return () => animation.stop();
-  }, [displayHoleKey, reduceMotion, ringOpacity]);
-
   useEffect(
     () => () => {
       cardOpacity.stopAnimation();
       cardShift.stopAnimation();
-      ringOpacity.stopAnimation();
     },
-    [cardOpacity, cardShift, ringOpacity],
+    [cardOpacity, cardShift],
   );
 
   useEffect(() => {
@@ -468,10 +445,9 @@ export function TutorialOverlay({
     triggerMeasureRef.current();
   };
 
-  const holeTop = displayHole ? Math.max(0, displayHole.top) : 0;
-  const holeHeight = displayHole ? Math.max(0, displayHole.bottom - displayHole.top) : 0;
-  const holeLeft = displayHole ? Math.max(0, displayHole.left) : 0;
-  const holeWidth = displayHole ? Math.max(0, displayHole.right - displayHole.left) : 0;
+  const dimPath = displayHole
+    ? tutorialHolePath(displayHole, overlayWidth, overlayHeight, tutorialHoleRadius(displayHole))
+    : null;
 
   return (
     <View
@@ -482,72 +458,22 @@ export function TutorialOverlay({
       onStartShouldSetResponder={() => true}
       onResponderTerminationRequest={() => false}
     >
-      {/* Máscara de 4 Views (sem SVG/blur): só o alvo fica sem escurecer. */}
+      {/* Escurecimento com recorte arredondado estático (sem linha/contorno). */}
       <View
         pointerEvents="none"
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
         style={StyleSheet.absoluteFill}
       >
-        {displayHole ? (
-          <>
-            <View
-              style={[
-                styles.dim,
-                { backgroundColor: dimColor, left: 0, right: 0, top: 0, height: holeTop },
-              ]}
-            />
-            <View
-              style={[
-                styles.dim,
-                {
-                  backgroundColor: dimColor,
-                  left: 0,
-                  right: 0,
-                  top: displayHole.bottom,
-                  bottom: 0,
-                },
-              ]}
-            />
-            <View
-              style={[
-                styles.dim,
-                {
-                  backgroundColor: dimColor,
-                  left: 0,
-                  top: holeTop,
-                  width: holeLeft,
-                  height: holeHeight,
-                },
-              ]}
-            />
-            <View
-              style={[
-                styles.dim,
-                {
-                  backgroundColor: dimColor,
-                  left: displayHole.right,
-                  right: 0,
-                  top: holeTop,
-                  height: holeHeight,
-                },
-              ]}
-            />
-            <Animated.View
-              pointerEvents="none"
-              style={[
-                styles.highlight,
-                {
-                  left: displayHole.left,
-                  top: displayHole.top,
-                  width: holeWidth,
-                  height: holeHeight,
-                  borderColor: palette.lime,
-                  opacity: ringOpacity,
-                },
-              ]}
-            />
-          </>
+        {dimPath ? (
+          <Svg
+            width={overlayWidth}
+            height={overlayHeight}
+            style={StyleSheet.absoluteFill}
+            pointerEvents="none"
+          >
+            <Path d={dimPath} fill={DIM_RGB} fillOpacity={dimOpacity} fillRule="evenodd" />
+          </Svg>
         ) : (
           <View style={[StyleSheet.absoluteFill, { backgroundColor: dimColor }]} />
         )}
@@ -644,14 +570,6 @@ export function TutorialOverlay({
 }
 
 const styles = StyleSheet.create({
-  dim: {
-    position: 'absolute',
-  },
-  highlight: {
-    position: 'absolute',
-    borderWidth: 2,
-    borderRadius: HOLE_RADIUS,
-  },
   cardWrap: {
     position: 'absolute',
   },
