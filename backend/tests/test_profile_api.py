@@ -472,6 +472,58 @@ def test_location_region_rounds_and_replaces_cep(
     assert stored.center_lng == -46.63
 
 
+def test_region_radius_can_be_updated_without_resending_cep(
+    api: TestClient,
+    db_session: Session,
+) -> None:
+    user_id, access = make_user_with_pass_and_tokens(db_session)
+    created = api.put(
+        "/api/v1/me/region",
+        headers=bearer(access),
+        json={"cep": "01001-000", "radius_km": 10},
+    )
+    assert created.status_code == 200
+
+    updated = api.patch(
+        "/api/v1/me/region/radius",
+        headers=bearer(access),
+        json={"radius_km": 30},
+    )
+    assert updated.status_code == 200, updated.text
+    region = updated.json()["region"]
+    assert region["radius_km"] == 30
+    assert region["city"] == "São Paulo"
+    assert region["source"] == "cep"
+    stored = db_session.get(UserRegion, user_id)
+    assert stored is not None
+    assert stored.center_lat == -23.55
+    assert stored.center_lng == -46.63
+
+    too_wide = api.patch(
+        "/api/v1/me/region/radius",
+        headers=bearer(access),
+        json={"radius_km": 150},
+    )
+    assert too_wide.status_code == 400
+    assert too_wide.json() == {"detail": {"code": "invalid_region"}}
+
+    invalid = api.patch(
+        "/api/v1/me/region/radius",
+        headers=bearer(access),
+        json={"radius_km": 0},
+    )
+    assert invalid.status_code == 422
+
+    without_region = make_user_with_pass_and_tokens(db_session)
+    missing = api.patch(
+        "/api/v1/me/region/radius",
+        headers=bearer(without_region[1]),
+        json={"radius_km": 25},
+    )
+    assert missing.status_code == 409
+    assert missing.json() == {"detail": {"code": "region_required"}}
+
+
 def test_payer_email_is_normalized_and_scoped_to_the_user(
     api: TestClient,
     db_session: Session,

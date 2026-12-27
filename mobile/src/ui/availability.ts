@@ -27,6 +27,8 @@ export const AVAILABILITY_COPY = {
   overlap: 'Há horários sobrepostos no mesmo dia. Remova ou ajuste um deles.',
   server: 'Há horários sobrepostos ou inválidos no mesmo dia. Remova ou ajuste um deles.',
   limit: `Você pode salvar no máximo ${MAX_AVAILABILITY_WINDOWS} horários.`,
+  timezone: 'Horário de Brasília',
+  entryFallback: 'Horário não informado',
 } as const;
 
 function pad2(value: number): string {
@@ -290,4 +292,119 @@ export function appendWindows(
   added: AvailabilityWindow[],
 ): AvailabilityWindow[] {
   return [...existing, ...added];
+}
+
+/** Remove várias janelas por índice sem mutar a lista original. */
+export function removeWindowsAt<T>(windows: T[], indices: number[]): T[] {
+  const remove = new Set(indices);
+  return windows.filter((_, index) => !remove.has(index));
+}
+
+export type AvailabilityGroup = {
+  start_time: string;
+  end_time: string;
+  timezone: string;
+  /** Dias ordenados que compartilham a mesma faixa. */
+  days: number[];
+  /** Índices das janelas originais que formam o grupo. */
+  indices: number[];
+};
+
+function compareClock(a: string, b: string): number {
+  const left = parseClockSeconds(a);
+  const right = parseClockSeconds(b);
+  if (left === right) {
+    return 0;
+  }
+  if (left === null) {
+    return 1;
+  }
+  if (right === null) {
+    return -1;
+  }
+  return left - right;
+}
+
+/**
+ * Agrupa janelas com a mesma faixa (início, fim e fuso) em uma linha só
+ * (ex.: `19:00-21:00` + `Seg, Ter, Qua, Qui`). Ordena por horário e dia.
+ */
+export function groupAvailabilityWindows(windows: AvailabilityWindow[]): AvailabilityGroup[] {
+  const groups = new Map<string, AvailabilityGroup>();
+  windows.forEach((window, index) => {
+    const key = `${window.start_time}|${window.end_time}|${window.timezone}`;
+    const current = groups.get(key);
+    if (current) {
+      current.indices.push(index);
+      if (isValidWeekday(window.weekday) && !current.days.includes(window.weekday)) {
+        current.days.push(window.weekday);
+      }
+      return;
+    }
+    groups.set(key, {
+      start_time: window.start_time,
+      end_time: window.end_time,
+      timezone: window.timezone,
+      days: isValidWeekday(window.weekday) ? [window.weekday] : [],
+      indices: [index],
+    });
+  });
+  return [...groups.values()]
+    .map((group) => ({ ...group, days: [...group.days].sort((a, b) => a - b) }))
+    .sort(
+      (a, b) =>
+        compareClock(a.start_time, b.start_time) ||
+        compareClock(a.end_time, b.end_time) ||
+        (a.days[0] ?? 8) - (b.days[0] ?? 8) ||
+        a.timezone.localeCompare(b.timezone),
+    );
+}
+
+/** Linha agrupada: `19:00-21:00 · Seg, Ter, Qua, Qui`. */
+export function formatAvailabilityGroup(group: {
+  start_time: string;
+  end_time: string;
+  days: number[];
+}): string {
+  const range = formatWindowLabel(group);
+  const days = formatWeekdayList(group.days);
+  return days ? `${range} · ${days}` : range;
+}
+
+/** Resumo de várias janelas para exibição compacta (ex.: na fila ativa). */
+export function formatAvailabilitySummary(windows: AvailabilityWindow[]): string {
+  return groupAvailabilityWindows(windows)
+    .map((group) => formatAvailabilityGroup(group))
+    .join('; ');
+}
+
+/** Preenche o campo HH:MM do formulário a partir de um horário da API. */
+export function clockInput(value: string): string {
+  const seconds = parseClockSeconds(value);
+  if (seconds === null) {
+    return value;
+  }
+  return `${pad2(Math.floor(seconds / 3600))}:${pad2(Math.floor((seconds % 3600) / 60))}`;
+}
+
+/**
+ * Substitui as janelas indicadas por `indices` pela faixa digitada, sem tocar
+ * nas demais. Valida sobreposição contra as janelas que ficam, nomeando os
+ * dias em conflito. Usado ao editar um grupo ou ao "Aplicar a outros dias".
+ */
+export function planReplaceWindows(
+  existing: AvailabilityWindow[],
+  indices: number[],
+  draft: AddWindowDraft,
+  options: { maxWindows?: number; timezone?: string } = {},
+): AddWindowPlan {
+  const remove = new Set(
+    indices.filter((index) => Number.isInteger(index) && index >= 0 && index < existing.length),
+  );
+  const base = existing.filter((_, index) => !remove.has(index));
+  const plan = planAddWindow(base, draft, options);
+  if (!plan.ok) {
+    return plan;
+  }
+  return { ok: true, windows: [...base, ...plan.windows] };
 }
