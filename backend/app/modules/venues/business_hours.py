@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -14,6 +15,56 @@ from app.modules.venues.models import (
 )
 
 WeeklyHour = tuple[int, time, time]
+
+
+@dataclass(frozen=True)
+class OpenStatus:
+    """Estado aberto/fechado calculado no fuso do estabelecimento."""
+
+    open_now: bool
+    closes_at: datetime | None
+    next_open_at: datetime | None
+
+
+def open_status_for_week(
+    weekly_hours: Iterable[WeeklyHour],
+    *,
+    timezone: str,
+    now: datetime,
+) -> OpenStatus:
+    """Calcula aberto agora, fechamento atual ou próxima abertura.
+
+    Usa o horário efetivo semanal (expediente comercial quando existir, senão
+    a agenda) no fuso do estabelecimento. Quando aberto, ``closes_at`` é o fim
+    da janela atual; quando fechado, ``next_open_at`` é o início da próxima
+    janela (até 7 dias à frente). Sem horário válido ou fuso inválido, fica
+    fechado sem instantes derivados.
+    """
+
+    windows = tuple(sorted(set(weekly_hours)))
+    if not windows:
+        return OpenStatus(False, None, None)
+    try:
+        zone = ZoneInfo(timezone)
+    except Exception:  # noqa: BLE001 - fuso inválido não deve derrubar a vitrine
+        return OpenStatus(False, None, None)
+    current = ensure_utc(now).astimezone(zone)
+    by_weekday: dict[int, list[tuple[time, time]]] = {}
+    for weekday, start, end in windows:
+        by_weekday.setdefault(weekday, []).append((start, end))
+    today = current.date()
+    for start, end in by_weekday.get(today.isoweekday(), []):
+        window_start = datetime.combine(today, start, tzinfo=zone)
+        window_end = datetime.combine(today, end, tzinfo=zone)
+        if window_start <= current < window_end:
+            return OpenStatus(True, window_end.astimezone(UTC), None)
+    for offset in range(8):
+        day = today + timedelta(days=offset)
+        for start, _end in by_weekday.get(day.isoweekday(), []):
+            window_start = datetime.combine(day, start, tzinfo=zone)
+            if window_start > current:
+                return OpenStatus(False, None, window_start.astimezone(UTC))
+    return OpenStatus(False, None, None)
 
 
 def effective_weekly_hours(
@@ -183,10 +234,12 @@ def business_deadline(
 
 __all__ = [
     "BusinessMinuteError",
+    "OpenStatus",
     "WeeklyHour",
     "add_business_minutes",
     "business_deadline",
     "business_hours_cover",
     "effective_weekly_hours",
+    "open_status_for_week",
     "select_availability_price_row",
 ]

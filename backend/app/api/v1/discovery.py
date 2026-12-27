@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import datetime, time
+from datetime import date, datetime, time
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.api.v1.auth import get_current_session
@@ -99,6 +99,7 @@ class VenueCardView(BaseModel):
     id: UUID
     organization_id: UUID
     name: str
+    neighborhood: str | None
     city: str | None
     state: str | None
     address_line: str | None
@@ -114,6 +115,9 @@ class VenueCardView(BaseModel):
     distance_km: float | None
     photo_url: str | None
     hours: list[HourView]
+    open_now: bool
+    closes_at: datetime | None
+    next_open_at: datetime | None
 
 
 class VenueCardListResponse(BaseModel):
@@ -127,6 +131,7 @@ class VenueDetailView(BaseModel):
     id: UUID
     organization_id: UUID
     name: str
+    neighborhood: str | None
     city: str | None
     state: str | None
     address_line: str | None
@@ -137,6 +142,44 @@ class VenueDetailView(BaseModel):
     photos: list[PhotoView]
     spaces: list[SpaceView]
     hours: list[HourView]
+    open_now: bool
+    closes_at: datetime | None
+    next_open_at: datetime | None
+
+
+class DayWindowView(BaseModel):
+    start: time
+    end: time
+
+
+class DaySlotView(BaseModel):
+    starts_at: datetime
+    ends_at: datetime
+    price_cents: int
+    band_code: str | None
+    available: bool
+
+
+class AvailabilityDayView(BaseModel):
+    date: date
+    windows: list[DayWindowView]
+    slots: list[DaySlotView]
+
+
+class SpaceAvailabilityView(BaseModel):
+    space_id: UUID
+    name: str
+    days: list[AvailabilityDayView]
+
+
+class VenueAvailabilityView(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    venue_id: UUID
+    timezone: str
+    date_from: date = Field(alias="from")
+    date_to: date = Field(alias="to")
+    spaces: list[SpaceAvailabilityView]
 
 
 def _error(code: str, status_code: int) -> HTTPException:
@@ -168,6 +211,7 @@ def list_bookable_venues(
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=50)] = 20,
     city: Annotated[str | None, Query(max_length=120)] = None,
+    q: Annotated[str | None, Query(max_length=120)] = None,
     format_id: Annotated[UUID | None, Query()] = None,
     sport_id: Annotated[UUID | None, Query()] = None,
     covered: Annotated[bool | None, Query()] = None,
@@ -190,6 +234,7 @@ def list_bookable_venues(
             page=page,
             page_size=page_size,
             city=city,
+            q=q,
             format_id=format_id,
             sport_id=sport_id,
             covered=covered,
@@ -205,6 +250,7 @@ def list_bookable_venues(
                 id=item.id,
                 organization_id=item.organization_id,
                 name=item.name,
+                neighborhood=item.neighborhood,
                 city=item.city,
                 state=item.state,
                 address_line=item.address_line,
@@ -235,6 +281,9 @@ def list_bookable_venues(
                     )
                     for hour in item.hours
                 ],
+                open_now=item.open_now,
+                closes_at=item.closes_at,
+                next_open_at=item.next_open_at,
             )
             for item in result.venues
         ],
@@ -261,6 +310,7 @@ def get_bookable_venue(
         id=venue.id,
         organization_id=venue.organization_id,
         name=venue.name,
+        neighborhood=venue.neighborhood,
         city=venue.city,
         state=venue.state,
         address_line=venue.address_line,
@@ -268,6 +318,9 @@ def get_bookable_venue(
         longitude=venue.longitude,
         timezone=venue.timezone,
         is_public=venue.is_public,
+        open_now=venue.open_now,
+        closes_at=venue.closes_at,
+        next_open_at=venue.next_open_at,
         photos=[
             PhotoView(
                 id=photo.id,
@@ -341,6 +394,60 @@ def get_bookable_venue(
                 ],
             )
             for space in venue.spaces
+        ],
+    )
+
+
+@router.get("/{venue_id}/availability", response_model=VenueAvailabilityView)
+def get_bookable_venue_availability(
+    venue_id: UUID,
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+    storage: Annotated[PhotoStorage, Depends(get_photo_storage)],
+    date_from: Annotated[date | None, Query(alias="from")] = None,
+    date_to: Annotated[date | None, Query(alias="to")] = None,
+) -> VenueAvailabilityView:
+    """Disponibilidade por dia e espaço (janelas, horários, preço, faixa e estado)."""
+    service = _service(session, storage)
+    try:
+        calendar = service.get_availability(
+            venue_id,
+            date_from=date_from,
+            date_to=date_to,
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise _handle(exc) from None
+    return VenueAvailabilityView(
+        venue_id=calendar.venue_id,
+        timezone=calendar.timezone,
+        date_from=calendar.date_from,
+        date_to=calendar.date_to,
+        spaces=[
+            SpaceAvailabilityView(
+                space_id=space.space_id,
+                name=space.name,
+                days=[
+                    AvailabilityDayView(
+                        date=day.date,
+                        windows=[
+                            DayWindowView(start=window.start, end=window.end)
+                            for window in day.windows
+                        ],
+                        slots=[
+                            DaySlotView(
+                                starts_at=slot.starts_at,
+                                ends_at=slot.ends_at,
+                                price_cents=slot.price_cents,
+                                band_code=slot.band_code,
+                                available=slot.available,
+                            )
+                            for slot in day.slots
+                        ],
+                    )
+                    for day in space.days
+                ],
+            )
+            for space in calendar.spaces
         ],
     )
 
