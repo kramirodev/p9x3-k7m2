@@ -403,7 +403,13 @@ function Home() {
           actions={
             <TutorialAnchor
               id="home-search"
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 }}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                alignSelf: 'flex-start',
+                gap: 8,
+                marginTop: 2,
+              }}
             >
               <Btn
                 small
