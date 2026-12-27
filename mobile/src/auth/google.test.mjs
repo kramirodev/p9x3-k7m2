@@ -18,6 +18,7 @@ import {
   googleSignInAvailable,
   isGoogleCancelCode,
   isGoogleSignupRequired,
+  signOutGoogleNativeSession,
   welcomeSignupActions,
 } from './google.ts';
 
@@ -324,6 +325,125 @@ test('tela signup-google pede nome e 3 checks e segue o pós-cadastro do e-mail'
   assert.match(client, /'\/auth\/google\/register'/);
   assert.match(client, /display_name: displayName\.trim\(\)/);
   assert.match(client, /id_token: idToken/);
+});
+
+test('signOut nativo limpa a seleção Google só no Android fora do Expo Go e nunca lança', async () => {
+  let calls = 0;
+  let loaderCalls = 0;
+  const configured = [];
+  let order = [];
+  const moduleWithSignOut = {
+    GoogleSignin: {
+      configure: (options) => {
+        configured.push(options);
+        order.push('configure');
+      },
+      signOut: async () => {
+        calls += 1;
+        order.push('signOut');
+        return null;
+      },
+    },
+  };
+  assert.equal(
+    await signOutGoogleNativeSession({
+      platform: 'android',
+      isExpoGo: false,
+      webClientId: 'web.apps.googleusercontent.com',
+      load: async () => {
+        loaderCalls += 1;
+        return moduleWithSignOut;
+      },
+    }),
+    true,
+  );
+  assert.equal(calls, 1);
+  assert.equal(loaderCalls, 1);
+  assert.deepEqual(order, ['configure', 'signOut']);
+  assert.deepEqual(configured, [
+    { webClientId: 'web.apps.googleusercontent.com', scopes: ['openid', 'email', 'profile'] },
+  ]);
+
+  // iOS, web e Expo Go não carregam o módulo nativo (no-op).
+  for (const input of [
+    { platform: 'ios', isExpoGo: false },
+    { platform: 'web', isExpoGo: false },
+    { platform: 'android', isExpoGo: true },
+  ]) {
+    let touched = false;
+    const result = await signOutGoogleNativeSession({
+      ...input,
+      load: async () => {
+        touched = true;
+        return moduleWithSignOut;
+      },
+    });
+    assert.equal(result, false);
+    assert.equal(touched, false);
+  }
+
+  // Módulo ausente, import que falha ou signOut que rejeita: no-op silencioso.
+  assert.equal(
+    await signOutGoogleNativeSession({
+      platform: 'android',
+      load: async () => {
+        throw new Error('módulo nativo ausente');
+      },
+    }),
+    false,
+  );
+  assert.equal(
+    await signOutGoogleNativeSession({ platform: 'android', load: async () => null }),
+    false,
+  );
+  assert.equal(
+    await signOutGoogleNativeSession({ platform: 'android', load: async () => ({}) }),
+    false,
+  );
+  assert.equal(
+    await signOutGoogleNativeSession({
+      platform: 'android',
+      load: async () => ({
+        GoogleSignin: {
+          signOut: async () => {
+            throw new Error('falha nativa');
+          },
+        },
+      }),
+    }),
+    false,
+  );
+});
+
+test('logout e abandono do cadastro Google limpam a seleção nativa sem revoke', () => {
+  const source = (relative) => readFileSync(new URL(relative, import.meta.url), 'utf8');
+  const session = source('./googleSession.ts');
+  assert.match(session, /import\('@react-native-google-signin\/google-signin'\)/);
+  assert.doesNotMatch(session, /^import\s+.*@react-native-google-signin/m);
+  assert.match(session, /clearPendingGoogleSignup\(\)/);
+  assert.match(session, /signOutGoogleNativeSession\(/);
+  assert.match(session, /webClientId: googleAuthConfig\.webClientId/);
+
+  const appState = source('../state/app.tsx');
+  assert.match(appState, /import \{ signOutGoogleSession \} from '\.\.\/auth\/googleSession'/);
+  const signOutStart = appState.indexOf('const signOut = useCallback');
+  const expireStart = appState.indexOf('const expireSession = useCallback');
+  assert.ok(signOutStart > 0 && expireStart > signOutStart);
+  const signOutBody = appState.slice(signOutStart, expireStart);
+  const expireBody = appState.slice(expireStart, expireStart + 1200);
+  assert.match(signOutBody, /await signOutGoogleSession\(\)/);
+  assert.match(expireBody, /signOutGoogleSession\(\)/);
+
+  const signup = source('../screens/google.tsx');
+  assert.match(signup, /import \{ signOutGoogleSession \} from '\.\.\/auth\/googleSession'/);
+  assert.match(signup, /if \(!completedRef\.current\)/);
+  assert.match(signup, /completedRef\.current = true/);
+  assert.match(signup, /await signOutGoogleSession\(\)/);
+  assert.match(signup, /void signOutGoogleSession\(\)/);
+  assert.match(signup, /discardsGoogleSignupToken/);
+
+  // Só limpa a seleção deste app; nunca desconecta a conta Google do aparelho.
+  assert.doesNotMatch(session + signOutBody + expireBody + signup, /revokeAccess\s*\(/);
 });
 
 test('dependência nativa fixada e config plugin do Google no app.json', () => {

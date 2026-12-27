@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 
 import { api, ApiError } from '../api/client';
@@ -9,6 +9,7 @@ import {
   googleRegisterErrorMessage,
   type PendingGoogleSignup,
 } from '../auth/google';
+import { signOutGoogleSession } from '../auth/googleSession';
 import { getInstallationId } from '../installation';
 import { passkeyAvailable } from '../passkey';
 import { useApp } from '../state/app';
@@ -47,6 +48,22 @@ function googleSignupError(error: unknown): { message: string; referral?: boolea
   return { message: 'Não foi possível criar sua conta com o Google. Tente novamente.' };
 }
 
+/** Erros terminais em que o ID token não serve mais e deve ser descartado. */
+function discardsGoogleSignupToken(error: unknown): boolean {
+  if (!(error instanceof ApiError)) {
+    return false;
+  }
+  if (error.status === 401) {
+    return true;
+  }
+  return (
+    error.code === 'invalid_google_token' ||
+    error.code === 'signup_closed' ||
+    error.code === 'email_registration_disabled' ||
+    error.code === 'account_restricted'
+  );
+}
+
 /**
  * Criação de conta quando o Google confirmou o e-mail mas ainda não existe
  * conta JOGA (Q-198). Mesmos 3 checks e convite opcional do cadastro por e-mail;
@@ -56,8 +73,11 @@ function googleSignupError(error: unknown): { message: string; referral?: boolea
 export function GoogleSignup() {
   const nav = useNav();
   const { setSession, loadProfile, setOnboarding } = useApp();
-  const [pending] = useState<PendingGoogleSignup | null>(() => getPendingGoogleSignup());
+  const [pending, setPending] = useState<PendingGoogleSignup | null>(() =>
+    getPendingGoogleSignup(),
+  );
   const [displayName, setDisplayName] = useState(() => pending?.displayName ?? '');
+  const completedRef = useRef(false);
   // Aceite, ciência e maioridade começam desmarcados: o app não aceita pelo jogador.
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [acknowledgedPrivacy, setAcknowledgedPrivacy] = useState(false);
@@ -72,11 +92,17 @@ export function GoogleSignup() {
   useEffect(
     () => () => {
       clearPendingGoogleSignup();
+      // Sair sem cadastro (voltar do sistema, erro etc.) solta a seleção
+      // nativa da conta Google para o próximo toque reabrir o seletor.
+      if (!completedRef.current) {
+        void signOutGoogleSession();
+      }
     },
     [],
   );
 
   const finish = async (tokens: Tokens, notice: string | null = null) => {
+    completedRef.current = true;
     clearPendingGoogleSignup();
     await setSession(tokens);
     if (displayName.trim()) {
@@ -89,11 +115,13 @@ export function GoogleSignup() {
     }
   };
 
-  const cancel = () => {
-    if (busy) {
+  const cancel = async () => {
+    if (busy || completedRef.current) {
       return;
     }
+    completedRef.current = true;
     clearPendingGoogleSignup();
+    await signOutGoogleSession();
     nav.back();
   };
 
@@ -151,6 +179,13 @@ export function GoogleSignup() {
       if (info.referral) {
         setShowReferral(true);
       }
+      if (discardsGoogleSignupToken(error)) {
+        // Token inválido/cadastro fechado: descarta e solta a seleção nativa.
+        completedRef.current = true;
+        clearPendingGoogleSignup();
+        setPending(null);
+        await signOutGoogleSession();
+      }
     } finally {
       setBusy(false);
     }
@@ -161,8 +196,10 @@ export function GoogleSignup() {
       <Page brandHeader title="Criar conta com Google">
         <StateScreen
           icon="user"
-          title="Cadastro com Google expirado"
-          text="Volte para a tela inicial e toque em Entrar com Google novamente."
+          title={feedback ? 'Não foi possível criar a conta' : 'Cadastro com Google expirado'}
+          text={
+            feedback?.message ?? 'Volte para a tela inicial e toque em Entrar com Google novamente.'
+          }
           actions={
             <>
               <Btn tone="primary" go="welcome">
@@ -260,7 +297,7 @@ export function GoogleSignup() {
       <Btn tone="primary" onPress={() => void create()} disabled={busy}>
         {busy ? 'Criando conta…' : 'Criar conta com Google'}
       </Btn>
-      <Btn tone="ghost" onPress={cancel} disabled={busy}>
+      <Btn tone="ghost" onPress={() => void cancel()} disabled={busy}>
         Cancelar
       </Btn>
     </Page>

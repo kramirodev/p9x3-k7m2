@@ -70,6 +70,79 @@ export function resetTabStack<K extends string>(
 }
 
 /**
+ * Rotas públicas/pré-login. Elas não contam como navegação pós-login quando a
+ * sessão nasce (cadastro/login): a pilha pública é descartada. Rotas fora
+ * deste conjunto (onboarding 1–3, home e demais telas do app) são preservadas
+ * para o efeito de sessão não apagar o destino que o fluxo acabou de abrir.
+ */
+export const PRE_LOGIN_ROUTES: ReadonlySet<string> = new Set([
+  'welcome',
+  'login',
+  'login-email',
+  'signup-email',
+  'email-code',
+  'signup-password',
+  'signup-phone',
+  'otp',
+  'passkey',
+  'recovery',
+  'forgot-password',
+  'reset-password',
+  'terms',
+  'phone-change',
+  'session-expired',
+  'passkey-unsupported',
+  'otp-error',
+  'signup-google',
+]);
+
+/**
+ * Pilha da aba ativa quando a sessão passa a existir. Se o fluxo já abriu uma
+ * rota pós-login (ex.: `home` no login ou `onboarding-1` no cadastro), preserva
+ * a partir da primeira rota pós-login; se só há rotas públicas, cai no fallback
+ * (`home`). Nunca mantém telas públicas abaixo de uma rota autenticada.
+ */
+export function preservePostLoginStack(
+  previousStack: readonly StackEntry[] | null | undefined,
+  fallbackStack: StackEntry[],
+): StackEntry[] {
+  if (!previousStack || previousStack.length === 0) {
+    return fallbackStack;
+  }
+  const start = previousStack.findIndex((entry) => !PRE_LOGIN_ROUTES.has(entry.id));
+  if (start < 0) {
+    return fallbackStack;
+  }
+  return previousStack.slice(start);
+}
+
+/**
+ * Transição de sessão do Shell:
+ * - logout/expiração (`signedIn=false`) sempre volta para as pilhas públicas
+ *   (`welcome` na aba inicial);
+ * - login/cadastro (`signedIn=true`) preserva a rota pós-login já aberta
+ *   (`onboarding-1/2/3`, `home` etc.) e só usa as pilhas de `home` como fallback
+ *   quando o fluxo ainda está numa rota pública ou vazio.
+ */
+export function resolveAuthTransitionStacks<K extends string>(input: {
+  activeTabKey: K;
+  signedIn: boolean;
+  previous: Record<K, StackEntry[]>;
+  signedInFallback: Record<K, StackEntry[]>;
+  signedOutFallback: Record<K, StackEntry[]>;
+}): Record<K, StackEntry[]> {
+  if (!input.signedIn) {
+    return input.signedOutFallback;
+  }
+  const active = input.previous[input.activeTabKey] ?? [];
+  const fallback = input.signedInFallback[input.activeTabKey] ?? [];
+  return {
+    ...input.signedInFallback,
+    [input.activeTabKey]: preservePostLoginStack(active, fallback),
+  };
+}
+
+/**
  * Cadeia de `parent` até a raiz, em ordem de empilhamento.
  *
  * Usada quando uma tela é aberta por rota global (deep link, notificação,
