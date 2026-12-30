@@ -63,20 +63,21 @@ def run_once(engine, *, limit: int = 100) -> BatchResult:  # noqa: ANN001
         skipped=skipped,
         failed=failed,
     )
-    with Session(engine) as session:
-        log_job(
-            session,
-            job="ratings.apply",
-            status="failed" if failed else "finished",
-            message=f"job ratings.apply falhas={failed}",
-            details={
-                "matches": result.matches,
-                "applied": result.applied,
-                "skipped": result.skipped,
-                "failed": result.failed,
-            },
-        )
-        session.commit()
+    if result.matches or failed:
+        with Session(engine) as session:
+            log_job(
+                session,
+                job="ratings.apply",
+                status="failed" if failed else "finished",
+                message=f"job ratings.apply falhas={failed}",
+                details={
+                    "matches": result.matches,
+                    "applied": result.applied,
+                    "skipped": result.skipped,
+                    "failed": result.failed,
+                },
+            )
+            session.commit()
     return result
 
 

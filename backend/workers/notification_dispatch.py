@@ -51,8 +51,11 @@ class NotificationDispatchWorker:
         publisher: NotificationPublisher | None = publish_notification_event_sync,
         stop_event: threading.Event | None = None,
         interval_seconds: int | None = None,
+        idle_max_interval_seconds: int | None = None,
+        idle_log_interval_seconds: int | None = None,
         retry_in_seconds: int = DEFAULT_RETRY_SECONDS,
         now: Callable[[], datetime] = utcnow,
+        monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         interval = (
             settings.notification_dispatch_interval_seconds
@@ -61,15 +64,46 @@ class NotificationDispatchWorker:
         )
         if interval < 1:
             raise ValueError("intervalo do dispatcher deve ser de ao menos 1 segundo")
+        idle_max = (
+            settings.notification_dispatch_idle_max_interval_seconds
+            if idle_max_interval_seconds is None
+            else idle_max_interval_seconds
+        )
+        idle_log = (
+            settings.notification_idle_log_interval_seconds
+            if idle_log_interval_seconds is None
+            else idle_log_interval_seconds
+        )
+        if idle_log < 1:
+            raise ValueError("intervalo de log ocioso deve ser de ao menos 1 segundo")
         self._settings = settings
         self._session_factory = session_factory
         self._sender_factory = sender_factory
         self._publisher = publisher
         self._stop = stop_event or threading.Event()
         self._interval = interval
+        self._idle_max_interval = max(interval, idle_max)
+        self._idle_log_interval = idle_log
+        self._monotonic = monotonic
+        self._last_log_at: float | None = None
+        self._idle_streak = 0
         self._retry_in_seconds = max(0, retry_in_seconds)
         self._now = now
         self._sender_unavailable = False
+
+    @staticmethod
+    def _report_has_activity(report: DispatchReport) -> bool:
+        return any(
+            (
+                report.processed,
+                report.delivered,
+                report.skipped,
+                report.no_tokens,
+                report.failed,
+                report.revoked,
+                report.published,
+            )
+        )
 
     @classmethod
     def from_settings(
@@ -105,20 +139,28 @@ class NotificationDispatchWorker:
                         retry_in_seconds=self._retry_in_seconds,
                         now=self._now(),
                     )
-                    session.commit()
-                    log_job(
-                        session,
-                        job="notification.worker",
-                        status="finished",
-                        duration_ms=int((time.perf_counter() - started) * 1000),
-                        details={
-                            "processed": report.processed,
-                            "delivered": report.delivered,
-                            "no_tokens": report.no_tokens,
-                            "failed": report.failed,
-                        },
+                    moment = self._monotonic()
+                    should_log = (
+                        self._report_has_activity(report)
+                        or self._last_log_at is None
+                        or moment - self._last_log_at >= self._idle_log_interval
                     )
                     session.commit()
+                    if should_log:
+                        log_job(
+                            session,
+                            job="notification.worker",
+                            status="finished",
+                            duration_ms=int((time.perf_counter() - started) * 1000),
+                            details={
+                                "processed": report.processed,
+                                "delivered": report.delivered,
+                                "no_tokens": report.no_tokens,
+                                "failed": report.failed,
+                            },
+                        )
+                        session.commit()
+                        self._last_log_at = moment
                 except Exception as exc:
                     session.rollback()
                     logger.exception("push: ciclo falhou; Outbox preservada")
@@ -146,20 +188,30 @@ class NotificationDispatchWorker:
         )
         return report
 
+    def _delay_after(self, report: DispatchReport | None) -> float:
+        if report is None:
+            return float(self._interval)
+        if self._report_has_activity(report):
+            self._idle_streak = 0
+            return float(self._interval)
+        self._idle_streak += 1
+        return float(min(self._idle_max_interval, self._interval * (2**self._idle_streak)))
+
     def run(self, *, max_cycles: int | None = None) -> None:
         """Loop com parada graciosa; ``max_cycles`` existe para testes."""
         if max_cycles is not None and max_cycles < 1:
             raise ValueError("max_cycles deve ser positivo")
         cycles = 0
         while not self._stop.is_set():
+            report: DispatchReport | None = None
             try:
-                self.run_cycle()
+                report = self.run_cycle()
             except Exception:
                 logger.exception("push: ciclo inesperado falhou; nova tentativa no próximo")
             cycles += 1
             if max_cycles is not None and cycles >= max_cycles:
                 break
-            if self._stop.wait(self._interval):
+            if self._stop.wait(self._delay_after(report)):
                 break
         logger.info("push: worker encerrado")
 

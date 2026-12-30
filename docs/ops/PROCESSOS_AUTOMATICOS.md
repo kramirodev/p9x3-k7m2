@@ -50,12 +50,22 @@ negócio/pagamento/bloqueio foi alterada):
 **Fora do ciclo (processos dedicados que continuam iguais):**
 
 - **Avisos push:** `workers.notification_dispatch` continua no `start.sh`
-  (intervalo de 5 s, configurado por `JOGA_NOTIFICATION_DISPATCH_INTERVAL_SECONDS`).
-  O ciclo **não** duplica o envio; o endpoint de saúde lê os eventos
-  `notification.worker` desse worker como informação (`runner: dedicated`).
-  A Q-158 segue responsável pelo registro de token e entrega ponta a ponta.
+  (intervalo base de 5 s, configurado por `JOGA_NOTIFICATION_DISPATCH_INTERVAL_SECONDS`).
+  Desde a Q-200, quando o ciclo não processa nenhum evento, a espera cresce em
+  dobra até `JOGA_NOTIFICATION_DISPATCH_IDLE_MAX_INTERVAL_SECONDS` (padrão 30 s)
+  e volta ao intervalo base assim que houver atividade; o log de saúde
+  `notification.worker` é gravado em todo ciclo ativo e, ocioso, só a cada
+  `JOGA_NOTIFICATION_IDLE_LOG_INTERVAL_SECONDS` (padrão 300 s, abaixo do
+  `stale_after_seconds` de 900 s). O ciclo **não** duplica o envio; o endpoint
+  de saúde lê os eventos `notification.worker` desse worker como informação
+  (`runner: dedicated`). A Q-158 segue responsável pelo registro de token e
+  entrega ponta a ponta.
 - **E-mail:** `InlineEmailDrain` na API (quando ligado) e os workflows
-  `.github/workflows/email-worker.yml` / `email-cleanup.yml` não foram mexidos.
+  `.github/workflows/email-worker.yml` / `email-cleanup.yml` continuam iguais.
+  Desde a Q-200 o drain faz uma checagem leve de Outbox elegível antes de
+  adquirir o advisory lock/sessão de envio e só calcula a latência diária
+  quando houve envio no ciclo; o intervalo de 30 s foi mantido para não
+  atrasar códigos de acesso.
 
 **Por que essa ordem:** prazos de reserva liberam horários antes do
 matchmaking; o matchmaking forma os lobbies; partidas/resultados avançam antes
@@ -81,12 +91,15 @@ gerados no ciclo.
   e transições de estado já evitam duplicar partidas, reservas, repasses,
   avisos e temporadas. Rodar o mesmo ciclo duas vezes não cria duplicatas
   (há teste de integração cobrindo duas passadas no banco semeado).
-- **Logs sem segredos:** cada rotina grava `log_job` em `log_events`
-  (`category=job`, `module=cycle.<key>`) com status, duração e apenas
-  contadores/códigos. Mensagem de exceção e stack não são gravadas pelo worker;
-  o endpoint de saúde também não devolve mensagem, stack nem detalhes aninhados
-  e aplica a redação já existente. Os scripts reutilizados mantêm seus próprios
-  logs (ex.: `season.close`, `ratings.apply`) e não recebem segredos novos.
+- **Logs sem segredos:** a Q-200 passou a gravar **uma entrada final por rotina**
+  (`finished`, `failed`, `timeout` ou `skipped`) e uma do `cycle.run` em
+  `log_events` (`category=job`, `module=cycle.<key>`), em lote numa única
+  sessão/commit; não há mais o evento `started` por rotina/ciclo (a saúde mostra
+  o último resultado consolidado). Mensagem de exceção e stack não são gravadas
+  pelo worker; o endpoint de saúde também não devolve mensagem, stack nem
+  detalhes aninhados e aplica a redação já existente. Os scripts reutilizados
+  mantêm seus logs relevantes (ex.: `season.close` só no fim e `ratings.apply`
+  só quando houve partida/falha) e não recebem segredos novos.
 
 ## Como habilitar e configurar
 
@@ -101,6 +114,11 @@ gerados no ciclo.
   | `JOGA_AUTOMATION_CYCLE_INTERVAL_SECONDS` | `300` | 60–3600 | Intervalo entre ciclos. |
   | `JOGA_AUTOMATION_CYCLE_ROUTINE_TIMEOUT_SECONDS` | `45` | 5–600 | Timeout por rotina. |
   | `JOGA_AUTOMATION_CYCLE_STALE_AFTER_SECONDS` | `900` | 60–86400 | Idade em que a saúde marca `stale`. |
+  | `JOGA_NOTIFICATION_DISPATCH_INTERVAL_SECONDS` | `5` | 1–300 | Intervalo base do worker de avisos (ativo). |
+  | `JOGA_NOTIFICATION_DISPATCH_IDLE_MAX_INTERVAL_SECONDS` | `30` | 1–3600 | Teto da espera adaptativa quando ocioso. |
+  | `JOGA_NOTIFICATION_IDLE_LOG_INTERVAL_SECONDS` | `300` | 1–3600 | Heartbeat do log de saúde quando ocioso. |
+  | `JOGA_DATABASE_POOL_PRE_PING` | `false` | booleano | Q-200: sem `SELECT 1` por checkout; `pool_recycle` protege a conexão. |
+  | `JOGA_DATABASE_POOL_RECYCLE_SECONDS` | `240` | 1–3600 | Recicla conexões antes da janela de ociosidade do banco externo. |
 
 - Execução local/manual (usa o banco apontado por `JOGA_DATABASE_URL`; **nunca**
   rode contra o beta/produção para testar):
@@ -152,6 +170,17 @@ atualiza a cada 30 s e mantém a última leitura quando uma atualização falha.
 - **Neon/banco:** o ciclo consulta o banco a cada ~5 min (288 ciclos/dia), em
   várias sessões curtas; isso desperta o Neon com mais frequência que o antigo
   `close_seasons` de 10 min. Não há conexão mantida aberta entre ciclos.
+- **Banda Service-Initiated (Q-200):** o Render cobra tráfego para banco
+  externo (Neon) como Service-Initiated. Para caber nos 5 GB do Hobby sem
+  mudar contratos nem a regra de 60 min: `JOGA_DATABASE_POOL_PRE_PING` passou a
+  `false` com `pool_recycle` de 240 s; o worker de avisos espaça consultas
+  ociosas até 30 s e grava heartbeat de 5 min; o ciclo grava logs finais em
+  lote (uma sessão/commit) sem eventos `started`; o drain inline de e-mail
+  checa Outbox elegível antes do lock/sessão de envio e só consulta latência
+  quando enviou; analytics inline para sozinha sem provedor e espaça consultas
+  ociosas até 300 s; `OutboxService.pending(event_type=...)` evita carregar
+  eventos de outro tipo. A validação real de banda depende de deploy e
+  medição no Render após o reset de 01/01/2027 (Q-202/#462).
 - **Tempo:** revisão a cada ~5 min, sem tempo real. Um ciclo longo atrasa o
   próximo; o timeout de 45 s por rotina é o teto usual, mas threads de I/O
   travado não podem ser mortas à força (só puladas nos ciclos seguintes).

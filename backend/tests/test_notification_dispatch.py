@@ -292,6 +292,81 @@ def test_worker_runs_one_cycle_and_marks_outbox(db_session: Session) -> None:
     assert event.status == "DISPATCHED"
 
 
+def test_idle_cycles_skip_health_log_until_heartbeat(db_session: Session) -> None:
+    from sqlalchemy import func
+
+    from app.modules.observability.models import LogEvent
+
+    factory = sessionmaker(bind=db_session.get_bind(), expire_on_commit=False)
+    clock = [0.0]
+    worker = NotificationDispatchWorker(
+        get_settings(),
+        session_factory=factory,
+        sender_factory=lambda _settings: RecordingPushSender(),
+        publisher=None,
+        interval_seconds=5,
+        idle_max_interval_seconds=30,
+        idle_log_interval_seconds=300,
+        now=lambda: AT,
+        monotonic=lambda: clock[0],
+    )
+
+    def logged() -> int:
+        return int(
+            db_session.scalar(
+                select(func.count())
+                .select_from(LogEvent)
+                .where(LogEvent.module == "notification.worker")
+            )
+            or 0
+        )
+
+    worker.run_cycle()
+    assert logged() == 1
+    clock[0] = 5.0
+    worker.run_cycle()
+    clock[0] = 10.0
+    worker.run_cycle()
+    assert logged() == 1
+    clock[0] = 301.0
+    worker.run_cycle()
+    assert logged() == 2
+
+
+def test_idle_backoff_spaces_polls_and_resets_on_activity() -> None:
+    worker = NotificationDispatchWorker(
+        get_settings(),
+        session_factory=sessionmaker(),
+        sender_factory=lambda _settings: RecordingPushSender(),
+        interval_seconds=5,
+        idle_max_interval_seconds=30,
+        idle_log_interval_seconds=300,
+    )
+
+    assert worker._delay_after(DispatchReport()) == 10
+    assert worker._delay_after(DispatchReport()) == 20
+    assert worker._delay_after(DispatchReport()) == 30
+    assert worker._delay_after(DispatchReport()) == 30
+    assert worker._delay_after(DispatchReport(processed=1)) == 5
+    assert worker._delay_after(DispatchReport()) == 10
+
+
+def test_pending_filter_returns_only_requested_event_type(db_session: Session) -> None:
+    user = make_user(db_session)
+    notification_id = create_notification(db_session, user)
+    OutboxService(db_session).enqueue(
+        event_type="email.delivery_requested",
+        aggregate_type="email",
+        aggregate_id=None,
+        payload={"delivery_id": str(uuid.uuid4())},
+        now=AT,
+    )
+
+    pending = OutboxService(db_session).pending(now=AT, event_type="notification.created")
+
+    assert [event.aggregate_id for event in pending] == [notification_id]
+
+
 def test_worker_stops_before_first_cycle_when_signaled(db_session: Session) -> None:
     stop = threading.Event()
     stop.set()

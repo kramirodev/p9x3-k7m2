@@ -24,11 +24,13 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings
 from app.infrastructure.database.dependency import get_engine, get_session_factory
+from app.modules.email.deliveries import EMAIL_EVENT_TYPE
 from app.modules.email.dispatcher import DeliveryReport, dispatch_email_deliveries
 from app.modules.email.drain_lock import email_drain_lock
 from app.modules.email.models import EmailDelivery
 from app.modules.email.sender import EmailSender, build_email_sender
 from app.modules.identity.clock import ensure_utc, utcnow
+from app.modules.outbox.models import OutboxEvent
 
 logger = logging.getLogger("joga.email")
 
@@ -121,6 +123,21 @@ class InlineEmailDrain:
     def running(self) -> bool:
         return self._task is not None and not self._task.done()
 
+    def _has_pending(self) -> bool:
+        """Checagem leve: sem e-mail elegível, não abre lock nem sessão de envio."""
+        moment = ensure_utc(self._now())
+        with self._session_factory() as session:
+            pending = session.scalar(
+                select(OutboxEvent.id)
+                .where(
+                    OutboxEvent.event_type == EMAIL_EVENT_TYPE,
+                    OutboxEvent.status.in_(("PENDING", "FAILED")),
+                    OutboxEvent.available_at <= moment,
+                )
+                .limit(1)
+            )
+        return pending is not None
+
     def run_cycle(self) -> DeliveryReport | None:
         """Executa um ciclo bloqueante; chamar fora do event loop."""
         if self._sender_unavailable:
@@ -131,6 +148,8 @@ class InlineEmailDrain:
             logger.warning("e-mail: drenagem inline sem provedor configurado; ciclos desativados")
             return None
         try:
+            if not self._has_pending():
+                return DeliveryReport()
             with self._lock(self._engine) as acquired:
                 if not acquired:
                     logger.info("e-mail: ciclo inline ignorado; outro drenador ativo")
@@ -154,7 +173,8 @@ class InlineEmailDrain:
                                 "próximo ciclo"
                             )
                             return None
-                        self._log_latency(session)
+                        if report.sent:
+                            self._log_latency(session)
                 finally:
                     elapsed_ms = (time.perf_counter() - started) * 1000
                     logger.debug("e-mail: ciclo inline em %.0f ms", elapsed_ms)

@@ -282,39 +282,49 @@ class AutomaticCycleWorker:
 
     # Logging à prova de falha: banco fora não pode derrubar o ciclo.
     def _log(self, job: str, status: str, **kwargs: Any) -> None:
+        self._log_many([(job, status, kwargs)])
+
+    def _log_many(self, entries: Sequence[tuple[str, str, dict[str, Any]]]) -> None:
+        """Grava o lote de logs do ciclo em uma única sessão/commit (Q-200)."""
+        if not entries:
+            return
         with self._log_lock:
             try:
                 with self._session_factory() as session:
-                    self._log_job_fn(session, job=job, status=status, **kwargs)
+                    for job, status, kwargs in entries:
+                        self._log_job_fn(session, job=job, status=status, **kwargs)
                     session.commit()
             except Exception as exc:
                 logger.warning(
-                    "ciclo: falha ao registrar log_job job=%s status=%s (%s)",
-                    job,
-                    status,
+                    "ciclo: falha ao registrar log_job lote=%s (%s)",
+                    len(entries),
                     type(exc).__name__,
                 )
 
-    def _run_routine(self, routine: Routine, ctx: RoutineContext) -> RoutineReport:
+    def _run_routine(
+        self,
+        routine: Routine,
+        ctx: RoutineContext,
+        logs: list[tuple[str, str, dict[str, Any]]],
+    ) -> RoutineReport:
         definition = routine.definition
         key = definition.key
         job = definition.job
         previous = self._active.get(key)
         if previous is not None:
             if previous.is_alive():
-                details = {"reason": "overlap"}
-                self._log(job, "skipped", duration_ms=0, details=details)
+                overlap_details: dict[str, Any] = {"reason": "overlap"}
+                logs.append((job, "skipped", {"duration_ms": 0, "details": overlap_details}))
                 logger.warning("ciclo: rotina=%s pulada (execução anterior ainda ativa)", key)
                 return RoutineReport(
                     name=key,
                     status="skipped",
                     duration_ms=0,
-                    details=details,
+                    details=overlap_details,
                     reason="overlap",
                 )
             self._active.pop(key, None)
 
-        self._log(job, "started")
         started = time.perf_counter()
         box: dict[str, Any] = {}
 
@@ -334,8 +344,11 @@ class AutomaticCycleWorker:
         duration_ms = int((time.perf_counter() - started) * 1000)
         if thread.is_alive():
             self._active[key] = thread
-            details = {"reason": "timeout", "timeout_seconds": self._routine_timeout}
-            self._log(job, "timeout", duration_ms=duration_ms, details=details)
+            timeout_details: dict[str, Any] = {
+                "reason": "timeout",
+                "timeout_seconds": self._routine_timeout,
+            }
+            logs.append((job, "timeout", {"duration_ms": duration_ms, "details": timeout_details}))
             logger.warning(
                 "ciclo: rotina=%s timeout duracao_ms=%s timeout_s=%s",
                 key,
@@ -346,7 +359,7 @@ class AutomaticCycleWorker:
                 name=key,
                 status="timeout",
                 duration_ms=duration_ms,
-                details=details,
+                details=timeout_details,
                 reason="timeout",
             )
 
@@ -354,12 +367,12 @@ class AutomaticCycleWorker:
         if error is not None:
             if isinstance(error, RoutineFailed):
                 reason = error.code
-                details = dict(error.details)
+                failure_details: dict[str, Any] = dict(error.details)
             else:
                 reason = type(error).__name__
-                details = {}
-            details["reason"] = reason
-            self._log(job, "failed", duration_ms=duration_ms, details=details)
+                failure_details = {}
+            failure_details["reason"] = reason
+            logs.append((job, "failed", {"duration_ms": duration_ms, "details": failure_details}))
             logger.warning(
                 "ciclo: rotina=%s status=failed duracao_ms=%s motivo=%s",
                 key,
@@ -370,14 +383,14 @@ class AutomaticCycleWorker:
                 name=key,
                 status="failed",
                 duration_ms=duration_ms,
-                details=details,
+                details=failure_details,
                 reason=reason,
             )
 
         outcome = box.get("value")
         if not isinstance(outcome, RoutineOutcome):
             outcome = RoutineOutcome()
-        self._log(job, "finished", duration_ms=duration_ms, details=outcome.details)
+        logs.append((job, "finished", {"duration_ms": duration_ms, "details": outcome.details}))
         logger.info("ciclo: rotina=%s status=finished duracao_ms=%s", key, duration_ms)
         return RoutineReport(
             name=key,
@@ -393,8 +406,8 @@ class AutomaticCycleWorker:
         with self._lock(self._engine) as acquired:
             if not acquired:
                 duration_ms = int((time.perf_counter() - started) * 1000)
-                details = {"reason": "locked"}
-                self._log(CYCLE_JOB, "skipped", duration_ms=duration_ms, details=details)
+                locked_details: dict[str, Any] = {"reason": "locked"}
+                self._log(CYCLE_JOB, "skipped", duration_ms=duration_ms, details=locked_details)
                 logger.info("ciclo: ignorado; outro ciclo já está em execução")
                 return CycleReport(
                     status="skipped",
@@ -402,14 +415,14 @@ class AutomaticCycleWorker:
                     skipped_reason="locked",
                 )
             load_models()
-            self._log(CYCLE_JOB, "started")
             ctx = RoutineContext(
                 settings=self._settings,
                 engine=self._engine,
                 session_factory=self._session_factory,
                 now=self._now,
             )
-            reports = tuple(self._run_routine(routine, ctx) for routine in self._routines)
+            logs: list[tuple[str, str, dict[str, Any]]] = []
+            reports = tuple(self._run_routine(routine, ctx, logs) for routine in self._routines)
             duration_ms = int((time.perf_counter() - started) * 1000)
             failed = [item for item in reports if item.status != "finished"]
             finished = sum(1 for item in reports if item.status == "finished")
@@ -423,7 +436,8 @@ class AutomaticCycleWorker:
             if failed:
                 details["failed_routines"] = [item.name for item in failed]
             status = "failed" if failed else "finished"
-            self._log(CYCLE_JOB, status, duration_ms=duration_ms, details=details)
+            logs.append((CYCLE_JOB, status, {"duration_ms": duration_ms, "details": details}))
+            self._log_many(logs)
             logger.info(
                 "ciclo: status=%s duracao_ms=%s total=%s falhas=%s",
                 status,

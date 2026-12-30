@@ -47,6 +47,12 @@ class Settings(BaseSettings):
     environment: str = "local"
     database_url: str = "postgresql+psycopg://joga:joga@127.0.0.1:5434/joga"
     database_connect_timeout_seconds: int = Field(default=3, ge=1, le=30)
+    # Q-200: cada checkout com pool_pre_ping faz um SELECT 1 extra no banco
+    # externo (Neon) e conta como banda Service-Initiated. O pool recicla a
+    # conexão antes da janela de ociosidade e os workers mantêm o banco ativo;
+    # quem dorme entre acessos pode religar JOGA_DATABASE_POOL_PRE_PING=true.
+    database_pool_pre_ping: bool = False
+    database_pool_recycle_seconds: int = Field(default=240, ge=1, le=3600)
     max_request_body_bytes: int = Field(default=1_000_000, ge=1024, le=10_000_000)
     log_level: str = "INFO"
 
@@ -350,6 +356,11 @@ class Settings(BaseSettings):
     # padrão e nunca é registrado em log.
     expo_access_token: SecretStr = SecretStr("")
     notification_dispatch_interval_seconds: int = Field(default=5, ge=1, le=300)
+    # Q-200: quando não há eventos, o worker espaça as consultas até este teto
+    # (o primeiro evento volta ao intervalo base) e grava o log de saúde só a
+    # cada JOGA_NOTIFICATION_IDLE_LOG_INTERVAL_SECONDS.
+    notification_dispatch_idle_max_interval_seconds: int = Field(default=30, ge=1, le=3600)
+    notification_idle_log_interval_seconds: int = Field(default=300, ge=1, le=3600)
 
     # Ciclo automático das rotinas centrais (Q-159): o worker
     # ``workers.automatic_cycle`` roda no mesmo container do Render e usa estes

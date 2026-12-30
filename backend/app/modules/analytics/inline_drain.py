@@ -71,6 +71,7 @@ class InlineAnalyticsDrain:
         self._interval = interval
         self._task: asyncio.Task[None] | None = None
         self._sender_unavailable = False
+        self._idle_streak = 0
 
     @classmethod
     def from_settings(cls, settings: Settings) -> Self:
@@ -150,17 +151,28 @@ class InlineAnalyticsDrain:
             await task
         logger.info("analytics: drenagem inline encerrada")
 
+    def _delay_after(self, report: DrainReport | None) -> float:
+        if report is not None and report.selected > 0:
+            self._idle_streak = 0
+            return float(self._interval)
+        self._idle_streak += 1
+        return float(min(MAX_INTERVAL_SECONDS, self._interval * (2**self._idle_streak)))
+
     async def _run(self) -> None:
         while True:
+            report: DrainReport | None = None
             try:
-                await asyncio.to_thread(self.run_cycle)
+                report = await asyncio.to_thread(self.run_cycle)
             except asyncio.CancelledError:
                 raise
             except Exception:
                 logger.exception(
                     "analytics: ciclo inline falhou; nova tentativa no próximo intervalo"
                 )
-            await asyncio.sleep(self._interval)
+            if self._sender_unavailable:
+                logger.info("analytics: drenagem inline sem provedor; task encerrada")
+                return
+            await asyncio.sleep(self._delay_after(report))
 
 
 __all__ = ["InlineAnalyticsDrain"]
