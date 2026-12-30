@@ -40,6 +40,12 @@
 }
 
 :{$PORT} {
+	# Compressão na borda do container (Q-201): JS/CSS/HTML/SVG e respostas
+	# JSON da API saem em zstd (ou gzip conforme o Accept-Encoding do cliente),
+	# reduzindo os bytes de HTTP Responses do Render. woff2/imagens/zip já são
+	# comprimidos e o encode do Caddy não os recompõe.
+	encode zstd gzip
+
 	# TLS termina na borda do Render: o processo recebe HTTP e a borda envia
 	# X-Forwarded-Proto. HSTS só sai quando a requisição original foi HTTPS.
 	# Um HSTS enviado em HTTP seria ignorado pelo navegador; a condição evita
@@ -65,6 +71,55 @@
 		X-Frame-Options "DENY"
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 		Content-Security-Policy "default-src 'self'; base-uri 'none'; object-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; form-action 'self'; frame-src 'none'; frame-ancestors 'none'; worker-src 'self'; manifest-src 'self'"
+	}
+
+	# Cache do painel estático (Q-201). Assets com hash do Vite são imutáveis;
+	# fontes/imagens públicas de nome fixo ganham cache curto; o documento da
+	# SPA e as demais rotas (inclusive `/`) ficam sem cache para pegar o deploy
+	# novo. A API e `/baixar*` não recebem estes headers (têm cache próprio).
+	@hashed_assets path /assets/*
+	header @hashed_assets Cache-Control "public, max-age=31536000, immutable"
+
+	@static_media path /fonts/* /login/* /brand/* /favicon.*
+	header @static_media Cache-Control "public, max-age=604800"
+
+	@spa_document {
+		not path /assets/* /fonts/* /login/* /brand/* /favicon.* /api/* /baixar /baixar/* /.well-known/assetlinks.json
+	}
+	header @spa_document Cache-Control "no-cache"
+
+	# Assets com hash e mídia fixa: nunca caem no fallback da SPA (arquivo
+	# ausente é 404, não HTML cacheado como asset).
+	handle /assets/* {
+		root * /srv/web
+		file_server
+	}
+
+	handle /fonts/* {
+		root * /srv/web
+		file_server
+	}
+
+	handle /login/* {
+		root * /srv/web
+		file_server
+	}
+
+	handle /brand/* {
+		root * /srv/web
+		file_server
+	}
+
+	handle /favicon.* {
+		root * /srv/web
+		file_server
+	}
+
+	# Erros gerados pelo próprio Caddy (ex.: asset ausente) nunca são cacheados
+	# como se fossem o arquivo estático pedido.
+	handle_errors {
+		header Cache-Control "no-store"
+		respond "{err.status_code} {err.status_text}" {err.status_code}
 	}
 
 	# Android Digital Asset Links: precisa ser aberto e sem basic auth para o

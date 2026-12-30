@@ -43,6 +43,12 @@ No mobile (Q-187/#418, código implementado; validação Expo Go pendente), o ch
 
 Resultados e honra (Q-156/Q-157; Q-188/#422 implementado, validação Expo Go pendente): `GET /api/v1/matches/{id}/result-reports` expõe os votos efetivos por participante e rodada somente a participantes da partida (não participante recebe 404); evidência/justificativa de disputa continua privada em `/disputes/{id}/evidence/me`. O mobile exibe esses votos na revisão de resultado, traduz os enums visíveis para PT-BR (estado da partida/resultado, `final_result`, voto e confirmação do capitão, rodada) e concentra uma única ação primária por estado na revisão e no voto. Na honra, o app só confirma após reler `/matches/{id}/honors` e as mensagens de falha não citam “servidor”.
 
+## Painel web: hospedagem, cache e compressão (Q-201/#461)
+
+O painel continua servido pelo mesmo container Caddy da API no Render. A sessão web depende do desenho same-origin: `API_BASE="/api/v1"`, `credentials: "same-origin"`, refresh em cookie `HttpOnly` `SameSite=Strict` com `Path=/api/v1/auth/web`, cookie CSRF de duplo envio legível no mesmo host e ausência de CORS na API. Servir o painel em `*.pages.dev` separado de `joga-beta.onrender.com` seria cross-site e exigiria `SameSite=None; Secure`, CORS com credenciais, CSRF persistido fora do cookie e lidaria com bloqueio de cookies de terceiros em navegadores, além de conflito de RP ID/origem WebAuthn; sem Functions/reverse proxy same-origin ou domínio próprio, o Cloudflare Pages não foi adotado (decisão, bloqueios e alternativas em `docs/ops/DEPLOY.md`).
+
+O `deploy/Caddyfile` usa `encode zstd gzip` (respostas de texto/JSON, inclusive da API) e cache: `/assets/*` com hash recebe `Cache-Control: public, max-age=31536000, immutable` e não cai no fallback da SPA (arquivo ausente é 404); `/fonts/*`, `/login/*`, `/brand/*` e favicons recebem `public, max-age=604800`; o documento SPA e as demais rotas do painel recebem `no-cache`; `/api/*` e `/baixar*` não recebem esses headers. No build web, `MaterialSymbolsOutlined.woff2` virou um subset de 22.248 bytes (antes 4.029.180; só os 21 ícones usados, lista e comando em `web/README.md`) e as imagens do login viraram WebP q90 (87.978 bytes no total, antes 181.662). O `web/dist` completo caiu de 5.208.864 para 1.105.250 bytes (≈440 KB com gzip nos textos), sem mudar telas, fluxo, textos ou regras de negócio. O app 1.0.6 e as rotas `/baixar`/`assetlinks.json` permanecem no domínio do Render.
+
 ## Onde ficam os dados principais
 
 | Informação | Responsabilidade principal |

@@ -391,7 +391,7 @@ export function LoginPage() {
         <div className="login-editorial__media">
           <img
             className="login-editorial__image login-editorial__image--light"
-            src="/login/quadra-light.jpg"
+            src="/login/quadra-light.webp"
             alt=""
             width={896}
             height={1200}
@@ -399,7 +399,7 @@ export function LoginPage() {
           />
           <img
             className="login-editorial__image login-editorial__image--dark"
-            src="/login/arena-dark.jpg"
+            src="/login/arena-dark.webp"
             alt=""
             width={896}
             height={1200}

@@ -82,8 +82,8 @@ describe("LoginPage — fotografia do tema", () => {
 
     expect(light).not.toBeNull();
     expect(dark).not.toBeNull();
-    expect(light).toHaveAttribute("src", "/login/quadra-light.jpg");
-    expect(dark).toHaveAttribute("src", "/login/arena-dark.jpg");
+    expect(light).toHaveAttribute("src", "/login/quadra-light.webp");
+    expect(dark).toHaveAttribute("src", "/login/arena-dark.webp");
     for (const image of [light, dark]) {
       expect(image).toHaveAttribute("alt", "");
       expect(image).toHaveAttribute("decoding", "async");
