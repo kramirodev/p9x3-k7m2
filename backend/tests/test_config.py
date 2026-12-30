@@ -47,6 +47,46 @@ def test_identity_settings_have_local_defaults() -> None:
     assert settings.phone_hash_secret.get_secret_value() == DEFAULT_PHONE_HASH_SECRET
 
 
+def test_database_pool_defaults_cut_pre_ping_and_recycle(monkeypatch) -> None:
+    import app.infrastructure.database.engine as engine_module
+
+    captured: dict[str, object] = {}
+
+    def fake_create_engine(url: str, **kwargs: object) -> object:
+        captured["url"] = url
+        captured.update(kwargs)
+        return object()
+
+    monkeypatch.setattr(engine_module, "create_engine", fake_create_engine)
+    settings = Settings(_env_file=None, environment="local")
+
+    engine_module.build_engine(settings)
+
+    assert captured["pool_pre_ping"] is False
+    assert captured["pool_recycle"] == 240
+    assert captured["connect_args"] == {"connect_timeout": 3}
+
+    tuned = Settings(
+        _env_file=None,
+        environment="local",
+        database_pool_pre_ping=True,
+        database_pool_recycle_seconds=120,
+    )
+    engine_module.build_engine(tuned)
+    assert captured["pool_pre_ping"] is True
+    assert captured["pool_recycle"] == 120
+
+
+def test_notification_idle_defaults_are_bounded() -> None:
+    settings = Settings(_env_file=None, environment="local")
+
+    assert settings.database_pool_pre_ping is False
+    assert settings.database_pool_recycle_seconds == 240
+    assert settings.notification_dispatch_interval_seconds == 5
+    assert settings.notification_dispatch_idle_max_interval_seconds == 30
+    assert settings.notification_idle_log_interval_seconds == 300
+
+
 def test_google_web_client_id_must_be_in_client_id_list() -> None:
     web = "web-client.apps.googleusercontent.com"
     android = "android-client.apps.googleusercontent.com"

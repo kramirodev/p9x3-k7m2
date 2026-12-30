@@ -40,17 +40,23 @@ class OutboxService:
         self._session.flush()
         return event
 
-    def pending(self, *, limit: int = 100, now: datetime | None = None) -> list[OutboxEvent]:
+    def pending(
+        self,
+        *,
+        limit: int = 100,
+        now: datetime | None = None,
+        event_type: str | None = None,
+    ) -> list[OutboxEvent]:
         moment = ensure_utc(now or utcnow())
+        statement = select(OutboxEvent).where(
+            OutboxEvent.status.in_(("PENDING", "FAILED")),
+            OutboxEvent.available_at <= moment,
+        )
+        if event_type is not None:
+            statement = statement.where(OutboxEvent.event_type == event_type)
         return list(
             self._session.scalars(
-                select(OutboxEvent)
-                .where(
-                    OutboxEvent.status.in_(("PENDING", "FAILED")),
-                    OutboxEvent.available_at <= moment,
-                )
-                .order_by(OutboxEvent.available_at, OutboxEvent.created_at)
-                .limit(limit)
+                statement.order_by(OutboxEvent.available_at, OutboxEvent.created_at).limit(limit)
             )
         )
 

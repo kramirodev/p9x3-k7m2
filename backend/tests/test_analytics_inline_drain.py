@@ -14,6 +14,7 @@ from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import get_settings
+from app.modules.analytics.dispatcher import DrainReport
 from app.modules.analytics.drain_lock import analytics_drain_lock
 from app.modules.analytics.events import AnalyticsRecorder
 from app.modules.analytics.inline_drain import InlineAnalyticsDrain
@@ -170,6 +171,16 @@ def test_constructor_rejects_invalid_interval(db_session: Session) -> None:
     for value in (9, 301):
         with pytest.raises(ValueError):
             _drain(db_session, interval=value)
+
+
+def test_idle_backoff_spaces_polls_and_resets_on_activity(db_session: Session) -> None:
+    drain = _drain(db_session, sender=RecordingSender(), interval=30)
+
+    assert drain._delay_after(DrainReport(selected=0, sent=0, failed=0)) == 60
+    assert drain._delay_after(DrainReport(selected=0, sent=0, failed=0)) == 120
+    assert drain._delay_after(DrainReport(selected=0, sent=0, failed=0)) == 240
+    assert drain._delay_after(DrainReport(selected=0, sent=0, failed=0)) == 300
+    assert drain._delay_after(DrainReport(selected=1, sent=1, failed=0)) == 30
 
 
 def test_app_keeps_analytics_inline_drain_disabled_by_default(client) -> None:

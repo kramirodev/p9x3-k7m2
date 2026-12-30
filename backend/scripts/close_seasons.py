@@ -32,8 +32,6 @@ def run_once(session: Session) -> int:
     load_models()
     closed = 0
     started = time.perf_counter()
-    log_job(session, job="season.close", status="started")
-    session.commit()
     try:
         while close_expired_season(session) is not None:
             closed += 1

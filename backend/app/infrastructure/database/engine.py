@@ -24,6 +24,7 @@ class Database:
 def build_engine(settings: Settings) -> Engine:
     return create_engine(
         settings.database_url,
-        pool_pre_ping=True,
+        pool_pre_ping=settings.database_pool_pre_ping,
+        pool_recycle=settings.database_pool_recycle_seconds,
         connect_args={"connect_timeout": settings.database_connect_timeout_seconds},
     )

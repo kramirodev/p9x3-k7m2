@@ -85,7 +85,7 @@ def dispatch_notifications(
 
     outbox = OutboxService(session)
     push = PushService(session, sender)
-    for event in outbox.pending(limit=limit, now=now):
+    for event in outbox.pending(limit=limit, now=now, event_type="notification.created"):
         if event.event_type != "notification.created":
             continue
         report.processed += 1

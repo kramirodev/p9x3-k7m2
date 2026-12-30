@@ -110,10 +110,8 @@ def test_cycle_runs_routines_in_order_and_logs_each_one(cycle_engine: Engine) ->
     assert [item.status for item in report.routines] == ["finished", "finished", "finished"]
     for key in ("first", "second", "third"):
         events = events_for(cycle_engine, f"cycle.{key}")
-        assert [event.details["status"] for event in events if event.details] == [
-            "started",
-            "finished",
-        ]
+        # Q-200: um único log final por rotina (sem evento "started").
+        assert [event.details["status"] for event in events if event.details] == ["finished"]
     cycle_events = events_for(cycle_engine, "cycle.run")
     latest = cycle_events[-1]
     assert latest.details is not None

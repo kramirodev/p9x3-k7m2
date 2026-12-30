@@ -194,5 +194,32 @@ def test_percentile_interpolates_between_samples() -> None:
         percentile([], 0.5)
 
 
+def test_empty_cycle_skips_lock_and_latency_query(
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lock_calls = 0
+
+    @contextmanager
+    def counting_lock(_bind: Engine | Connection) -> Iterator[bool]:
+        nonlocal lock_calls
+        lock_calls += 1
+        yield True
+
+    def fail_latency(*_args: object, **_kwargs: object) -> tuple[int, float, float]:
+        raise AssertionError("latência não deveria ser consultada sem envio")
+
+    from app.modules.email import inline_drain as inline_module
+
+    monkeypatch.setattr(inline_module, "delivery_latency_percentiles", fail_latency)
+    drain = _drain(db_session, sender=FakeSender(), lock=counting_lock)
+
+    report = drain.run_cycle()
+
+    assert report is not None
+    assert (report.sent, report.failed, report.bounced, report.skipped) == (0, 0, 0, 0)
+    assert lock_calls == 0
+
+
 def test_app_keeps_inline_drain_disabled_by_default(client) -> None:
     assert client.app.state.email_inline_drain is None

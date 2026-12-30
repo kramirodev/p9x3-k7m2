@@ -55,7 +55,7 @@ def dispatch_email_deliveries(
     moment = ensure_utc(now or utcnow())
     sent = failed = bounced = skipped = 0
 
-    for event in outbox.pending(limit=limit, now=moment):
+    for event in outbox.pending(limit=limit, now=moment, event_type=EMAIL_EVENT_TYPE):
         if event.event_type != EMAIL_EVENT_TYPE:
             continue
 
