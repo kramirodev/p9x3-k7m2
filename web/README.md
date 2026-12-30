@@ -106,6 +106,14 @@ pnpm build
 - Estados de carregamento, vazio, erro e sucesso são explícitos; ações destrutivas usam confirmação e motivo quando necessário.
 - `prefers-reduced-motion` desliga animações e transições.
 
+## Desempenho e fonte de ícones
+
+- `public/fonts/MaterialSymbolsOutlined.woff2` é um subset (22.248 bytes) com apenas os 21 nomes de ícones usados pelo painel: `corporate_fare`, `space_dashboard`, `event_available`, `account_balance_wallet`, `gavel`, `group`, `trophy`, `stadium`, `account_balance`, `insights`, `history`, `monitoring`, `autorenew`, `settings`, `shield_lock`, `logout`, `light_mode`, `dark_mode`, `brightness_auto`, `expand_more` e `check_circle` (o código usa `emoji_events`, que a ligadura original resolve para `trophy`). As outras fontes (`Anton`, `Plus Jakarta Sans`) e as imagens do login em WebP continuam locais.
+- Ao adicionar um ícone Material Symbols, inclua o nome na lista e regenere o subset com `fonttools` + `brotli` (`pip install fonttools brotli`), mantendo as features de ligadura e os eixos variáveis:
+  `python -m fontTools.subset public/fonts/MaterialSymbolsOutlined.woff2 --text="abcdefghijklmnopqrstuvwxyz_" --glyphs="<nomes dos glifos, incluindo trophy no lugar de emoji_events>" --no-layout-closure --layout-features='*' --flavor=woff2 --output-file=/tmp/MaterialSymbolsOutlined.subset.woff2`
+  e depois copie o arquivo gerado sobre `public/fonts/MaterialSymbolsOutlined.woff2` (confira que todos os nomes da lista têm ligadura e que `fvar` mantém os eixos `FILL`, `GRAD`, `opsz`, `wght`).
+- O `deploy/Caddyfile` envia `encode zstd gzip` e cache imutável para `/assets/*` com hash, cache curto para mídia fixa e `no-cache` para o documento SPA. O painel continua no mesmo host da API (Render); Cloudflare Pages sem Functions não foi adotado por exigir cookie/CORS/CSRF cross-site (ver `docs/ops/DEPLOY.md`).
+
 ## Segurança
 
 - O refresh token não é exposto ao JavaScript.
