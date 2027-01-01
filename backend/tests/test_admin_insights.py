@@ -440,7 +440,7 @@ def seed_dataset(session: Session) -> Seed:
             original_amount=10,
             remaining=6,
             unit_price_cents=500,
-            expires_at=datetime(2027, 1, 1, tzinfo=UTC),
+            expires_at=datetime(2099, 1, 1, tzinfo=UTC),
         )
     )
     session.add(
@@ -472,7 +472,7 @@ def seed_dataset(session: Session) -> Seed:
             unit_price_cents=300,
             status="active",
             starts_at=datetime(2026, 11, 1, tzinfo=UTC),
-            ends_at=datetime(2027, 1, 1, tzinfo=UTC),
+            ends_at=datetime(2099, 1, 1, tzinfo=UTC),
         )
     )
     session.commit()

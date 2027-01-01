@@ -38,7 +38,7 @@ from app.modules.tickets.models import TicketLot
 from tests.helpers_results import make_format
 from tests.matchmaking_court_helpers import add_court
 
-NOW = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)
+NOW = datetime.now(UTC)
 RUN_NOW = datetime(2026, 11, 3, 10, 0, tzinfo=UTC)
 SLOT_START = datetime(2026, 11, 3, 21, 0, tzinfo=UTC)  # terça, 18h em São Paulo
 

@@ -26,7 +26,7 @@ from app.modules.season.service import active_season, progress_for
 from app.modules.tickets.service import grant as grant_ticket
 from tests.helpers_results import make_format, make_token, make_user
 
-NOW = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)
+NOW = datetime.now(UTC)
 
 
 @pytest.fixture

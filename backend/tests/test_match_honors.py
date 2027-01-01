@@ -17,7 +17,7 @@ from app.modules.ratings.models import TrustAccount, TrustEvent
 from app.modules.ratings.trust import TrustService
 from tests.helpers_results import build_match, make_token, make_user
 
-NOW = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)
+NOW = datetime.now(UTC)
 
 
 @pytest.fixture

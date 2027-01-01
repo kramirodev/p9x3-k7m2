@@ -19,7 +19,7 @@ from app.modules.season.models import Badge, PlayerBadge, Season
 from app.modules.season.service import honored_badge, seed_current_season
 from tests.helpers_results import make_format, make_token, make_user
 
-NOW = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)
+NOW = datetime.now(UTC)
 
 
 @pytest.fixture

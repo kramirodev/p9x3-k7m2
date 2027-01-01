@@ -38,7 +38,7 @@ from app.modules.season.service import (
 )
 from tests.helpers_results import make_format, make_token, make_user
 
-NOW = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)
+NOW = datetime.now(UTC)
 
 
 @pytest.fixture

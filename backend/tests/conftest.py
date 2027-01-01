@@ -37,41 +37,6 @@ from tests.compliance_helpers import TEST_CPF_KEY, TEST_CPF_KEY_ID
 
 load_models()
 
-TEST_NOW = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)
-
-
-@pytest.fixture(scope="session", autouse=True)
-def frozen_utc_clock() -> Iterator[None]:
-    """Fixa ``utcnow()`` no instante da temporada semeada pela suíte.
-
-    A baseline de testes usa 2026-Q4 (semeada em ``db_session``); com o relógio
-    real avançando para 2027, ``active_season(session, utcnow())`` passa a
-    lançar ``SeasonNotFound`` em testes que não passam ``now`` explicitamente.
-    Congelar o relógio da suíte mantém o determinismo sem tocar no código de
-    produção nem em testes que informam ``now`` explicitamente.
-    """
-    import sys
-
-    from app.modules.identity import clock
-
-    original = clock.utcnow
-
-    def frozen() -> datetime:
-        return TEST_NOW
-
-    patched: list[object] = []
-    for module in list(sys.modules.values()):
-        if module is not None and getattr(module, "utcnow", None) is original:
-            setattr(module, "utcnow", frozen)  # noqa: B010
-            patched.append(module)
-    clock.utcnow = frozen
-    try:
-        yield
-    finally:
-        clock.utcnow = original
-        for module in patched:
-            setattr(module, "utcnow", original)  # noqa: B010
-
 
 @pytest.fixture(scope="session", autouse=True)
 def hermetic_test_settings() -> Iterator[None]:
@@ -175,9 +140,12 @@ def db_session() -> Iterator[Session]:
         seed_default_plans(session)
         seed_default_visual_catalog(session)
         ensure_platform_organization(session)
-        # Baseline fixa na temporada legada 2026-Q4 para a suíte não depender
-        # da data real de execução (a virada para T1 é testada explicitamente).
+        # Baseline legada 2026-Q4: estende o fim para além da data real de
+        # execução da suíte, pois testes misturam datas históricas fixas com
+        # ``utcnow()``/``datetime.now(UTC)`` e a temporada semeada venceu em
+        # 01/01/2027 (provocando SeasonNotFound/ClaimError sem mudança de código).
         season = seed_current_season(session, now=datetime(2026, 12, 10, 15, 0, tzinfo=UTC))
+        season.ends_at = datetime(2099, 1, 1, 3, 0, tzinfo=UTC)
         seed_season_track(session, season)
         session.commit()
         yield session

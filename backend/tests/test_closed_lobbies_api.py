@@ -26,7 +26,7 @@ from app.modules.profile.models import SportFormat, UserProfile
 from app.modules.tickets.models import TicketLot
 from tests.helpers_results import make_format
 
-NOW = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)
+NOW = datetime.now(UTC)
 
 
 @pytest.fixture
