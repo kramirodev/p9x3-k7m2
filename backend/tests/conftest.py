@@ -62,7 +62,7 @@ def frozen_utc_clock() -> Iterator[None]:
     patched: list[object] = []
     for module in list(sys.modules.values()):
         if module is not None and getattr(module, "utcnow", None) is original:
-            setattr(module, "utcnow", frozen)
+            setattr(module, "utcnow", frozen)  # noqa: B010
             patched.append(module)
     clock.utcnow = frozen
     try:
@@ -70,7 +70,7 @@ def frozen_utc_clock() -> Iterator[None]:
     finally:
         clock.utcnow = original
         for module in patched:
-            setattr(module, "utcnow", original)
+            setattr(module, "utcnow", original)  # noqa: B010
 
 
 @pytest.fixture(scope="session", autouse=True)
