@@ -31,7 +31,7 @@ from app.modules.ratings.models import RatingEvent
 from app.modules.tickets.models import TicketLedgerEntry, TicketLot
 from tests.helpers_results import make_format
 
-NOW = datetime.now(UTC)
+NOW = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)
 PUBLIC = "PUBLIC"
 CHEAPEST = "economica_dia"
 

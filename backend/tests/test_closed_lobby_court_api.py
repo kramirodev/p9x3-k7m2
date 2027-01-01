@@ -34,7 +34,7 @@ from app.modules.venues.models import (
 )
 from tests.helpers_results import make_format
 
-NOW = datetime.now(UTC)
+NOW = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)
 START = (NOW + timedelta(days=2)).replace(hour=18, minute=0, second=0, microsecond=0)
 END = START + timedelta(minutes=60)
 CHEAPEST = "economica_dia"

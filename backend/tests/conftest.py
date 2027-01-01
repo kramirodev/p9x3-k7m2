@@ -37,6 +37,41 @@ from tests.compliance_helpers import TEST_CPF_KEY, TEST_CPF_KEY_ID
 
 load_models()
 
+TEST_NOW = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def frozen_utc_clock() -> Iterator[None]:
+    """Fixa ``utcnow()`` no instante da temporada semeada pela suíte.
+
+    A baseline de testes usa 2026-Q4 (semeada em ``db_session``); com o relógio
+    real avançando para 2027, ``active_season(session, utcnow())`` passa a
+    lançar ``SeasonNotFound`` em testes que não passam ``now`` explicitamente.
+    Congelar o relógio da suíte mantém o determinismo sem tocar no código de
+    produção nem em testes que informam ``now`` explicitamente.
+    """
+    import sys
+
+    from app.modules.identity import clock
+
+    original = clock.utcnow
+
+    def frozen() -> datetime:
+        return TEST_NOW
+
+    patched: list[object] = []
+    for module in list(sys.modules.values()):
+        if module is not None and getattr(module, "utcnow", None) is original:
+            setattr(module, "utcnow", frozen)
+            patched.append(module)
+    clock.utcnow = frozen
+    try:
+        yield
+    finally:
+        clock.utcnow = original
+        for module in patched:
+            setattr(module, "utcnow", original)
+
 
 @pytest.fixture(scope="session", autouse=True)
 def hermetic_test_settings() -> Iterator[None]:
