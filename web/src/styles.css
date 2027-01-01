@@ -3589,7 +3589,14 @@ dl.dialog-summary dd.dialog-summary__amount {
   gap: 1.1rem;
   width: 100%;
   max-width: 25.5rem;
+  overflow: hidden;
   animation: page-in var(--duration-enter) var(--ease-enter) 60ms both;
+  transition: height var(--duration-enter) var(--ease-enter);
+}
+
+/* Com altura animada, os filhos não podem encolher no eixo principal. */
+.login-access__panel > * {
+  flex: none;
 }
 
 .login-access__heading h2 {
@@ -3606,6 +3613,18 @@ dl.dialog-summary dd.dialog-summary__amount {
   color: var(--ink-muted);
   font-size: 0.85rem;
   line-height: 1.5;
+}
+
+/* Reserva a linha do passo para o título não deslocar as abas ao alternar. */
+.login-access__step-slot {
+  min-height: 1.2rem;
+  margin-bottom: 0.35rem;
+}
+
+/* Fade + slide curto na troca de aba/passo; a coluna esquerda não anima.
+   A altura do painel é medida no componente e interpolada sem salto de layout. */
+.login-access__step {
+  animation: page-in var(--duration-enter) var(--ease-enter) 60ms both;
 }
 
 .login-access__restricted {
@@ -3663,7 +3682,7 @@ dl.dialog-summary dd.dialog-summary__amount {
 }
 
 .step-label {
-  margin-bottom: 0.35rem;
+  margin-bottom: 0;
   color: var(--brand-strong);
   font-size: 0.75rem;
   font-weight: 750;
@@ -4782,6 +4801,15 @@ dl.dialog-summary dd.dialog-summary__amount {
   .skeleton::after {
     animation: none !important;
     opacity: 0;
+  }
+
+  /* Sem movimento na troca de aba/passo, mas o conteúdo segue atualizando. */
+  .login-access__step {
+    animation: none !important;
+  }
+
+  .login-access__panel {
+    transition: none !important;
   }
 }
 

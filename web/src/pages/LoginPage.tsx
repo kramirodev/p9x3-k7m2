@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 
 import { ErrorNotice } from "../components/Feedback";
@@ -69,6 +76,8 @@ export function LoginPage() {
   const [googleConfig, setGoogleConfig] = useState<WebGoogleConfig | null>(null);
   const [googleBusy, setGoogleBusy] = useState(false);
   const googleCallbackHandled = useRef(false);
+  const accessPanelRef = useRef<HTMLDivElement>(null);
+  const [accessPanelHeight, setAccessPanelHeight] = useState<number | null>(null);
 
   const cleanEmail = email.trim();
   const resendSeconds = Math.max(0, Math.ceil((resendAt - now) / 1000));
@@ -92,6 +101,27 @@ export function LoginPage() {
       cancelled = true;
     };
   }, []);
+
+  // Mede a altura natural do painel antes da pintura para interpolar a troca
+  // de aba/passo sem salto de layout; sem layout (jsdom) mantém height auto.
+  useLayoutEffect(() => {
+    const panel = accessPanelRef.current;
+    if (!panel) return;
+    const measure = () => {
+      // `scrollHeight` não encolhe quando o painel tem altura fixa; medir o
+      // último filho em layout (sem transform) dá a altura natural do conteúdo.
+      let height = 0;
+      for (const child of Array.from(panel.children) as HTMLElement[]) {
+        height = Math.max(height, child.offsetTop + child.offsetHeight);
+      }
+      if (height > 0) setAccessPanelHeight((previous) => (previous === height ? previous : height));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(panel);
+    return () => observer.disconnect();
+  });
 
   useEffect(() => {
     if (!location.hash || googleCallbackHandled.current) return;
@@ -434,17 +464,23 @@ export function LoginPage() {
       </section>
 
       <section className="login-access" aria-labelledby="login-title">
-        <div className="login-access__panel">
-          <div className="login-access__heading">
-            {step !== "credentials" ? (
-              <p className="step-label">
-                {step === "email"
-                  ? "Passo 1 de 3"
-                  : step === "code"
-                    ? "Passo 2 de 3"
-                    : "Passo 3 de 3"}
-              </p>
-            ) : null}
+        <div
+          className="login-access__panel"
+          ref={accessPanelRef}
+          style={accessPanelHeight === null ? undefined : { height: `${accessPanelHeight}px` }}
+        >
+          <div className="login-access__heading login-access__step" key={`heading-${mode}-${step}`}>
+            <div className="login-access__step-slot">
+              {step !== "credentials" ? (
+                <p className="step-label">
+                  {step === "email"
+                    ? "Passo 1 de 3"
+                    : step === "code"
+                      ? "Passo 2 de 3"
+                      : "Passo 3 de 3"}
+                </p>
+              ) : null}
+            </div>
             <h2 id="login-title">{title}</h2>
             <p>{description}</p>
           </div>
@@ -512,7 +548,7 @@ export function LoginPage() {
           ) : null}
 
           {showGoogleButton ? (
-            <div className="login-google">
+            <div className="login-google login-access__step" key={`google-${mode}-${step}`}>
               <button
                 type="button"
                 className="button button--ghost button--block login-google__button"
@@ -529,7 +565,13 @@ export function LoginPage() {
           ) : null}
 
           {step === "credentials" && !googleBusy ? (
-            <form className="form" onSubmit={submitLogin} noValidate aria-busy={busy || undefined}>
+            <form
+              className="form login-access__step"
+              key={`form-${mode}-${step}`}
+              onSubmit={submitLogin}
+              noValidate
+              aria-busy={busy || undefined}
+            >
               <TextField
                 id="login-email"
                 label="E-mail"
@@ -590,7 +632,8 @@ export function LoginPage() {
 
           {step === "email" && !googleBusy ? (
             <form
-              className="form"
+              className="form login-access__step"
+              key={`form-${mode}-${step}`}
               onSubmit={startChallenge}
               noValidate
               aria-busy={busy || undefined}
@@ -636,7 +679,13 @@ export function LoginPage() {
           ) : null}
 
           {step === "code" ? (
-            <form className="form" onSubmit={confirmCode} noValidate aria-busy={busy || undefined}>
+            <form
+              className="form login-access__step"
+              key={`form-${mode}-${step}`}
+              onSubmit={confirmCode}
+              noValidate
+              aria-busy={busy || undefined}
+            >
               <div className="otp-target">
                 <span>Enviamos um código de seis dígitos para</span>
                 <strong>{cleanEmail}</strong>
@@ -698,7 +747,8 @@ export function LoginPage() {
 
           {step === "password" ? (
             <form
-              className="form"
+              className="form login-access__step"
+              key={`form-${mode}-${step}`}
               onSubmit={submitPassword}
               noValidate
               aria-busy={busy || undefined}
