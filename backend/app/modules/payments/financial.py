@@ -31,6 +31,7 @@ from app.modules.payments.statement import (
 )
 from app.modules.payments.statement import statement as project_statement
 from app.modules.payments.statement import statement_page as project_statement_page
+from app.modules.profile.models import Venue
 
 DISPUTE_DECISIONS = frozenset({"ACCEPTED", "REJECTED"})
 
@@ -230,12 +231,13 @@ class FinancialService:
     ) -> list[tuple[VenueRelease, Booking, uuid.UUID | None, str | None]]:
         dispute = aliased(FinancialDispute)
         statement = (
-            select(VenueRelease, Booking, dispute.id, OrganizationVenue.timezone)
+            select(VenueRelease, Booking, dispute.id, Venue.timezone)
             .join(Booking, Booking.id == VenueRelease.booking_id)
             .outerjoin(
                 OrganizationVenue,
                 OrganizationVenue.id == Booking.organization_venue_id,
             )
+            .outerjoin(Venue, Venue.id == OrganizationVenue.venue_id)
             .outerjoin(
                 dispute,
                 and_(

@@ -187,13 +187,13 @@ def test_venue_can_link_only_private_discovery_venue(
     )
     assert duplicate.status_code == 422
 
+    # Q-203: o estabelecimento sempre aponta para `venues`; desvincular é inválido.
     unlinked = api.patch(
         f"/api/v1/organizations/{organization['id']}/venues/{created.json()['id']}",
         headers=bearer(token),
         json={"venue_id": None},
     )
-    assert unlinked.status_code == 200, unlinked.text
-    assert unlinked.json()["venue_id"] is None
+    assert unlinked.status_code == 422, unlinked.text
 
 
 def test_space_crud_sports_and_audit(

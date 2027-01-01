@@ -33,6 +33,7 @@ from app.modules.closed_lobbies.models import ClosedLobby
 from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.matches.models import Match
 from app.modules.organizations.models import OrganizationVenue
+from app.modules.profile.models import Venue
 from app.modules.stats.service import LOCAL_ZONE, band_for
 from app.modules.venues.models import VenueSpace
 
@@ -167,8 +168,8 @@ def _region_clause(region: str | None) -> list[Any]:
         return []
     return [
         or_(
-            func.lower(OrganizationVenue.city) == needle,
-            func.lower(OrganizationVenue.state) == needle,
+            func.lower(Venue.city) == needle,
+            func.lower(Venue.state) == needle,
         )
     ]
 
@@ -191,12 +192,13 @@ def _booking_rows(
             Booking.seats,
             VenueSpace.id,
             VenueSpace.name,
-            OrganizationVenue.city,
-            OrganizationVenue.state,
+            Venue.city,
+            Venue.state,
             func.count(BookingParticipant.id),
         )
         .join(VenueSpace, VenueSpace.id == Booking.venue_space_id)
         .join(OrganizationVenue, OrganizationVenue.id == VenueSpace.organization_venue_id)
+        .join(Venue, Venue.id == OrganizationVenue.venue_id)
         .outerjoin(
             BookingParticipant,
             and_(
@@ -218,8 +220,8 @@ def _booking_rows(
             Booking.seats,
             VenueSpace.id,
             VenueSpace.name,
-            OrganizationVenue.city,
-            OrganizationVenue.state,
+            Venue.city,
+            Venue.state,
         )
     )
     return list(session.execute(statement).all())
@@ -240,8 +242,8 @@ def _match_rows(
             Match.scheduled_start_at,
             VenueSpace.id,
             VenueSpace.name,
-            OrganizationVenue.city,
-            OrganizationVenue.state,
+            Venue.city,
+            Venue.state,
         )
         # Reserva da origem da partida: matchmaking (``lobby_id``) ou lobby
         # fechado (``closed_lobby_id``). A quadra vem da reserva ou, no lobby
@@ -259,6 +261,7 @@ def _match_rows(
             VenueSpace.id == func.coalesce(Booking.venue_space_id, ClosedLobby.space_id),
         )
         .join(OrganizationVenue, OrganizationVenue.id == VenueSpace.organization_venue_id)
+        .join(Venue, Venue.id == OrganizationVenue.venue_id)
         .where(
             Match.state == "FINALIZED",
             Match.scheduled_start_at >= since,

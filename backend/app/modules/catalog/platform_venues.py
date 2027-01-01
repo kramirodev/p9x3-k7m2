@@ -1,10 +1,19 @@
-"""Validação de publicação de quadras públicas da plataforma."""
+"""Validação de publicação de quadras públicas da plataforma (ADR 0098 / Q-203).
+
+Regras vigentes:
+- `venues` é o único dono de endereço/coordenadas/nome de exibição;
+- esporte inativo pode ser cadastrado no local sem formato ativo, mas só
+  esporte **e** formato ativos podem ser publicados como oferta;
+- preço de verdade é `venue_availability.price_cents`; público é sempre `0`,
+  nunca `NULL` nem ausente (sem teste falsy);
+- o preço da janela é o mesmo para todos os esportes do local.
+"""
 
 from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.modules.organizations.models import Organization, OrganizationVenue
@@ -18,7 +27,7 @@ from app.modules.pricing.service import (
 )
 from app.modules.pricing.suggest import pricing_configured
 from app.modules.profile.models import Sport, SportFormat
-from app.modules.venues.models import VenueAvailability, VenueSpace, VenueSport
+from app.modules.venues.models import VenueAvailability, VenueLocalSport, VenueSpace, VenueSport
 
 
 class PlatformVenueError(Exception):
@@ -53,7 +62,7 @@ def is_public_venue(session: Session, venue: OrganizationVenue) -> bool:
 
 
 def validate_public_venue_free(session: Session, venue: OrganizationVenue) -> None:
-    """Recusa cobrança em quadra pública: espaços e janelas precisam ser zero."""
+    """Recusa cobrança em quadra pública: toda janela precisa ter preço zero."""
 
     spaces = list(
         session.scalars(
@@ -64,13 +73,12 @@ def validate_public_venue_free(session: Session, venue: OrganizationVenue) -> No
         )
     )
     for space in spaces:
-        if space.price_cents not in (None, 0):
-            raise PublicVenueMustBeFree
         window_prices = session.scalars(
             select(VenueAvailability.price_cents).where(
                 VenueAvailability.venue_space_id == space.id
             )
         )
+        # `0` é válido e não é "ausente": nunca usar `if price_cents:`.
         if any(price != 0 for price in window_prices):
             raise PublicVenueMustBeFree
 
@@ -79,27 +87,40 @@ def validate_space_pricing(
     session: Session,
     *,
     sport_id: uuid.UUID,
-    format_id: uuid.UUID,
+    format_id: uuid.UUID | None = None,
     price_cents: int,
     is_public: bool = False,
-) -> tuple[SportFormat, PricingBand | None]:
+) -> tuple[SportFormat | None, PricingBand | None]:
     """Valida modalidade, formato e preço antes de gravar o espaço.
 
+    Esporte inativo é aceito no cadastro (sem formato ativo obrigatório), mas
+    só esporte e formato ativos podem sustentar uma oferta publicada.
     Quadra pública exige preço zero e não precisa de faixa; quadra privada
     continua exigindo preço positivo coberto por uma faixa configurada.
     """
 
+    if price_cents < 0:
+        raise InvalidPlatformSpace
     sport = session.get(Sport, sport_id)
-    if sport is None or not sport.active:
+    if sport is None:
         raise InvalidPlatformSpace
-    format_ = session.get(SportFormat, format_id)
-    if format_ is None or not format_.active or format_.sport_id != sport.id or price_cents < 0:
-        raise InvalidPlatformSpace
+    format_: SportFormat | None = None
+    if format_id is not None:
+        candidate = session.get(SportFormat, format_id)
+        if candidate is None or candidate.sport_id != sport.id:
+            raise InvalidPlatformSpace
+        format_ = candidate if candidate.active else None
+    if not sport.active:
+        # Cadastro de esporte inativo não exige formato ativo; a publicação
+        # ignora esta modalidade até o dono habilitá-la.
+        return format_, None
     if is_public:
         if price_cents != 0:
             raise PublicVenueMustBeFree
+        if format_ is None:
+            raise InvalidPlatformSpace
         return format_, None
-    if price_cents == 0:
+    if format_ is None or price_cents == 0:
         raise InvalidPlatformSpace
     if not pricing_configured(session, format_.team_size):
         raise PricingNotConfigured
@@ -111,12 +132,34 @@ def validate_space_pricing(
     return format_, band
 
 
+def _active_sports_for_space(
+    session: Session, space: VenueSpace, physical_venue_id: uuid.UUID
+) -> list[Sport]:
+    """Esportes ativos do local ou do espaço, com formato ativo para publicação."""
+
+    space_sports = select(VenueSport.sport_id).where(VenueSport.venue_space_id == space.id)
+    venue_sports = select(VenueLocalSport.sport_id).where(
+        VenueLocalSport.venue_id == physical_venue_id
+    )
+    return list(
+        session.scalars(
+            select(Sport)
+            .where(
+                Sport.active.is_(True),
+                or_(Sport.id.in_(space_sports), Sport.id.in_(venue_sports)),
+            )
+            .order_by(Sport.name, Sport.id)
+        )
+    )
+
+
 def validate_publication(session: Session, venue: OrganizationVenue) -> None:
     """Regras mínimas para aparecer na descoberta."""
 
-    if venue.latitude is None or venue.longitude is None:
+    location = venue.venue
+    if location.lat is None or location.lng is None:
         raise GeocodingRequired
-    if not (venue.name or "").strip() or not venue.city or not venue.state:
+    if not (location.display_name or "").strip() or not location.city or not location.state:
         raise VenueNotPublishable
     is_public = is_public_venue(session, venue)
     spaces = list(
@@ -134,33 +177,6 @@ def validate_publication(session: Session, venue: OrganizationVenue) -> None:
     price_mismatch = False
     publishable = False
     for space in spaces:
-        if is_public and space.price_cents not in (None, 0):
-            raise PublicVenueMustBeFree
-        if space.format_id is None or space.price_cents is None:
-            missing_price = True
-            continue
-        sports = list(
-            session.scalars(
-                select(Sport)
-                .join(VenueSport, VenueSport.sport_id == Sport.id)
-                .where(
-                    VenueSport.venue_space_id == space.id,
-                    Sport.active.is_(True),
-                )
-            )
-        )
-        if not sports:
-            continue
-        try:
-            validate_space_pricing(
-                session,
-                sport_id=sports[0].id,
-                format_id=space.format_id,
-                price_cents=space.price_cents,
-                is_public=is_public,
-            )
-        except (InvalidPlatformSpace, PublicVenueMustBeFree):
-            continue
         windows = list(
             session.scalars(
                 select(VenueAvailability).where(VenueAvailability.venue_space_id == space.id)
@@ -168,13 +184,51 @@ def validate_publication(session: Session, venue: OrganizationVenue) -> None:
         )
         if not windows:
             continue
-        if any(window.price_cents != space.price_cents for window in windows):
-            if is_public:
+        if is_public:
+            if any(window.price_cents != 0 for window in windows):
                 raise PublicVenueMustBeFree
-            price_mismatch = True
+            space_price: int | None = 0
+        else:
+            prices = {window.price_cents for window in windows}
+            if len(prices) > 1:
+                price_mismatch = True
+                continue
+            space_price = windows[0].price_cents
+        if space_price is None:
+            missing_price = True
             continue
-        publishable = True
-        break
+
+        active_sports = _active_sports_for_space(session, space, location.id)
+        candidate_formats: list[SportFormat] = []
+        if space.format_id is not None:
+            explicit = session.get(SportFormat, space.format_id)
+            if explicit is not None and explicit.active:
+                candidate_formats.append(explicit)
+        candidate_formats.extend(
+            session.scalars(
+                select(SportFormat)
+                .where(
+                    SportFormat.sport_id.in_([sport.id for sport in active_sports]),
+                    SportFormat.active.is_(True),
+                )
+                .order_by(SportFormat.team_size, SportFormat.id)
+            )
+        )
+        for format_ in candidate_formats:
+            try:
+                validate_space_pricing(
+                    session,
+                    sport_id=format_.sport_id,
+                    format_id=format_.id,
+                    price_cents=space_price,
+                    is_public=is_public,
+                )
+            except (InvalidPlatformSpace, PricingNotConfigured, PublicVenueMustBeFree):
+                continue
+            publishable = True
+            break
+        if publishable:
+            break
 
     if publishable:
         return

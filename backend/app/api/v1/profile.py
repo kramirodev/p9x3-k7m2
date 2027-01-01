@@ -625,10 +625,10 @@ def discover_venues(
         items=[
             VenueResponse(
                 id=item.id,
-                name=item.name,
+                name=item.display_name or item.name or "",
                 kind=item.kind,
-                city=item.city,
-                state=item.state,
+                city=item.city or "",
+                state=item.state or "",
                 cep=item.cep,
                 address=item.address,
                 lat=item.lat,

@@ -53,7 +53,7 @@ from app.modules.pricing.service import (
     tickets_for,
 )
 from app.modules.pricing.service import PricingBandError as PricingError
-from app.modules.profile.models import SportFormat
+from app.modules.profile.models import Sport, SportFormat, Venue
 from app.modules.profile.service import resolve_main_format_id
 from app.modules.ratings.trust import TrustService
 from app.modules.season.models import XpEvent
@@ -87,6 +87,7 @@ from app.modules.venues.models import (
     VenueBlackout,
     VenueBusinessHour,
     VenueClosure,
+    VenueLocalSport,
     VenueSpace,
     VenueSport,
 )
@@ -1672,22 +1673,43 @@ class BookingService:
         if moment + lead >= start:
             return []
 
+        linked_space_sport = (
+            select(VenueSport.id)
+            .where(
+                VenueSport.venue_space_id == VenueSpace.id,
+                VenueSport.sport_id == sport_id,
+            )
+            .exists()
+        )
+        linked_venue_sport = (
+            select(VenueLocalSport.venue_id)
+            .join(Sport, Sport.id == VenueLocalSport.sport_id)
+            .where(
+                VenueLocalSport.venue_id == Venue.id,
+                VenueLocalSport.sport_id == sport_id,
+                Sport.active.is_(True),
+            )
+            .exists()
+        )
         rows = self.session.execute(
             select(Organization, OrganizationVenue, VenueSpace)
             .join(OrganizationVenue, OrganizationVenue.organization_id == Organization.id)
+            .join(Venue, Venue.id == OrganizationVenue.venue_id)
             .join(VenueSpace, VenueSpace.organization_venue_id == OrganizationVenue.id)
-            .join(VenueSport, VenueSport.venue_space_id == VenueSpace.id)
             .where(
                 Organization.status == "active",
                 or_(
                     Organization.is_platform.is_(True),
                     Organization.verification_status == "verified",
                 ),
+                Venue.deleted_at.is_(None),
                 OrganizationVenue.status == "active",
                 VenueSpace.status == "active",
-                VenueSport.sport_id == sport_id,
+                or_(linked_space_sport, linked_venue_sport),
             )
-            .order_by(OrganizationVenue.name.asc(), VenueSpace.name.asc())
+            .order_by(
+                func.coalesce(Venue.display_name, Venue.name, "").asc(), VenueSpace.name.asc()
+            )
         ).all()
 
         candidates: list[CourtCandidate] = []
@@ -1932,22 +1954,39 @@ class BookingService:
         lobby: Lobby,
         format_: SportFormat,
     ) -> list[tuple[OrganizationVenue, VenueSpace, float | None]]:
+        linked_space_sport = (
+            select(VenueSport.id)
+            .where(
+                VenueSport.venue_space_id == VenueSpace.id,
+                VenueSport.sport_id == format_.sport_id,
+            )
+            .exists()
+        )
+        linked_venue_sport = (
+            select(VenueLocalSport.venue_id)
+            .where(
+                VenueLocalSport.venue_id == Venue.id,
+                VenueLocalSport.sport_id == format_.sport_id,
+            )
+            .exists()
+        )
         rows = self.session.execute(
             select(OrganizationVenue, VenueSpace)
             .join(Organization, Organization.id == OrganizationVenue.organization_id)
+            .join(Venue, Venue.id == OrganizationVenue.venue_id)
             .join(VenueSpace, VenueSpace.organization_venue_id == OrganizationVenue.id)
-            .join(VenueSport, VenueSport.venue_space_id == VenueSpace.id)
             .where(
                 Organization.status == "active",
                 or_(
                     Organization.is_platform.is_(True),
                     Organization.verification_status == "verified",
                 ),
+                Venue.deleted_at.is_(None),
                 OrganizationVenue.status == "active",
                 VenueSpace.status == "active",
-                VenueSport.sport_id == format_.sport_id,
+                or_(linked_space_sport, linked_venue_sport),
             )
-            .order_by(OrganizationVenue.name, VenueSpace.name)
+            .order_by(func.coalesce(Venue.display_name, Venue.name, ""), VenueSpace.name)
         ).all()
 
         candidates: list[tuple[OrganizationVenue, VenueSpace, float | None]] = []

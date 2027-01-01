@@ -25,7 +25,7 @@ from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.organizations.models import Organization, OrganizationVenue
 from app.modules.pricing.models import PricingBand, PricingBandTicket
 from app.modules.pricing.service import PricingBandError, tickets_for
-from app.modules.profile.models import Sport, SportFormat, UserRegion
+from app.modules.profile.models import Sport, SportFormat, UserRegion, Venue
 from app.modules.venue_trust.aggregation import is_discoverable
 from app.modules.venue_trust.service import VenueTrustService
 from app.modules.venues.business_hours import (
@@ -38,6 +38,7 @@ from app.modules.venues.models import (
     VenueAvailability,
     VenueBlackout,
     VenueBusinessHour,
+    VenueLocalSport,
     VenuePhoto,
     VenueSpace,
     VenueSport,
@@ -215,6 +216,7 @@ class VenueCard:
     photo_id: uuid.UUID | None
     hours: tuple[HourOption, ...] = ()
     neighborhood: str | None = None
+    address_approximate: bool = False
     open_now: bool = False
     closes_at: datetime | None = None
     next_open_at: datetime | None = None
@@ -236,6 +238,7 @@ class _CardDetails:
     availability_by_space: dict[uuid.UUID, list[VenueAvailability]]
     business_hours_by_venue: dict[uuid.UUID, list[VenueBusinessHour]]
     formats_by_space: dict[uuid.UUID, list[tuple[SportFormat, Sport]]]
+    venue_sports_by_venue: dict[uuid.UUID, set[uuid.UUID]]
     tickets: dict[tuple[uuid.UUID, int], int]
     first_photo: dict[uuid.UUID, uuid.UUID]
 
@@ -256,6 +259,7 @@ class VenueDetail:
     spaces: tuple[SpaceOption, ...]
     hours: tuple[HourOption, ...] = ()
     neighborhood: str | None = None
+    address_approximate: bool = False
     open_now: bool = False
     closes_at: datetime | None = None
     next_open_at: datetime | None = None
@@ -341,8 +345,36 @@ class VenueDiscoveryService:
                 .exists()
             )
             space_conditions.append(covered_space if covered else ~covered_space)
+        # ADR 0098 §12: só aparece quem tem esporte ativo (no local ou no espaço)
+        # e janelas; quadras só com esporte inativo ou sem modalidade ficam fora.
+        active_sport_exists = (
+            select(Sport.id)
+            .where(
+                Sport.active.is_(True),
+                or_(
+                    Sport.id.in_(
+                        select(VenueSport.sport_id).where(
+                            VenueSport.venue_space_id == VenueSpace.id
+                        )
+                    ),
+                    Sport.id.in_(
+                        select(VenueLocalSport.sport_id).where(
+                            VenueLocalSport.venue_id == OrganizationVenue.venue_id
+                        )
+                    ),
+                    Sport.id.in_(
+                        select(SportFormat.sport_id).where(
+                            SportFormat.id == VenueSpace.format_id,
+                            SportFormat.active.is_(True),
+                        )
+                    ),
+                ),
+            )
+            .exists()
+        )
+        space_conditions.append(active_sport_exists)
         if sport_format is not None:
-            linked_sport = (
+            linked_space_sport = (
                 select(VenueSport.id)
                 .where(
                     VenueSport.venue_space_id == VenueSpace.id,
@@ -350,16 +382,35 @@ class VenueDiscoveryService:
                 )
                 .exists()
             )
-            # O formato explícito de publicação e as modalidades vinculadas
-            # formam o conjunto aceito pela quadra. O card usa a mesma união,
-            # para nenhum resultado do filtro ficar sem chip correspondente.
-            space_conditions.append(or_(VenueSpace.format_id == sport_format.id, linked_sport))
+            linked_venue_sport = (
+                select(VenueLocalSport.venue_id)
+                .join(OrganizationVenue, OrganizationVenue.venue_id == VenueLocalSport.venue_id)
+                .where(
+                    OrganizationVenue.id == VenueSpace.organization_venue_id,
+                    VenueLocalSport.sport_id == sport_format.sport_id,
+                )
+                .exists()
+            )
+            # O formato explícito de publicação e as modalidades ativas vinculadas
+            # (no local ou no espaço) formam o conjunto aceito pela quadra.
+            space_conditions.append(
+                or_(VenueSpace.format_id == sport_format.id, linked_space_sport, linked_venue_sport)
+            )
         elif sport_id is not None:
-            linked_sport = (
+            linked_space_sport = (
                 select(VenueSport.id)
                 .where(
                     VenueSport.venue_space_id == VenueSpace.id,
                     VenueSport.sport_id == sport_id,
+                )
+                .exists()
+            )
+            linked_venue_sport = (
+                select(VenueLocalSport.venue_id)
+                .join(OrganizationVenue, OrganizationVenue.venue_id == VenueLocalSport.venue_id)
+                .where(
+                    OrganizationVenue.id == VenueSpace.organization_venue_id,
+                    VenueLocalSport.sport_id == sport_id,
                 )
                 .exists()
             )
@@ -368,16 +419,19 @@ class VenueDiscoveryService:
                 .where(
                     SportFormat.id == VenueSpace.format_id,
                     SportFormat.sport_id == sport_id,
+                    SportFormat.active.is_(True),
                 )
                 .exists()
             )
-            space_conditions.append(or_(linked_sport, explicit_sport))
+            space_conditions.append(or_(linked_space_sport, linked_venue_sport, explicit_sport))
         active_space = select(VenueSpace.id).where(*space_conditions).exists()
 
         statement = (
-            select(OrganizationVenue, Organization.is_platform)
+            select(OrganizationVenue, Venue, Organization.is_platform)
+            .join(Venue, Venue.id == OrganizationVenue.venue_id)
             .join(Organization, Organization.id == OrganizationVenue.organization_id)
             .where(
+                Venue.deleted_at.is_(None),
                 OrganizationVenue.status == "active",
                 Organization.status == "active",
                 or_(
@@ -386,41 +440,44 @@ class VenueDiscoveryService:
                 ),
                 active_space,
             )
-            .order_by(OrganizationVenue.name, OrganizationVenue.id)
+            .order_by(func.coalesce(Venue.display_name, Venue.name, ""), OrganizationVenue.id)
         )
         if clean_city:
             statement = statement.where(
-                func.lower(OrganizationVenue.city).contains(clean_city.lower(), autoescape=True)
+                func.lower(Venue.city).contains(clean_city.lower(), autoescape=True)
             )
         if clean_q:
             needle = clean_q.lower()
             statement = statement.where(
                 or_(
-                    func.lower(OrganizationVenue.name).contains(needle, autoescape=True),
-                    func.lower(OrganizationVenue.city).contains(needle, autoescape=True),
-                    func.lower(OrganizationVenue.address_line).contains(needle, autoescape=True),
+                    func.lower(func.coalesce(Venue.display_name, Venue.name, "")).contains(
+                        needle, autoescape=True
+                    ),
+                    func.lower(Venue.city).contains(needle, autoescape=True),
+                    func.lower(Venue.address).contains(needle, autoescape=True),
+                    func.lower(Venue.bairro).contains(needle, autoescape=True),
                 )
             )
 
-        candidates: list[tuple[OrganizationVenue, bool, float | None]] = []
-        for venue, is_platform in self.session.execute(statement).all():
-            raw_distance = self._raw_distance(region, venue)
+        candidates: list[tuple[OrganizationVenue, Venue, bool, float | None]] = []
+        for venue, location, is_platform in self.session.execute(statement).all():
+            raw_distance = self._raw_distance(region, location)
             if max_distance_km is not None and (
                 raw_distance is None or raw_distance > max_distance_km
             ):
                 continue
-            candidates.append((venue, is_platform, raw_distance))
+            candidates.append((venue, location, is_platform, raw_distance))
         candidates.sort(
             key=lambda item: (
-                item[2] is None,
-                item[2] if item[2] is not None else 0.0,
-                item[0].name,
+                item[3] is None,
+                item[3] if item[3] is not None else 0.0,
+                item[1].display_name or item[1].name or "",
                 str(item[0].id),
             )
         )
         if enforce_trust and not include_below_cut and candidates:
             trust_scores = VenueTrustService(self.session).venue_scores(
-                [venue.id for venue, _, _ in candidates]
+                [venue.id for venue, _, _, _ in candidates]
             )
             candidates = [
                 candidate
@@ -434,10 +491,10 @@ class VenueDiscoveryService:
         if not page_rows:
             return VenueCardPage(venues=(), total=total, page=page, page_size=page_size)
 
-        details = self._card_details([venue.id for venue, _, _ in page_rows])
+        details = self._card_details([venue.id for venue, _, _, _ in page_rows])
         cards: list[VenueCard] = []
-        for venue, is_platform, raw_distance in page_rows:
-            card = self._build_card(venue, is_platform, raw_distance, details)
+        for venue, location, is_platform, raw_distance in page_rows:
+            card = self._build_card(venue, location, is_platform, raw_distance, details)
             if card is not None:
                 cards.append(card)
         return VenueCardPage(
@@ -515,6 +572,16 @@ class VenueDiscoveryService:
                 links_by_space.setdefault(space_id, []).append(sport_id)
                 sport_ids.add(sport_id)
 
+        venue_sports_by_venue: dict[uuid.UUID, set[uuid.UUID]] = {}
+        if venue_ids:
+            for org_venue_id, sport_id in self.session.execute(
+                select(OrganizationVenue.id, VenueLocalSport.sport_id)
+                .join(VenueLocalSport, VenueLocalSport.venue_id == OrganizationVenue.venue_id)
+                .where(OrganizationVenue.id.in_(venue_ids))
+            ):
+                venue_sports_by_venue.setdefault(org_venue_id, set()).add(sport_id)
+                sport_ids.add(sport_id)
+
         explicit_format_ids = {space.format_id for space in spaces if space.format_id is not None}
         explicit_formats = (
             list(
@@ -527,6 +594,8 @@ class VenueDiscoveryService:
         )
         sport_ids.update(sport_format.sport_id for sport_format in explicit_formats)
 
+        # Esporte inativo nunca entra na descoberta: a base pode cadastrar
+        # 64 esportes, mas só os ativos viram oferta no app (ADR 0098 §5/12).
         sports = (
             {
                 sport.id: sport
@@ -561,7 +630,9 @@ class VenueDiscoveryService:
                 explicit = active_format_by_id.get(space.format_id)
                 if explicit is not None and explicit.sport_id in sports:
                     chosen.append(explicit)
-            for linked_id in links_by_space.get(space.id, []):
+            for linked_id in links_by_space.get(space.id, []) or venue_sports_by_venue.get(
+                space.organization_venue_id, set()
+            ):
                 chosen.extend(formats_by_sport.get(linked_id, []))
             deduped: dict[uuid.UUID, SportFormat] = {}
             for sport_format in chosen:
@@ -619,6 +690,7 @@ class VenueDiscoveryService:
             availability_by_space=availability_by_space,
             business_hours_by_venue=business_hours_by_venue,
             formats_by_space=formats_by_space,
+            venue_sports_by_venue=venue_sports_by_venue,
             tickets=tickets,
             first_photo=first_photo,
         )
@@ -626,6 +698,7 @@ class VenueDiscoveryService:
     def _build_card(
         self,
         venue: OrganizationVenue,
+        location: Venue,
         is_platform: bool,
         raw_distance: float | None,
         details: _CardDetails,
@@ -658,17 +731,17 @@ class VenueDiscoveryService:
                     ),
                 )
         hours = self._hours_for(venue.id, spaces, details)
-        status = self._open_status(hours, venue.timezone)
+        status = self._open_status(hours, location.timezone)
         return VenueCard(
             id=venue.id,
             organization_id=venue.organization_id,
-            name=venue.name,
-            city=venue.city,
-            state=venue.state,
-            address_line=venue.address_line,
-            latitude=self._round_coordinate(venue.latitude),
-            longitude=self._round_coordinate(venue.longitude),
-            timezone=venue.timezone,
+            name=location.display_name or location.name or "",
+            city=location.city,
+            state=location.state,
+            address_line=location.address,
+            latitude=self._round_coordinate(location.lat),
+            longitude=self._round_coordinate(location.lng),
+            timezone=location.timezone,
             is_public=public_venue,
             covered=any(space.is_covered for space in spaces),
             sports=tuple(
@@ -682,9 +755,8 @@ class VenueDiscoveryService:
             min_tickets=min_tickets,
             distance_km=round(raw_distance, 2) if raw_distance is not None else None,
             photo_id=details.first_photo.get(venue.id),
-            # O modelo não possui campo de bairro; o contrato fica preparado,
-            # mas o valor só existirá quando houver fonte real no cadastro.
-            neighborhood=None,
+            neighborhood=location.bairro,
+            address_approximate=location.geocoding_precision == "approximate",
             open_now=status.open_now,
             closes_at=status.closes_at,
             next_open_at=status.next_open_at,
@@ -738,6 +810,7 @@ class VenueDiscoveryService:
 
     def get_venue(self, venue_id: uuid.UUID) -> VenueDetail:
         venue = self._active_venue(venue_id)
+        location = venue.venue
         organization = self.session.get(Organization, venue.organization_id)
         is_public = bool(venue.is_public and organization is not None and organization.is_platform)
         spaces = self._active_spaces(venue.id)
@@ -768,7 +841,7 @@ class VenueDiscoveryService:
                 if row.band_id is not None
             }
             sports: list[SportOption] = []
-            for sport in self._sports(space.id):
+            for sport in self._sports(space.id, venue.venue_id):
                 formats = self._formats(sport.id, bands)
                 sports.append(
                     SportOption(
@@ -803,22 +876,23 @@ class VenueDiscoveryService:
             HourOption(weekday=weekday, start_time=start_time, end_time=end_time)
             for weekday, start_time, end_time in effective_hours
         )
-        status = self._open_status(hours, venue.timezone)
+        status = self._open_status(hours, location.timezone)
         return VenueDetail(
             id=venue.id,
             organization_id=venue.organization_id,
-            name=venue.name,
-            city=venue.city,
-            state=venue.state,
-            address_line=venue.address_line,
-            latitude=self._round_coordinate(venue.latitude),
-            longitude=self._round_coordinate(venue.longitude),
-            timezone=venue.timezone,
+            name=location.display_name or location.name or "",
+            city=location.city,
+            state=location.state,
+            address_line=location.address,
+            latitude=self._round_coordinate(location.lat),
+            longitude=self._round_coordinate(location.lng),
+            timezone=location.timezone,
             is_public=is_public,
             photos=tuple(self._photos(venue.id)),
             spaces=tuple(space_options),
             hours=hours,
-            neighborhood=None,
+            neighborhood=location.bairro,
+            address_approximate=location.geocoding_precision == "approximate",
             open_now=status.open_now,
             closes_at=status.closes_at,
             next_open_at=status.next_open_at,
@@ -893,14 +967,19 @@ class VenueDiscoveryService:
             ).all()
         )
 
-    def _sports(self, space_id: uuid.UUID) -> list[Sport]:
+    def _sports(self, space_id: uuid.UUID, physical_venue_id: uuid.UUID) -> list[Sport]:
+        """União de esportes ativos do espaço e do local, sem duplicatas."""
+
+        space_sports = select(VenueSport.sport_id).where(VenueSport.venue_space_id == space_id)
+        venue_sports = select(VenueLocalSport.sport_id).where(
+            VenueLocalSport.venue_id == physical_venue_id
+        )
         return list(
             self.session.scalars(
                 select(Sport)
-                .join(VenueSport, VenueSport.sport_id == Sport.id)
                 .where(
-                    VenueSport.venue_space_id == space_id,
                     Sport.active.is_(True),
+                    or_(Sport.id.in_(space_sports), Sport.id.in_(venue_sports)),
                 )
                 .order_by(Sport.name, Sport.id)
             ).all()
@@ -1256,8 +1335,14 @@ class VenueDiscoveryService:
                         )
                         band_code = band.code if band is not None else None
                     else:
-                        price_cents = space.price_cents
-                        band_code = None
+                        row = availability[0] if availability else None
+                        price_cents = row.price_cents if row is not None else None
+                        fallback_band = (
+                            bands.get(row.band_id)
+                            if row is not None and row.band_id is not None
+                            else None
+                        )
+                        band_code = fallback_band.code if fallback_band is not None else None
                     add_slot(cursor, duration, price_cents, band_code)
                     cursor = slot_end
             return candidates
@@ -1338,15 +1423,15 @@ class VenueDiscoveryService:
         )
 
     @staticmethod
-    def _raw_distance(region: UserRegion | None, venue: OrganizationVenue) -> float | None:
+    def _raw_distance(region: UserRegion | None, location: Venue) -> float | None:
         """Distância sem arredondar, para o corte de ``max_distance_km``."""
-        if region is None or venue.latitude is None or venue.longitude is None:
+        if region is None or location.lat is None or location.lng is None:
             return None
         return _haversine_km(
             region.center_lat,
             region.center_lng,
-            venue.latitude,
-            venue.longitude,
+            location.lat,
+            location.lng,
         )
 
     @staticmethod

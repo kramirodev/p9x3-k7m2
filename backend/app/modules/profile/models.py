@@ -2,8 +2,10 @@
 
 import uuid
 from datetime import datetime, time
+from typing import Any
 
 from sqlalchemy import (
+    CHAR,
     JSON,
     Boolean,
     CheckConstraint,
@@ -15,16 +17,20 @@ from sqlalchemy import (
     LargeBinary,
     SmallInteger,
     String,
+    Text,
     Time,
     UniqueConstraint,
     Uuid,
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.infrastructure.database.base import Base
 from app.modules.identity.clock import utcnow
+
+JsonType = JSON().with_variant(JSONB(astext_type=Text()), "postgresql")
 
 LEVELS = ("beginner", "intermediate", "advanced")
 COURT_PREFERENCES = ("PUBLIC_ONLY", "PRIVATE_ONLY", "ANY")
@@ -64,6 +70,9 @@ class Sport(Base):
     )
     sort_order: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default=text("0")
+    )
+    is_beach: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
     )
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -290,14 +299,42 @@ class UserRegion(Base):
 
 
 class Venue(Base):
-    """Local esportivo descoberto; catálogo vazio nesta fase."""
+    """Local físico canônico: único dono de endereço, território, fuso e proveniência.
+
+    ADR 0098 / Q-203: ``name`` é o nome bruto do OSM (pode ser nulo); o nome
+    pronto para exibição fica gravado em ``display_name``. Endereços do
+    Nominatim são marcados em ``geocoding_precision='approximate'``.
+    """
 
     __tablename__ = "venues"
     __table_args__ = (
         CheckConstraint("kind IN ('public', 'private')", name="kind_valid"),
-        CheckConstraint("lat BETWEEN -90 AND 90", name="lat_valid"),
-        CheckConstraint("lng BETWEEN -180 AND 180", name="lng_valid"),
+        CheckConstraint("lat IS NULL OR lat BETWEEN -90 AND 90", name="lat_valid"),
+        CheckConstraint("lng IS NULL OR lng BETWEEN -180 AND 180", name="lng_valid"),
+        CheckConstraint("name IS NULL OR length(name) <= 120", name="name_max_length"),
+        CheckConstraint(
+            "display_name IS NULL OR length(display_name) <= 120",
+            name="display_name_max_length",
+        ),
+        CheckConstraint("address IS NULL OR length(address) <= 200", name="address_max_length"),
+        CheckConstraint("bairro IS NULL OR length(bairro) <= 120", name="bairro_max_length"),
+        CheckConstraint("city IS NULL OR length(city) <= 120", name="city_max_length"),
+        CheckConstraint("state IS NULL OR length(state) = 2", name="state_length"),
+        CheckConstraint(
+            "municipio_ibge IS NULL OR length(municipio_ibge) = 7",
+            name="municipio_ibge_valid",
+        ),
+        CheckConstraint(
+            "name_source IN ('osm', 'generated', 'official')", name="name_source_valid"
+        ),
+        CheckConstraint(
+            "geocoding_precision IS NULL OR geocoding_precision IN "
+            "('street', 'venue', 'approximate', 'manual')",
+            name="geocoding_precision_valid",
+        ),
+        UniqueConstraint("source", "source_id", name="uq_venues_source_source_id"),
         Index("ix_venues_city_state", "city", "state"),
+        Index("ix_venues_deleted_at", "deleted_at"),
         Index(
             "ix_venues_location_gist",
             text("(ST_SetSRID(ST_MakePoint(lng, lat), 4326))"),
@@ -306,14 +343,42 @@ class Venue(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    display_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    name_osm: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    name_source: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="osm", server_default=text("'osm'")
+    )
     kind: Mapped[str] = mapped_column(String(20), nullable=False)
-    city: Mapped[str] = mapped_column(String(120), nullable=False)
-    state: Mapped[str] = mapped_column(String(2), nullable=False)
+    city: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    state: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    bairro: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    municipio_ibge: Mapped[str | None] = mapped_column(CHAR(7), nullable=True)
+    regiao: Mapped[str | None] = mapped_column(String(40), nullable=True)
     cep: Mapped[str | None] = mapped_column(String(8), nullable=True)
     address: Mapped[str | None] = mapped_column(String(200), nullable=True)
-    lat: Mapped[float] = mapped_column(Float, nullable=False)
-    lng: Mapped[float] = mapped_column(Float, nullable=False)
+    lat: Mapped[float | None] = mapped_column(Float, nullable=True)
+    lng: Mapped[float | None] = mapped_column(Float, nullable=True)
+    timezone: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        default="America/Sao_Paulo",
+        server_default=text("'America/Sao_Paulo'"),
+    )
+    geocoding_source: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    geocoding_precision: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    geocoded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    source: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    source_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    source_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    collected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    confidence: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    evidence: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    raw_payload: Mapped[dict[str, Any] | None] = mapped_column(JsonType, nullable=True)
+    merged_source_ids: Mapped[list[str]] = mapped_column(
+        JsonType, nullable=False, default=list, server_default=text("'[]'")
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()

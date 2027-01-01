@@ -102,7 +102,7 @@ def test_catalog_migration_upgrade_downgrade_and_check(
     } <= visual_tables
 
     futevolei = connection.scalar(
-        text("SELECT count(*) FROM sports WHERE slug = 'futevolei' AND active = false")
+        text("SELECT count(*) FROM sports WHERE slug = 'futevolei' AND active = true")
     )
     assert futevolei == 1
     platform_org = connection.scalar(
@@ -316,7 +316,7 @@ def test_repair_migration_heals_legacy_database(
     visual_items = connection.scalar(text("SELECT count(*) FROM visual_catalog_items"))
     assert visual_items == 14
     futevolei = connection.scalar(
-        text("SELECT count(*) FROM sports WHERE slug = 'futevolei' AND active = false")
+        text("SELECT count(*) FROM sports WHERE slug = 'futevolei' AND active = true")
     )
     assert futevolei == 1
     futevolei_format = connection.scalar(

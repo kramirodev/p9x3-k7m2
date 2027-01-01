@@ -18,7 +18,7 @@ from app.modules.identity.models import User
 from app.modules.matchmaking.models import Lobby, LobbyParticipant
 from app.modules.organizations.models import Organization, OrganizationMembership
 from app.modules.profile.cep import PostalCodeLocation
-from app.modules.venues.models import VenueSpace
+from app.modules.venues.models import VenueAvailability, VenueSpace
 from tests.helpers_results import make_format, make_token, make_user
 
 START = (datetime.now(UTC) + timedelta(days=2)).replace(hour=20, minute=0, second=0, microsecond=0)
@@ -298,18 +298,21 @@ def test_publication_requires_coordinates_and_price(
     venue = create_venue(api, headers)
     space = add_space(api, headers, venue["id"], sport=sport)
     add_availability(api, headers, venue["id"], space["id"])
-    stored = db_session.get(VenueSpace, UUID(space["id"]))
-    assert stored is not None
-    stored.price_cents = None
+    # Q-203: o preço é obrigatório na janela (não existe preço nulo no espaço);
+    # sem janelas não há oferta publicável.
+    for window in db_session.scalars(
+        select(VenueAvailability).where(VenueAvailability.venue_space_id == UUID(space["id"]))
+    ):
+        db_session.delete(window)
     db_session.commit()
 
-    no_price = api.post(
+    no_window = api.post(
         f"/api/v1/admin/venues/{venue['id']}/activate",
         headers=headers,
-        json={"reason": "tentativa sem preço"},
+        json={"reason": "tentativa sem janelas"},
     )
-    assert no_price.status_code == 422
-    assert no_price.json() == {"detail": {"code": "pricing_not_configured"}}
+    assert no_window.status_code == 409
+    assert no_window.json() == {"detail": {"code": "venue_not_publishable"}}
 
 
 def test_owner_and_operator_cannot_manage_public_venues(
@@ -554,7 +557,8 @@ def test_public_venue_rejects_nonzero_space_price(client: TestClient, db_session
 
     stored = db_session.get(VenueSpace, UUID(space["id"]))
     assert stored is not None
-    assert stored.price_cents == 0
+    # Q-203: não existe coluna de preço no espaço; nenhuma janela paga foi criada.
+    assert stored.price_cents in (None, 0)
 
 
 def test_publication_rejects_legacy_nonzero_public_price(
@@ -614,7 +618,8 @@ def test_public_toggle_rejects_paid_spaces(client: TestClient, db_session: Sessi
     api = api_client(client, db_session, admin_id=admin_id)
     sport = create_catalog(api, headers)
     venue = create_venue(api, headers, is_public=False)
-    add_space(api, headers, venue["id"], sport=sport, price_cents=12_000)
+    space = add_space(api, headers, venue["id"], sport=sport, price_cents=12_000)
+    add_availability(api, headers, venue["id"], space["id"], price_cents=12_000)
 
     blocked = api.patch(
         f"/api/v1/admin/venues/{venue['id']}",

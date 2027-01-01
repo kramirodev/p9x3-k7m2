@@ -601,6 +601,8 @@ class OrganizationService:
         organization = self._lock_organization(organization_id)
         self._require_capability(actor_user_id, organization_id, Capability.VENUES_MANAGE)
         self._ensure_verified(organization)
+        if is_public and not organization.is_platform:
+            raise InvalidInput
         validate_venue_address(
             organization,
             city=city,
@@ -621,20 +623,48 @@ class OrganizationService:
             # Coordenada sem proveniência declarada é digitada ou ajustada à mão.
             clean_precision = "manual"
         geocoded_at = utcnow() if clean_precision in RESOLVED_GEOCODING_PRECISIONS else None
+        clean_name = _clean_venue_name(name)
+        discovery_venue_id = self._validate_discovery_venue(venue_id)
+        location = (
+            self.session.get(DiscoveryVenue, discovery_venue_id)
+            if discovery_venue_id is not None
+            else None
+        )
+        if location is None:
+            location = DiscoveryVenue(
+                kind="public" if is_public else "private",
+                active=True,
+                name_source="official",
+                name=clean_name,
+                display_name=clean_name,
+                city=_clean_optional(city, max_length=120),
+                state=_clean_state(state),
+                address=_clean_optional(address_line, max_length=200),
+                lat=clean_latitude,
+                lng=clean_longitude,
+                cep=_clean_postal_code(postal_code),
+                geocoding_source=clean_source,
+                geocoding_precision=clean_precision,
+                geocoded_at=geocoded_at,
+                timezone=_clean_timezone(timezone),
+            )
+            self.session.add(location)
+        else:
+            location.name = location.name or clean_name
+            location.display_name = location.display_name or clean_name
+            location.city = _clean_optional(city, max_length=120)
+            location.state = _clean_state(state)
+            location.address = _clean_optional(address_line, max_length=200)
+            location.lat = clean_latitude
+            location.lng = clean_longitude
+            location.cep = _clean_postal_code(postal_code)
+            location.geocoding_source = clean_source
+            location.geocoding_precision = clean_precision
+            location.geocoded_at = geocoded_at
+            location.timezone = _clean_timezone(timezone)
         venue = OrganizationVenue(
             organization_id=organization_id,
-            venue_id=self._validate_discovery_venue(venue_id),
-            name=_clean_venue_name(name),
-            city=_clean_optional(city, max_length=120),
-            state=_clean_state(state),
-            address_line=_clean_optional(address_line, max_length=200),
-            latitude=clean_latitude,
-            longitude=clean_longitude,
-            postal_code=_clean_postal_code(postal_code),
-            geocoding_source=clean_source,
-            geocoding_precision=clean_precision,
-            geocoded_at=geocoded_at,
-            timezone=_clean_timezone(timezone),
+            venue=location,
             is_public=bool(is_public),
         )
         try:
@@ -665,8 +695,12 @@ class OrganizationService:
         self._require_capability(actor_user_id, organization_id, Capability.VENUES_READ)
         return self.session.scalars(
             select(OrganizationVenue)
+            .join(DiscoveryVenue, DiscoveryVenue.id == OrganizationVenue.venue_id)
             .where(OrganizationVenue.organization_id == organization_id)
-            .order_by(OrganizationVenue.name, OrganizationVenue.id)
+            .order_by(
+                func.coalesce(DiscoveryVenue.display_name, DiscoveryVenue.name, ""),
+                OrganizationVenue.id,
+            )
         ).all()
 
     def get_venue(
@@ -711,6 +745,8 @@ class OrganizationService:
 
         if changes.get("is_public") is True or changes.get("status") == "active":
             self._ensure_verified(organization)
+        if changes.get("is_public") is True and not organization.is_platform:
+            raise InvalidInput
         if {"city", "state", "postal_code"} & changes.keys():
             validate_venue_address(
                 organization,

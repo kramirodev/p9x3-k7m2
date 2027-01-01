@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, time
+from typing import Any
 
 from sqlalchemy import (
     Boolean,
@@ -20,7 +21,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.infrastructure.database.base import Base
 from app.modules.identity.clock import utcnow
@@ -39,10 +40,6 @@ class VenueSpace(Base):
             "name",
             name="uq_venue_spaces_venue_name",
         ),
-        CheckConstraint(
-            "price_cents IS NULL OR price_cents >= 0",
-            name="price_non_negative",
-        ),
         Index("ix_venue_spaces_organization_venue_id", "organization_venue_id"),
         Index("ix_venue_spaces_format_id", "format_id"),
     )
@@ -53,13 +50,10 @@ class VenueSpace(Base):
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     description: Mapped[str | None] = mapped_column(String(280), nullable=True)
-    # Fonte do formato/preço de PUBLICAÇÃO da quadra pública. A reserva usa
-    # ``VenueAvailability.price_cents``; quando este preço existe, toda janela
-    # de disponibilidade precisa ter o mesmo valor (validado no serviço).
+    # Formato anulável: esporte inativo pode ficar sem formato ativo (ADR 0098).
     format_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("sport_formats.id", ondelete="RESTRICT"), nullable=True
     )
-    price_cents: Mapped[int | None] = mapped_column(Integer, nullable=True)
     is_covered: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
@@ -76,15 +70,40 @@ class VenueSpace(Base):
         onupdate=utcnow,
         server_default=func.now(),
     )
+    availability: Mapped[list[VenueAvailability]] = relationship(
+        "VenueAvailability", viewonly=True, order_by="VenueAvailability.start_time"
+    )
+
+    def __init__(self, **kwargs: Any) -> None:
+        # `price_cents` não é mais coluna: a fonte de verdade é
+        # `venue_availability.price_cents`. Mantido como propriedade derivada
+        # para preservar leituras/escritas de serviços e views existentes.
+        hint: Any = kwargs.pop("price_cents", None)
+        super().__init__(**kwargs)
+        self.price_cents = hint
+
+    @property
+    def price_cents(self) -> int | None:
+        windows = list(self.availability)
+        if windows:
+            return min(window.price_cents for window in windows)
+        return getattr(self, "_price_hint", None)
+
+    @price_cents.setter
+    def price_cents(self, value: int | None) -> None:
+        self._price_hint: int | None = value
+        if value is not None:
+            for window in self.availability:
+                window.price_cents = value
 
 
-class VenueSport(Base):
-    """Vínculo entre uma quadra/espaço e uma modalidade do catálogo."""
+class VenueSpaceSport(Base):
+    """Subconjunto de esportes praticados em um espaço da quadra privada."""
 
-    __tablename__ = "venue_sports"
+    __tablename__ = "venue_space_sports"
     __table_args__ = (
-        UniqueConstraint("venue_space_id", "sport_id", name="uq_venue_sports_space_sport"),
-        Index("ix_venue_sports_sport_id", "sport_id"),
+        UniqueConstraint("venue_space_id", "sport_id", name="uq_venue_space_sports_space_sport"),
+        Index("ix_venue_space_sports_sport_id", "sport_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -99,6 +118,29 @@ class VenueSport(Base):
     )
 
 
+# Alias de compatibilidade: o nome `VenueSport` continua apontando para a
+# associação por espaço; a associação N:N no nível do local é `VenueLocalSport`.
+VenueSport = VenueSpaceSport
+
+
+class VenueLocalSport(Base):
+    """N:N entre local físico e esporte do catálogo (ADR 0098 §5)."""
+
+    __tablename__ = "venue_sports"
+    __table_args__ = (Index("ix_venue_sports_sport_id", "sport_id"),)
+
+    venue_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("venues.id", ondelete="CASCADE"), primary_key=True
+    )
+    sport_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("sports.id", ondelete="RESTRICT"), primary_key=True
+    )
+    source_sport_raw: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()
+    )
+
+
 class VenueAvailability(Base):
     """Janela semanal recorrente de funcionamento e preço de uma quadra."""
 
@@ -108,6 +150,15 @@ class VenueAvailability(Base):
         CheckConstraint("start_time < end_time", name="time_order_valid"),
         CheckConstraint("price_cents >= 0", name="price_non_negative"),
         CheckConstraint("slot_minutes = 60", name="slot_minutes_valid"),
+        CheckConstraint(
+            "schedule_source IN ('osm_explicito', 'presumido_sem_horario_osm', 'oficial', "
+            "'manual')",
+            name="schedule_source_valid",
+        ),
+        CheckConstraint(
+            "horario_status IN ('ok', 'presumido_dia_inteiro', 'nao_convertivel')",
+            name="horario_status_valid",
+        ),
         UniqueConstraint(
             "venue_space_id",
             "weekday",
@@ -125,13 +176,24 @@ class VenueAvailability(Base):
     weekday: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     start_time: Mapped[time] = mapped_column(Time, nullable=False)
     end_time: Mapped[time] = mapped_column(Time, nullable=False)
-    # Preço efetivo da RESERVA. Em espaço público, deve ser igual a
-    # ``VenueSpace.price_cents``; a publicação valida a igualdade.
+    # Fonte de verdade do preço: vende-se o horário (ADR 0098 §7).
+    # Público é sempre 0, nunca NULL nem ausente.
     price_cents: Mapped[int] = mapped_column(Integer, nullable=False)
     slot_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=60)
     band_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("pricing_bands.id", ondelete="RESTRICT"), nullable=True
     )
+    schedule_source: Mapped[str] = mapped_column(
+        String(40), nullable=False, default="manual", server_default=text("'manual'")
+    )
+    raw_opening_hours: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    horario_status: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="ok", server_default=text("'ok'")
+    )
+    is_presumed: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    horario_obs: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()
     )

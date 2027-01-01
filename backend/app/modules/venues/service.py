@@ -17,7 +17,7 @@ from app.core.config import get_settings
 from app.core.text import UnsafeText, reject_control_characters
 from app.modules.identity.audit import record_audit
 from app.modules.identity.clock import utcnow
-from app.modules.organizations.models import OrganizationMembership, OrganizationVenue
+from app.modules.organizations.models import Organization, OrganizationMembership, OrganizationVenue
 from app.modules.organizations.permissions import Capability, Role
 from app.modules.organizations.service import (
     Forbidden,
@@ -370,8 +370,7 @@ class VenueService:
             actor_user_id, organization_id, venue_id, Capability.VENUES_MANAGE
         )
         space = self._lock_space(venue.id, space_id)
-        if space.price_cents is not None and price_cents != space.price_cents:
-            raise VenueInvalid
+        self._require_public_free(venue, price_cents)
         _validate_window(weekday, start_time, end_time, price_cents, slot_minutes)
         self._ensure_no_availability_overlap(space.id, weekday, start_time, end_time)
         availability = VenueAvailability(
@@ -437,8 +436,7 @@ class VenueService:
         end_time = changes.get("end_time", availability.end_time)
         price_cents = int(changes.get("price_cents", availability.price_cents))
         slot_minutes = int(changes.get("slot_minutes", availability.slot_minutes))
-        if space.price_cents is not None and price_cents != space.price_cents:
-            raise VenueInvalid
+        self._require_public_free(venue, price_cents)
         _validate_window(weekday, start_time, end_time, price_cents, slot_minutes)
         self._ensure_no_availability_overlap(
             space.id, weekday, start_time, end_time, exclude_id=availability.id
@@ -1123,6 +1121,15 @@ class VenueService:
         if self.session.scalar(query) is not None:
             raise VenueConflict("availability_overlap")
 
+    def _require_public_free(self, venue: OrganizationVenue, price_cents: int) -> None:
+        """Quadra pública da plataforma só pode ter janela com preço zero."""
+
+        if not venue.is_public or price_cents == 0:
+            return
+        organization = self.session.get(Organization, venue.organization_id)
+        if organization is not None and organization.is_platform:
+            raise VenueInvalid
+
     def _band_id_for(self, price_cents: int) -> uuid.UUID:
         """Faixa da tabela 2D que cobre o valor da quadra (ADR 0042 §3)."""
         try:
@@ -1131,13 +1138,27 @@ class VenueService:
             raise PriceNotEligible from exc
 
     def _band_id_for_space(self, space: VenueSpace, price_cents: int) -> uuid.UUID | None:
-        """Quadra pública gratuita (espaço e janela em zero) não tem faixa.
+        """Quadra pública gratuita (preço da janela em zero) não tem faixa.
 
-        As demais continuam exigindo preço positivo coberto por uma faixa ativa.
+        `venue_availability.price_cents` é a única fonte de verdade; a
+        gratuidade é determinada pelo anúncio público da organização da
+        plataforma, não por uma segunda coluna de preço no espaço.
         """
 
-        if price_cents == 0 and space.price_cents == 0:
-            return None
+        if price_cents == 0:
+            org_venue = self.session.get(OrganizationVenue, space.organization_venue_id)
+            organization = (
+                self.session.get(Organization, org_venue.organization_id)
+                if org_venue is not None
+                else None
+            )
+            if (
+                org_venue is not None
+                and org_venue.is_public
+                and organization is not None
+                and organization.is_platform
+            ):
+                return None
         return self._band_id_for(price_cents)
 
     def _audit(

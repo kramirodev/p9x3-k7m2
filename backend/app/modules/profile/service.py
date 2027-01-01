@@ -588,6 +588,9 @@ class ProfileService:
 
         where = sa.and_(
             Venue.active.is_(True),
+            Venue.deleted_at.is_(None),
+            Venue.lat.is_not(None),
+            Venue.lng.is_not(None),
             func.ST_DWithin(center_geography, venue_geography, radius_m),
         )
         total = int(self._session.scalar(select(func.count()).select_from(Venue).where(where)) or 0)
@@ -595,7 +598,7 @@ class ProfileService:
             self._session.scalars(
                 select(Venue)
                 .where(where)
-                .order_by(distance, Venue.name)
+                .order_by(distance, func.coalesce(Venue.display_name, Venue.name, ""))
                 .offset((page - 1) * page_size)
                 .limit(page_size)
             )
@@ -613,11 +616,12 @@ class ProfileService:
         with_distance = [
             (item, _haversine_km(region.center_lat, region.center_lng, item.lat, item.lng))
             for item in candidates
+            if item.lat is not None and item.lng is not None
         ]
         filtered = [
             (item, distance) for item, distance in with_distance if distance <= region.radius_km
         ]
-        filtered.sort(key=lambda pair: (pair[1], pair[0].name))
+        filtered.sort(key=lambda pair: (pair[1], pair[0].display_name or pair[0].name or ""))
         start = (page - 1) * page_size
         return VenuePage(
             items=[item for item, _ in filtered[start : start + page_size]],

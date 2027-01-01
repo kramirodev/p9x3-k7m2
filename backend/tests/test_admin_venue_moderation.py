@@ -410,14 +410,20 @@ def test_audit_records_actor_reason_and_diff_and_patch_ignores_price(
         headers=headers,
         json={
             "name": "Arena Auditada Centro",
-            "is_public": True,
             "price_cents": 1,
             "reason": "correção cadastral",
         },
     )
     assert patched.status_code == 200, patched.text
     assert patched.json()["name"] == "Arena Auditada Centro"
-    assert patched.json()["is_public"] is True
+    # Q-203: `is_public=true` só é permitido para organização da plataforma.
+    assert patched.json()["is_public"] is False
+    forbidden_public = api.patch(
+        f"/api/v1/admin/venues/{venue.id}",
+        headers=headers,
+        json={"is_public": True, "reason": "tentativa inválida"},
+    )
+    assert forbidden_public.status_code == 422
 
     reactivated = api.post(
         f"/api/v1/admin/venues/{venue.id}/reactivate",
@@ -461,7 +467,7 @@ def test_audit_records_actor_reason_and_diff_and_patch_ignores_price(
         "from": "Arena Auditada",
         "to": "Arena Auditada Centro",
     }
-    assert update_event.details["changes"]["is_public"] == {"from": False, "to": True}
+    assert "is_public" not in update_event.details["changes"]
     assert "price_cents" not in update_event.details["changes"]
 
     reactivated_event = by_action["admin.venue.reactivated"]

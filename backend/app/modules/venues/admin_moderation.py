@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from app.modules.identity.audit import record_audit
 from app.modules.identity.clock import utcnow
 from app.modules.organizations.models import Organization, OrganizationVenue
+from app.modules.profile.models import Venue
 from app.modules.venues.models import VenueSpace, VenueSport
 
 
@@ -122,9 +123,9 @@ class AdminVenueModerationService:
             lowered = term.lower()
             conditions.append(
                 or_(
-                    func.lower(OrganizationVenue.name).contains(lowered, autoescape=True),
-                    func.lower(OrganizationVenue.city).contains(lowered, autoescape=True),
-                    func.lower(OrganizationVenue.address_line).contains(lowered, autoescape=True),
+                    func.lower(Venue.display_name).contains(lowered, autoescape=True),
+                    func.lower(Venue.city).contains(lowered, autoescape=True),
+                    func.lower(Venue.address).contains(lowered, autoescape=True),
                 )
             )
 
@@ -133,6 +134,7 @@ class AdminVenueModerationService:
                 select(func.count(OrganizationVenue.id))
                 .select_from(OrganizationVenue)
                 .join(Organization, Organization.id == OrganizationVenue.organization_id)
+                .join(Venue, Venue.id == OrganizationVenue.venue_id)
                 .where(*conditions)
             )
             or 0
@@ -140,8 +142,9 @@ class AdminVenueModerationService:
         rows = self.session.execute(
             select(OrganizationVenue, Organization)
             .join(Organization, Organization.id == OrganizationVenue.organization_id)
+            .join(Venue, Venue.id == OrganizationVenue.venue_id)
             .where(*conditions)
-            .order_by(func.lower(OrganizationVenue.name), OrganizationVenue.id)
+            .order_by(func.lower(Venue.display_name), OrganizationVenue.id)
             .offset((page - 1) * page_size)
             .limit(page_size)
         ).all()
@@ -163,6 +166,7 @@ class AdminVenueModerationService:
         row = self.session.execute(
             select(OrganizationVenue, Organization)
             .join(Organization, Organization.id == OrganizationVenue.organization_id)
+            .join(Venue, Venue.id == OrganizationVenue.venue_id)
             .where(OrganizationVenue.id == venue_id)
         ).first()
         if row is None:
@@ -310,6 +314,9 @@ class AdminVenueModerationService:
         if "is_public" in changes:
             raw_public = changes["is_public"]
             if not isinstance(raw_public, bool):
+                raise AdminVenueInvalid("is_public")
+            organization = self.session.get(Organization, venue.organization_id)
+            if raw_public and (organization is None or not organization.is_platform):
                 raise AdminVenueInvalid("is_public")
             if venue.is_public != raw_public:
                 applied["is_public"] = _diff(venue.is_public, raw_public)

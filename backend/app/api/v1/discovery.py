@@ -115,6 +115,7 @@ class VenueCardView(BaseModel):
     distance_km: float | None
     photo_url: str | None
     hours: list[HourView]
+    address_approximate: bool = False
     open_now: bool
     closes_at: datetime | None
     next_open_at: datetime | None
@@ -142,6 +143,7 @@ class VenueDetailView(BaseModel):
     photos: list[PhotoView]
     spaces: list[SpaceView]
     hours: list[HourView]
+    address_approximate: bool = False
     open_now: bool
     closes_at: datetime | None
     next_open_at: datetime | None
@@ -281,6 +283,7 @@ def list_bookable_venues(
                     )
                     for hour in item.hours
                 ],
+                address_approximate=item.address_approximate,
                 open_now=item.open_now,
                 closes_at=item.closes_at,
                 next_open_at=item.next_open_at,
@@ -318,6 +321,7 @@ def get_bookable_venue(
         longitude=venue.longitude,
         timezone=venue.timezone,
         is_public=venue.is_public,
+        address_approximate=venue.address_approximate,
         open_now=venue.open_now,
         closes_at=venue.closes_at,
         next_open_at=venue.next_open_at,

@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import uuid
 from collections.abc import Iterator
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -24,9 +24,9 @@ from sqlalchemy.orm import Session
 from app.modules.closed_lobbies.models import ClosedLobby
 from app.modules.identity.models import User
 from app.modules.matchmaking.models import Lobby
-from app.modules.organizations.models import Organization, OrganizationVenue
-from app.modules.profile.models import Sport, SportFormat
-from app.modules.venues.models import VenueAvailability, VenueSpace
+from app.modules.organizations.models import Organization
+from app.modules.profile.models import SportFormat
+from app.modules.venues.models import VenueSpace
 from tests.migration_head import current_alembic_head
 
 TEST_DATABASE_URL = os.environ.get("JOGA_TEST_DATABASE_URL")
@@ -94,11 +94,18 @@ def _seed_legacy(connection: Connection) -> dict[str, uuid.UUID]:
         session.flush()
         ids["user"] = user.id
 
-        sport = Sport(slug="q193", name="Q193", active=True)
-        session.add(sport)
-        session.flush()
+        # Seed com SQL bruto: este teste roda sobre o schema antigo (f7e6d5c4b3a2),
+        # anterior às colunas Q-203 (`sports.is_beach`, `venues`, etc.).
+        sport_id = uuid.uuid4()
+        connection.execute(
+            text(
+                "INSERT INTO sports (id, slug, name, active, category, icon_key, sort_order) "
+                "VALUES (:id, 'q193', 'Q193', true, 'collective', 'icon-app-escudo', 0)"
+            ),
+            {"id": sport_id},
+        )
         short = SportFormat(
-            sport_id=sport.id,
+            sport_id=sport_id,
             slug="q193-curto",
             name="Q193 curto",
             team_size=2,
@@ -111,7 +118,7 @@ def _seed_legacy(connection: Connection) -> dict[str, uuid.UUID]:
             active=True,
         )
         long = SportFormat(
-            sport_id=sport.id,
+            sport_id=sport_id,
             slug="q193-longo",
             name="Q193 longo",
             team_size=2,
@@ -131,30 +138,30 @@ def _seed_legacy(connection: Connection) -> dict[str, uuid.UUID]:
         organization = Organization(name="Q193 Arena")
         session.add(organization)
         session.flush()
-        venue = OrganizationVenue(
-            organization_id=organization.id,
-            name="Q193",
-            city="São Paulo",
-            state="SP",
-            latitude=-23.55,
-            longitude=-46.63,
+        venue_id = uuid.uuid4()
+        connection.execute(
+            text(
+                "INSERT INTO organization_venues "
+                "(id, organization_id, name, city, state, latitude, longitude, "
+                " timezone, is_public, status, created_at, updated_at) "
+                "VALUES (:id, :organization_id, 'Q193', 'São Paulo', 'SP', -23.55, -46.63, "
+                " 'America/Sao_Paulo', false, 'active', :now, :now)"
+            ),
+            {"id": venue_id, "organization_id": organization.id, "now": now},
         )
-        session.add(venue)
-        session.flush()
-        space = VenueSpace(organization_venue_id=venue.id, name="Quadra Q193")
+        space = VenueSpace(organization_venue_id=venue_id, name="Quadra Q193")
         session.add(space)
         session.flush()
-        availability = VenueAvailability(
-            venue_space_id=space.id,
-            weekday=1,
-            start_time=time(18, 0),
-            end_time=time(22, 0),
-            price_cents=10000,
-            slot_minutes=30,
+        availability_id = uuid.uuid4()
+        connection.execute(
+            text(
+                "INSERT INTO venue_availability "
+                "(id, venue_space_id, weekday, start_time, end_time, price_cents, slot_minutes) "
+                "VALUES (:id, :space_id, 1, '18:00', '22:00', 10000, 30)"
+            ),
+            {"id": availability_id, "space_id": space.id},
         )
-        session.add(availability)
-        session.flush()
-        ids["availability"] = availability.id
+        ids["availability"] = availability_id
 
         scheduled = Lobby(
             format_id=short.id,

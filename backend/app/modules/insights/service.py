@@ -26,7 +26,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.modules.bookings.models import Booking
 from app.modules.closed_lobbies.models import ClosedLobby
@@ -146,13 +146,15 @@ def _apply_match_dimensions(statement: Any, scope: _Scope) -> Any:
             SportFormat.id == func.coalesce(Lobby.format_id, ClosedLobby.format_id),
         ).where(SportFormat.sport_id == scope.sport_id)
     if scope.city_lower is not None:
+        closed_venue = aliased(Venue)
         statement = (
             statement.outerjoin(Venue, Venue.id == Lobby.venue_id)
             .outerjoin(OrganizationVenue, OrganizationVenue.id == ClosedLobby.venue_id)
+            .outerjoin(closed_venue, closed_venue.id == OrganizationVenue.venue_id)
             .where(
                 or_(
                     func.lower(Venue.city) == scope.city_lower,
-                    func.lower(OrganizationVenue.city) == scope.city_lower,
+                    func.lower(closed_venue.city) == scope.city_lower,
                 )
             )
         )
@@ -278,7 +280,8 @@ def _booking_dimension_conditions(scope: _Scope) -> list[Any]:
         closed_lobbies = (
             select(ClosedLobby.id)
             .join(OrganizationVenue, OrganizationVenue.id == ClosedLobby.venue_id)
-            .where(func.lower(OrganizationVenue.city) == scope.city_lower)
+            .join(Venue, Venue.id == OrganizationVenue.venue_id)
+            .where(func.lower(Venue.city) == scope.city_lower)
         )
         conditions.append(
             or_(

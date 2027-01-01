@@ -610,9 +610,13 @@ def test_list_rejects_invalid_discovery_filters(
 def test_list_keeps_city_filter_and_pagination(client: TestClient, db_session: Session) -> None:
     api = api_client(client, db_session)
     context = setup_context(db_session)
+    link_space_to_lobby_format(db_session, context)
     context["venue"].city = "Rio de Janeiro"
     db_session.flush()
     band = resolve_band(db_session, 12_000)
+    active_without_format = Sport(slug="sem-formato", name="Sem Formato", active=True)
+    db_session.add(active_without_format)
+    db_session.flush()
     other = OrganizationVenue(
         organization_id=context["organization"].id,
         name="Arena Sul",
@@ -624,6 +628,7 @@ def test_list_keeps_city_filter_and_pagination(client: TestClient, db_session: S
     other_space = VenueSpace(organization_venue_id=other.id, name="Quadra 2")
     db_session.add(other_space)
     db_session.flush()
+    db_session.add(VenueSport(venue_space_id=other_space.id, sport_id=active_without_format.id))
     db_session.add(
         VenueAvailability(
             venue_space_id=other_space.id,

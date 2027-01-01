@@ -137,7 +137,7 @@ def organization_venue_coordinates(
     if venue.venue_id is None:
         return None
     catalog = session.get(Venue, venue.venue_id)
-    if catalog is None:
+    if catalog is None or catalog.lat is None or catalog.lng is None:
         return None
     return catalog.lat, catalog.lng
 

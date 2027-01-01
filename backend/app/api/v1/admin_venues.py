@@ -724,7 +724,7 @@ def create_admin_space(
             name=payload.name,
             description=payload.description,
             is_covered=payload.is_covered,
-            format_id=format_.id,
+            format_id=format_.id if format_ is not None else None,
             price_cents=payload.price_cents,
         )
         venue_service.replace_sports(
@@ -754,7 +754,7 @@ def create_admin_space(
                 request,
                 settings,
                 venue_id=str(venue_id),
-                format_id=str(format_.id),
+                format_id=str(format_.id) if format_ is not None else None,
                 price_cents=payload.price_cents,
             ),
         )
@@ -799,7 +799,7 @@ def update_admin_space(
                 price_cents=price_cents,
                 is_public=is_public_venue(session, venue),
             )
-            format_id = format_.id
+            format_id = format_.id if format_ is not None else None
         changes: dict[str, object] = {}
         for field in ("name", "description", "is_covered", "status"):
             value = getattr(payload, field)

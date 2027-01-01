@@ -458,15 +458,17 @@ def test_availability_endpoint_uses_business_hours_price_rule_and_blackouts(
     monday_slots = monday["slots"]
     assert [parse_dt(slot["starts_at"]).hour for slot in monday_slots] == [13, 14, 15, 16]
     assert [slot["available"] for slot in monday_slots] == [True, False, True, True]
-    # Sem linha de agenda na faixa, usa a linha do dia (regra existente) ou o preço do espaço.
+    # Sem linha de agenda na faixa, usa a linha do dia (regra existente).
     assert all(slot["price_cents"] == 12_000 for slot in monday_slots)
     assert all(slot["band_code"] == "economica_dia" for slot in monday_slots)
 
     tuesday_slots = tuesday["slots"]
     assert [parse_dt(slot["starts_at"]).hour for slot in tuesday_slots] == [13, 14, 15, 16]
     assert all(slot["available"] is True for slot in tuesday_slots)
-    assert all(slot["price_cents"] == 9_000 for slot in tuesday_slots)
-    assert all(slot["band_code"] is None for slot in tuesday_slots)
+    # Q-203: `venue_availability.price_cents` é a única fonte de preço; sem
+    # janela própria no dia, cai para a janela cadastrada do espaço.
+    assert all(slot["price_cents"] == 12_000 for slot in tuesday_slots)
+    assert all(slot["band_code"] == "economica_dia" for slot in tuesday_slots)
 
     # `next_slots` do detalhe espelha os primeiros horários disponíveis e o preço.
     detail = get_detail(api, token, venue.id)

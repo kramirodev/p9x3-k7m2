@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from typing import Any, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
@@ -58,6 +58,7 @@ from app.modules.profile.models import (
     SportFormat,
     UserRegion,
     UserSportProfile,
+    Venue,
 )
 from app.modules.ratings.casual import casual_initial_rating
 from app.modules.ratings.models import CasualRatingAccount, RatingAccount, TrustAccount
@@ -70,6 +71,7 @@ from app.modules.venues.models import (
     VenueAvailability,
     VenueBlackout,
     VenueBusinessHour,
+    VenueLocalSport,
     VenueSpace,
     VenueSport,
 )
@@ -1192,30 +1194,47 @@ class MatchmakingService:
         vinculada em ``venue_sports``), mesma união da vitrine.
         """
 
+        linked_space_sport = (
+            select(VenueSport.id)
+            .where(
+                VenueSport.venue_space_id == VenueSpace.id,
+                VenueSport.sport_id == sport_format.sport_id,
+            )
+            .exists()
+        )
+        linked_venue_sport = (
+            select(VenueLocalSport.venue_id)
+            .where(
+                VenueLocalSport.venue_id == Venue.id,
+                VenueLocalSport.sport_id == sport_format.sport_id,
+            )
+            .exists()
+        )
         rows = self._session.execute(
             select(OrganizationVenue, VenueSpace, Organization.is_platform)
+            .join(Venue, Venue.id == OrganizationVenue.venue_id)
             .join(Organization, Organization.id == OrganizationVenue.organization_id)
             .join(VenueSpace, VenueSpace.organization_venue_id == OrganizationVenue.id)
-            .outerjoin(
-                VenueSport,
-                and_(
-                    VenueSport.venue_space_id == VenueSpace.id,
-                    VenueSport.sport_id == sport_format.sport_id,
-                ),
-            )
             .where(
                 Organization.status == "active",
                 or_(
                     Organization.is_platform.is_(True),
                     Organization.verification_status == "verified",
                 ),
+                Venue.deleted_at.is_(None),
                 OrganizationVenue.status == "active",
                 VenueSpace.status == "active",
-                OrganizationVenue.latitude.is_not(None),
-                OrganizationVenue.longitude.is_not(None),
-                or_(VenueSpace.format_id == sport_format.id, VenueSport.id.is_not(None)),
+                Venue.lat.is_not(None),
+                Venue.lng.is_not(None),
+                or_(
+                    VenueSpace.format_id == sport_format.id, linked_space_sport, linked_venue_sport
+                ),
             )
-            .order_by(OrganizationVenue.name.asc(), VenueSpace.name.asc(), VenueSpace.id.asc())
+            .order_by(
+                func.coalesce(Venue.display_name, Venue.name, "").asc(),
+                VenueSpace.name.asc(),
+                VenueSpace.id.asc(),
+            )
         ).all()
 
         slots: list[CourtSlot] = []
