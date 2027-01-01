@@ -415,6 +415,136 @@ describe("LoginPage", () => {
 
     expect(await screen.findByText("Destino preservado")).toBeInTheDocument();
   });
+
+  it("alterna Entrar e Criar conta por clique com transição e sem vazar estado sensível", async () => {
+    const user = userEvent.setup();
+    renderLogin();
+
+    const loginTab = screen.getByRole("tab", { name: "Entrar" });
+    const registerTab = screen.getByRole("tab", { name: "Criar conta" });
+    expect(loginTab).toHaveAttribute("aria-selected", "true");
+    expect(loginTab).toHaveAttribute("tabindex", "0");
+    expect(registerTab).toHaveAttribute("aria-selected", "false");
+    expect(registerTab).toHaveAttribute("tabindex", "-1");
+    expect(screen.getByRole("heading", { name: "Entrar no painel" })).toBeInTheDocument();
+    expect(screen.queryByText(/Passo \d de 3/)).not.toBeInTheDocument();
+    // Título e conteúdo dinâmico têm a própria camada de animação.
+    expect(document.querySelectorAll(".login-access__step")).toHaveLength(2);
+
+    await user.type(screen.getByLabelText("E-mail"), "operador@example.com");
+    await user.type(screen.getByLabelText("Senha"), "senha-segura-123");
+
+    await user.click(registerTab);
+    expect(registerTab).toHaveAttribute("aria-selected", "true");
+    expect(registerTab).toHaveAttribute("tabindex", "0");
+    expect(loginTab).toHaveAttribute("aria-selected", "false");
+    expect(loginTab).toHaveAttribute("tabindex", "-1");
+    expect(screen.getByRole("heading", { name: "Criar conta" })).toBeInTheDocument();
+    expect(screen.getAllByText("Passo 1 de 3")).toHaveLength(1);
+    expect(screen.getByLabelText("E-mail")).toHaveValue("operador@example.com");
+    expect(screen.queryByLabelText("Senha")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Receber código" })).toBeInTheDocument();
+    expect(screen.getByText(/O código confirma que o endereço é seu/)).toBeInTheDocument();
+
+    await user.click(loginTab);
+    expect(loginTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("heading", { name: "Entrar no painel" })).toBeInTheDocument();
+    expect(screen.queryByText(/Passo \d de 3/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Senha")).toHaveValue("");
+  });
+
+  it("navega entre as abas com ArrowLeft/ArrowRight/Home/End mantendo foco e conteúdo", async () => {
+    const user = userEvent.setup();
+    renderLogin();
+
+    const loginTab = screen.getByRole("tab", { name: "Entrar" });
+    const registerTab = screen.getByRole("tab", { name: "Criar conta" });
+    loginTab.focus();
+
+    await user.keyboard("{ArrowRight}");
+    expect(registerTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("heading", { name: "Criar conta" })).toBeInTheDocument();
+    await waitFor(() => expect(registerTab).toHaveFocus());
+
+    await user.keyboard("{ArrowLeft}");
+    expect(loginTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("heading", { name: "Entrar no painel" })).toBeInTheDocument();
+    await waitFor(() => expect(loginTab).toHaveFocus());
+
+    await user.keyboard("{End}");
+    expect(registerTab).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(registerTab).toHaveFocus());
+
+    await user.keyboard("{Home}");
+    expect(loginTab).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(loginTab).toHaveFocus());
+  });
+
+  it("transiciona pelos passos do cadastro e limpa código e senha ao trocar de aba", async () => {
+    vi.mocked(requestEmailCode).mockResolvedValue({
+      challenge_id: "challenge-step",
+      expires_at: "2026-11-19T12:10:00Z",
+      resend_after_seconds: 60,
+    });
+    vi.mocked(verifyEmailChallenge).mockResolvedValue({
+      challenge_id: "receipt-step",
+      purpose: "email_verification",
+      verified_at: "2026-11-19T12:01:00Z",
+      receipt_expires_at: "2026-11-19T12:11:00Z",
+    });
+    const user = userEvent.setup();
+    renderLogin();
+
+    await user.click(screen.getByRole("tab", { name: "Criar conta" }));
+    await requestCode(user);
+    expect(screen.getByText("Passo 2 de 3")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Confirmar código" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    expect(await screen.findByRole("heading", { name: "Definir senha" })).toBeInTheDocument();
+    expect(screen.getByText("Passo 3 de 3")).toBeInTheDocument();
+    await fillNewPassword(user, "register", "senha-segura-123");
+
+    await user.click(screen.getByRole("tab", { name: "Entrar" }));
+    expect(screen.getByRole("heading", { name: "Entrar no painel" })).toBeInTheDocument();
+    expect(screen.queryByText(/Passo \d de 3/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Código de verificação")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Senha")).toHaveValue("");
+
+    await user.click(screen.getByRole("tab", { name: "Criar conta" }));
+    expect(screen.getByRole("heading", { name: "Criar conta" })).toBeInTheDocument();
+    expect(screen.getByText("Passo 1 de 3")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Código de verificação")).not.toBeInTheDocument();
+  });
+
+  it("mantém a troca funcionando e sem animação com prefers-reduced-motion", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn().mockImplementation((query: string) => ({
+        matches: query.includes("prefers-reduced-motion"),
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
+    try {
+      const user = userEvent.setup();
+      renderLogin();
+
+      await user.click(screen.getByRole("tab", { name: "Criar conta" }));
+      expect(screen.getByRole("heading", { name: "Criar conta" })).toBeInTheDocument();
+      expect(screen.getByText("Passo 1 de 3")).toBeInTheDocument();
+      screen.getByRole("tab", { name: "Criar conta" }).focus();
+      await user.keyboard("{ArrowLeft}");
+      expect(screen.getByRole("heading", { name: "Entrar no painel" })).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe("LoginPage — Google", () => {
